@@ -55,6 +55,15 @@ async function target(ui:Prompts,allowExport:boolean):Promise<Harness|'export'>{
   return answer(ui.select({message:chinese()?'接下来在哪里继续？':'Where would you like to continue?',options,maxItems:6,output:process.stderr}));
 }
 
+async function destinationProject(ui:Prompts,current:string,source:string,rows:DiscoveredSession[]):Promise<string>{
+  if(current===source)return source;
+  const projects=[...new Set([current,source,...rows.map(row=>row.workspace)])];
+  return answer(ui.select({message:chinese()?'选择接收会话的工程':'Which project should receive this conversation?',
+    initialValue:current,options:projects.map(project=>({value:project,
+      label:(project===current?(chinese()?'当前工程 · ':'Current project · '):project===source?(chinese()?'来源工程 · ':'Source project · '):'')+clean(basename(project)),
+      hint:clean(project,180)})),maxItems:8,output:process.stderr}));
+}
+
 async function run(args:string[]):Promise<void>{
   const code=await new Promise<number>((complete,reject)=>{
     const child=spawn(process.execPath,[process.argv[1],...args],{stdio:'inherit',env:process.env});
@@ -63,26 +72,29 @@ async function run(args:string[]):Promise<void>{
   if(code!==0)throw new Error(chinese()?'操作未完成，请按上面的提示处理。':'The operation did not complete. Follow the message above.');
 }
 
-async function openCapsule(ui:Prompts,cwd:string){
-  const files:string[]=[];
-  const home=process.env.HOME||homedir();
-  for(const directory of new Set([cwd,join(home,'Desktop'),join(home,'Downloads')])){
-    if(!statSync(directory,{throwIfNoEntry:false})?.isDirectory())continue;
-    try{
-      for(const item of readdirSync(directory,{withFileTypes:true}))
-        if(item.isFile()&&/\.(capsule|agb)$/i.test(item.name)&&files.length<40)files.push(join(directory,item.name));
-    }catch(error){
-      if(!['EACCES','EPERM'].includes((error as NodeJS.ErrnoException).code??''))throw error;
+async function openCapsule(ui:Prompts,cwd:string,providedInput?:string){
+  let selected=providedInput;
+  if(selected===undefined){
+    const files:string[]=[];
+    const home=process.env.HOME||homedir();
+    for(const directory of new Set([cwd,join(home,'Desktop'),join(home,'Downloads')])){
+      if(!statSync(directory,{throwIfNoEntry:false})?.isDirectory())continue;
+      try{
+        for(const item of readdirSync(directory,{withFileTypes:true}))
+          if(item.isFile()&&/\.(capsule|agb)$/i.test(item.name)&&files.length<40)files.push(join(directory,item.name));
+      }catch(error){
+        if(!['EACCES','EPERM'].includes((error as NodeJS.ErrnoException).code??''))throw error;
+      }
     }
+    const starter='https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/docs/samples/systems-paper-reviewer.capsule';
+    const input=await answer(ui.select({message:chinese()?'选择胶囊':'Choose a capsule',options:[
+      ...files.map(file=>({value:file,label:clean(basename(file)),hint:clean(dirname(file),100)})),
+      {value:starter,label:chinese()?'试用：论文审阅工作流':'Try the paper reviewer workflow',hint:chinese()?'公开样例，从 URL 打开':'Public sample, opened from its URL'},
+      {value:'paste',label:chinese()?'粘贴文件路径或公开链接':'Paste a file path or public URL'},
+    ],maxItems:8,output:process.stderr}));
+    selected=input==='paste'?(await answer(ui.text({message:chinese()?'文件路径或 HTTP(S) 链接':'File path or HTTP(S) URL',output:process.stderr,
+      validate:value=>value?.trim()?undefined:chinese()?'请输入路径或链接':'Enter a path or URL'}))).trim():input;
   }
-  const starter='https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/docs/samples/systems-paper-reviewer.capsule';
-  const input=await answer(ui.select({message:chinese()?'选择胶囊':'Choose a capsule',options:[
-    ...files.map(file=>({value:file,label:clean(basename(file)),hint:clean(dirname(file),100)})),
-    {value:starter,label:chinese()?'试用：论文审阅工作流':'Try the paper reviewer workflow',hint:chinese()?'公开样例，从 URL 打开':'Public sample, opened from its URL'},
-    {value:'paste',label:chinese()?'粘贴文件路径或公开链接':'Paste a file path or public URL'},
-  ],maxItems:8,output:process.stderr}));
-  const selected=input==='paste'?await answer(ui.text({message:chinese()?'文件路径或 HTTP(S) 链接':'File path or HTTP(S) URL',output:process.stderr,
-    validate:value=>value?.trim()?undefined:chinese()?'请输入路径或链接':'Enter a path or URL'})):input;
   const destination=await target(ui,false);
   if(!await answer(ui.confirm({message:(chinese()?'导入到当前工程：':'Import into this project: ')+clean(cwd,180),initialValue:true,output:process.stderr})))throw new Cancelled();
   // The existing open branch owns file/URL validation, overlays and recovery.
@@ -91,7 +103,7 @@ async function openCapsule(ui:Prompts,cwd:string){
   let result:Recovery & {image:string;resume:string};
   try{
     result=await new Promise((complete,reject)=>{
-      const child=spawn(process.execPath,[process.argv[1],'open',selected.trim(),'--attach',cwd,'--to',destination,'--json'],
+      const child=spawn(process.execPath,[process.argv[1],'open','--attach',cwd,'--to',destination,'--json','--',selected],
         {stdio:['ignore','pipe','pipe'],env:process.env});
       let stdout='',stderr='';
       child.stdout.setEncoding('utf8');child.stderr.setEncoding('utf8');
@@ -157,13 +169,13 @@ async function finish(ui:Prompts,recovery:Recovery,image:string,store:Store,titl
   }
 }
 
-export async function runInteractive(options:{action?:'export'|'import'}={}){
+export async function runInteractive(options:{action?:'export'|'import';input?:string}={}){
   const ui=await import('@clack/prompts');
   let progress:ReturnType<Prompts['spinner']>|undefined;
   try{
     ui.intro(chinese()?'Agent Capsule · 选一条会话，接着做':'Agent Capsule · Pick a conversation. Keep working.',{output:process.stderr});
     const cwd=resolveWorkspace().workspace;
-    if(options.action==='import'){await openCapsule(ui,cwd);return;}
+    if(options.action==='import'){await openCapsule(ui,cwd,options.input);return;}
     const [projectRows,recentRows]=await Promise.all([discoverSessions(cwd),recentSessions(undefined,50)]);
     const seen=new Set<string>();
     const rows=[...projectRows,...recentRows].filter(row=>{
@@ -196,6 +208,7 @@ export async function runInteractive(options:{action?:'export'|'import'}={}){
     const row=rows[Number(source)];
     if(!row)throw new Error(chinese()?'没有已完成的可保存会话。请先完成一轮对话。':'No completed conversation is available. Finish a turn first.');
     const destination=options.action==='export'?'export':await target(ui,true);
+    const destinationWorkspace=destination==='export'?row.workspace:await destinationProject(ui,cwd,row.workspace,rows);
     let output:string|undefined;
     if(destination==='export'){
       const home=process.env.HOME||homedir();
@@ -207,8 +220,11 @@ export async function runInteractive(options:{action?:'export'|'import'}={}){
       output=join(directory,name);
     }
     ui.note(harnessCatalog[row.harness].displayName+' · '+clean(row.firstMessage||basename(row.workspace))+'\n'+clean(row.workspace,200),chinese()?'来源':'Source',{output:process.stderr});
+    if(destinationWorkspace!==row.workspace)ui.log.info(destination==='antigravity'
+      ?(chinese()?'带入技能和最多六条历史摘录，来源工程文件会留在原处。':'Bring skills and up to six history excerpts. Source project files will stay in place.')
+      :(chinese()?'带入会话历史和技能，来源工程文件会留在原处。':'Bring conversation history and skills. Source project files will stay in place.'),{output:process.stderr});
     const message=destination==='export'?(chinese()?'保存私人备份（包含工程文件）到：':'Save a private backup including project files to: ')+output:
-      (chinese()?'在此工程中接给 ':'Continue in this project with ')+harnessCatalog[destination].displayName+' · '+clean(row.workspace,150);
+      (chinese()?'在此工程中接给 ':'Continue in this project with ')+harnessCatalog[destination].displayName+' · '+clean(destinationWorkspace,150);
     if(!await answer(ui.confirm({message,initialValue:true,output:process.stderr})))throw new Cancelled();
     assertSessionUnchanged(row);
     const store=new Store(storeDirectory(undefined));
@@ -223,12 +239,12 @@ export async function runInteractive(options:{action?:'export'|'import'}={}){
         ui.note(output,chinese()?'文件位置':'File location',{output:process.stderr});
         ui.log.info(chinese()?'包含会话和工程文件。公开分享前请先选轮并审计。':'Includes the conversation and project files. Select turns and audit before sharing.',{output:process.stderr});
       }else{
-        const result=attachAntigravityWorkspace(store,saved.image,row.workspace,restoreDestination(saved.image));
+        const result=attachAntigravityWorkspace(store,saved.image,destinationWorkspace,restoreDestination(saved.image));
         progress.stop(chinese()?'项目上下文已挂载。':'Project context attached.');
         ui.note(result.resume,chinese()?'在 Antigravity 新对话中继续，使用项目规则、技能和最多六条摘录':'Continue in a new Antigravity chat with project rules, skills and up to six excerpts',{output:process.stderr});
       }
     }else{
-      const result=await grab(store,row.workspace,destination,row.workspace,{selected:row});
+      const result=await grab(store,row.workspace,destination,cwd,{selected:row,destinationWorkspace});
       progress.stop(chinese()?'交接已处理。':'Handoff processed.');
       await finish(ui,result.restored,result.image,store,result.title);
     }
