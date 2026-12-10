@@ -6,7 +6,7 @@ permissions:
   contents: write
 jobs:
   package:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -15,6 +15,12 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.4
+      - name: Install native sandbox prerequisites
+        run: bash scripts/bootstrap-ci-sandbox.sh
+      - name: Check source documentation and public paths
+        run: |
+          bun scripts/check-public-docs.ts
+          bun scripts/check-public-paths.ts
       - name: Fetch the pinned native projectors
         run: |
           for spec in 'pi badlogic/pi-mono 90ed3e3b14b58c48193a467e4d5af035570ce56d' 'dsh deepseek-ai/deepseek-harness 39163dd30f703a79079e2d2446545cff3c453738'; do
@@ -38,6 +44,7 @@ jobs:
             (
               cd "$root/checkout"
               bun install --frozen-lockfile
+              bun scripts/check-ci-sandbox.ts
               rm lib/*.js lib/projection-pi.d.ts
               bun scripts/sandbox-test.ts --read "$CAPSULE_PI_RUNTIME" --read "$CAPSULE_DSH_RUNTIME" --write "$PWD/lib" -- "$(command -v bun)" "$PWD/scripts/build.ts"
               diff -r "$GITHUB_WORKSPACE/lib" lib
@@ -54,6 +61,11 @@ jobs:
           cp "$GITHUB_WORKSPACE"/docs/samples/*.capsule .
           shasum -a 256 *.tgz *.capsule > SHA256SUMS
           shasum -a 256 -c SHA256SUMS
+      - name: Install and smoke the exact release archive
+        run: node scripts/smoke-package.mjs --tarball "$RUNNER_TEMP/first/output/"*.tgz
+      - name: Verify public archive provenance metadata
+        if: github.event.repository.private == false
+        run: node scripts/verify-release.mjs --directory "$RUNNER_TEMP/first/output" --tag "$GITHUB_REF_NAME" --revision "$GITHUB_SHA"
       - name: Attach the verified package for human review
         env:
           GH_TOKEN: ${{ github.token }}

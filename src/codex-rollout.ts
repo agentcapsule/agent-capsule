@@ -76,26 +76,42 @@ function metricEvent(p:RecordValue):boolean {
 }
 
 // Ignore declarations only when they carry no conversation or history operation.
-function toolDeclaration(value:unknown):boolean {
+function customToolFormat(value:unknown):boolean {
+  if(!record(value))return false;
+  if(value.type==='text')return Object.keys(value).every(key=>key==='type');
+  return value.type==='grammar' && ['lark','regex'].includes(String(value.syntax)) &&
+    typeof value.definition==='string' && Object.keys(value).every(key=>['type','syntax','definition'].includes(key));
+}
+function toolDeclaration(value:unknown,depth=0):boolean {
+  if(depth>32)return false;
   if(typeof value==='string')return /^[a-zA-Z_][a-zA-Z0-9_.-]{0,127}$/.test(value);
   if(!record(value))return false;
+  // Newer Codex logs group declarations by namespace. Inspect their children;
+  // an arbitrary nested tools array must not hide history or tool operations.
+  if(value.type==='namespace')return typeof value.name==='string' && !!value.name &&
+    (value.description===undefined || typeof value.description==='string') &&
+    Array.isArray(value.tools) && value.tools.every(tool=>toolDeclaration(tool,depth+1)) &&
+    Object.keys(value).every(key=>['type','name','description','tools'].includes(key));
   // Codex accepts flat or nested function declarations. Schema keys (including
   // arbitrary user-supplied property names) live only under parameters.
-  const {name,type,description,parameters,input_schema,strict,defer_loading,namespace,...rest}=value;
+  const {name,type,description,parameters,input_schema,strict,defer_loading,namespace,format,...rest}=value;
   if(type==='function' && name===undefined && record(rest.function) && Object.keys(value).every(k=>k==='type'||k==='function'))
-    return toolDeclaration(rest.function);
+    return toolDeclaration(rest.function,depth+1);
   return typeof name==='string' && !!name && (type===undefined || ['function','custom'].includes(String(type))) &&
     (description===undefined || typeof description==='string') &&
     (parameters===undefined || record(parameters)) && (input_schema===undefined || record(input_schema)) &&
     (strict===undefined || typeof strict==='boolean') && (defer_loading===undefined || typeof defer_loading==='boolean') &&
+    (format===undefined || type==='custom' && customToolFormat(format)) &&
     (namespace===undefined || typeof namespace==='string') && peripheralMetadata('declaration',rest);
 }
 
 export function declarativeItem(p:RecordValue):boolean {
   if (['call_id','replacement_history','num_turns','content','arguments','output'].some(k=>k in p)) return false;
   const {type,tools,role,reasoning,...fields}=p;
-  if(type==='additional_tools' && (role===undefined||role==='developer') && (tools===undefined || Array.isArray(tools) && tools.every(toolDeclaration)))
-    return peripheralMetadata(type,fields);
+  if(type==='additional_tools' && (role===undefined||role==='developer') && (tools===undefined || Array.isArray(tools) && tools.every(tool=>toolDeclaration(tool)))){
+    const {id,...metadata}=fields;
+    return (id===undefined || typeof id==='string' && /^[a-zA-Z0-9_-]{1,256}$/.test(id)) && peripheralMetadata(type,metadata);
+  }
   if(type==='configuration_update' && role===undefined && (reasoning===undefined || record(reasoning)))
     return peripheralMetadata(type,{...fields,settings:reasoning});
   return peripheralMetadata(type,p);
@@ -330,6 +346,10 @@ export function* codexFromView(messages:Iterable<RecordValue>,cwd:string,session
           if(summary)yield row('response_item',{type:'reasoning',summary:[{type:'summary_text',text:summary}]});
           changes.push('Original provider reasoning metadata stays in source-native.jsonl. Readable summary retained.');
         }
+        // Codex's legacy history reader hydrates UI reasoning from events,
+        // independently of the provider-facing response_item kept above.
+        if(desktopTime && typeof block.thinking==='string' && block.thinking.trim())
+          yield row('event_msg',{type:'agent_reasoning',text:block.thinking});
       } else reject('CODEX_UNKNOWN_CONTENT',String(block.type));
     }
     yield* flush();
