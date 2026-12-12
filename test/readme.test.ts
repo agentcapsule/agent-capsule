@@ -19,9 +19,9 @@ test('every README command parses and each flag belongs to that subcommand',()=>
   }
   for(const command of examples(offline))verify(command);
   const trial=(argv:string[])=>verify({line:1,argv,fenced:true});
-  expect(()=>trial(['commit','--ref','ready'])).toThrow('Unknown command');
+  expect(()=>trial(['commit','--ref','ready'])).toThrow('Flag outside command usage');
   expect(()=>trial(['save','--attach','paper'])).toThrow('Flag outside command usage');
-  expect(()=>trial(['load','--target'])).toThrow('CLI parser rejected');
+  expect(()=>trial(['load','--expected'])).toThrow('CLI parser rejected');
   expect(examples('Inline `env LANG=C agent-go inspect checkpoint` and `bun link agent-go`.').map(example => example.argv))
     .toEqual([['inspect', 'checkpoint']]);
   expect(examples('```sh\nagent-go save \\\n --ref first && agent-go fork first --ref next | jq .image\n```\nInline `agent-go load`.').map(item=>item.argv))
@@ -43,8 +43,8 @@ test('both README handoffs and the linked offline walkthrough run through the in
     execFileSync(process.execPath,['link'],{cwd:source,env,stdio:'pipe'});
     expect(existsSync(join(global,'bin','capsule'))).toBe(true);
     expect(existsSync(join(global,'bin','cap'))).toBe(true);
-    expect(existsSync(join(global,'bin','agent-go'))).toBe(true);
-    expect(existsSync(join(global,'bin','agenti'))).toBe(true);
+    expect(existsSync(join(global,'bin','agent-go'))).toBe(false);
+    expect(existsSync(join(global,'bin','agenti'))).toBe(false);
     for(const page of pages){
       expect(page).toContain(walkthrough);
       const fixture=mkdtempSync(join(work,'desktop-'));

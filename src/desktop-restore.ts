@@ -1,14 +1,15 @@
 import {harnessHome} from './harnesses/catalog.ts';
 import {getReceiver} from './harnesses/registry.ts';
-import {submitDshImport,importReceipt,dshReceiptPath,type DshReceipt} from './dsh-inbox.ts';
+import {submitDshImport,importReceipt,dshReceiptPath,selectDshProfile,type DshReceipt,type DshProfile} from './dsh-inbox.ts';
 import {constants,copyFileSync,cpSync,linkSync,lstatSync,mkdirSync,mkdtempSync,realpathSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {basename,dirname,join,resolve} from 'node:path';
 import {restoreDestination} from './cli-paths.ts';
 import {load,type LoadOptions} from './image.ts';
-import {inside} from './paths.ts';
 import type {Store} from './store.ts';
 import type {Harness} from './types.ts';
 import {canonicalDirectory,worktreeRoots} from './worktree-roots.ts';
+import {indexCodexSession} from './codex-index.ts';
+import {receivingProject} from './receiving-project.ts';
 
 // Copy on the receiver filesystem, then link without replacing any existing file.
 // A failed or interrupted copy never appears in the receiver's session listing.
@@ -24,6 +25,7 @@ function publishTranscript(source:string,destination:string,home:string) {
 }
 
 export interface DshDirectRequest {
+  profile?:DshProfile;
   workspace:string;
   session:string;
   sessionId:string;
@@ -33,10 +35,11 @@ export interface DshDirectRequest {
 export type RegisterDsh = (request:DshDirectRequest)=>Promise<DshReceipt>;
 
 export async function desktopRestore(store:Store,selector:string,harness:Harness|undefined,project:string,
-  into:string|undefined,here:boolean,options:LoadOptions & {registerDsh?:RegisterDsh}={}) {
+  into:string|undefined,here:boolean,options:LoadOptions & {registerDsh?:RegisterDsh;dshProfile?:DshProfile}={}) {
   const image=store.image(store.resolve(selector)),host=harness??image.harness;
   const receiver=getReceiver(host);
-  const directory=options.attach && into ? resolve(into) : restoreDestination(selector),home=harnessHome(host);
+  const home=harnessHome(host);
+  const profile=host==='dsh' && !options.registerDsh?selectDshProfile(home,options.dshProfile):options.dshProfile;
   const sessionId=receiver.newId(),timestamp=new Date().toISOString();
   const attached=options.attach;
   const newProject=!!into&&!attached;
@@ -44,8 +47,8 @@ export async function desktopRestore(store:Store,selector:string,harness:Harness
   if(!newProject&&!attached&&!here&&!worktreeRoots(project).has(canonicalDirectory(image.cwd)??''))
     throw new Error('The capsule belongs to another project. Use --here to bind this directory, or --into an unused directory.');
   const cwd=newProject?resolve(realpathSync(dirname(resolve(into!))),basename(resolve(into!))):realpathSync(attached??project);
-  if(inside(home,cwd)||inside(cwd,home)||inside(store.root,cwd)||inside(cwd,store.root))
-    throw new Error('Choose a project separate from the session home and capsule store');
+  receivingProject(cwd,store.root);
+  const directory=options.attach && into ? resolve(into) : restoreDestination(selector);
   let undo:(()=>void)|undefined,commit:(()=>void)|undefined;
   const restored=load(store,selector,directory,host,{...options,desktop:{cwd,home,sessionId,keepWorkspace:!newProject&&!attached,timestamp},
     onAttachRollback:(rollback,release)=>{undo=rollback;commit=release;}});
@@ -68,11 +71,11 @@ export async function desktopRestore(store:Store,selector:string,harness:Harness
       const cross=!!restored.handoff;
       let registration:DshReceipt, registrationReceipt:string|undefined;
       if(options.registerDsh){
-        registration=await options.registerDsh({workspace:cwd,session:restored.session,sessionId,cross,submittedAt:Date.now()});
+        registration=await options.registerDsh({profile,workspace:cwd,session:restored.session,sessionId,cross,submittedAt:Date.now()});
         if(registration.status!=='registered')throw new Error(registration.error??'DSH did not register the session');
         submitted=true;commit?.();
       }else{
-        const job=submitDshImport(home,sessionId,cwd,restored.session,cross);
+        const job=submitDshImport(home,sessionId,cwd,restored.session,cross,profile);
         submitted=true;commit?.();
         registration=await importReceipt(job,sessionId,cwd);
         registrationReceipt=dshReceiptPath(job);
@@ -86,8 +89,9 @@ export async function desktopRestore(store:Store,selector:string,harness:Harness
     const destination=join(home,receiver.desktop.path({cwd,sessionId,timestamp}));
     publishTranscript(restored.session,destination,home);published=destination;
     restored.session=destination;
-    writeFileSync(join(directory,'recovery.json'),JSON.stringify(restored,null,2)+'\n',{mode:0o600});
-    commit?.();return restored;
+    const result=host==='codex' ? {...restored,codexIndex:await indexCodexSession(home,sessionId,cwd)} : restored;
+    writeFileSync(join(directory,'recovery.json'),JSON.stringify(result,null,2)+'\n',{mode:0o600});
+    commit?.();return result;
   }catch(error){
     if(submitted)throw error; // Desktop owns the import and its bound workspace.
     if(published)rmSync(published,{force:true});

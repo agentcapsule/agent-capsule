@@ -5,7 +5,7 @@ import type {CallerCapture} from './caller-checkpoint.ts';
 import {canonicalDirectory,worktreeRoots} from './worktree-roots.ts';
 import {verifiedVersions,versionTier} from './harness-compatibility.ts';
 import {WorkspaceCheckpoint,capturedTotals,totalDifference} from './workspace-checkpoint.ts';
-import {rewriteClaudeArchive} from './claude-transcript.ts';
+import {relocateClaudeRow,rewriteClaudeArchive} from './claude-transcript.ts';
 import {claudeVisibility} from './claude-checkpoint.ts';
 import {isolatedCodexDestination,validateCodexRow} from './codex-rollout.ts';
 import {withStoreActivity} from './store-activity.ts';
@@ -497,7 +497,10 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     // Legacy v1 permitted arbitrarily large individual records. Their reader
     // remains bounded by that largest record, while new worker input has a limit.
     if (image.harness==='claude') {
-      yield* rewriteClaudeArchive(jsonLines(chunks()),r=>relocate(r,mappings) as RecordValue);
+      // Foreign bookkeeping reads the verified source archive; its canonical
+      // view is relocated separately before unsigned projection. Native replay
+      // relocates ordinary fields while retaining attested blocks verbatim.
+      yield* rewriteClaudeArchive(jsonLines(chunks()),r=>crossHarness?r:relocateClaudeRow(r,mappings));
       return;
     }
     let first=true;
@@ -612,6 +615,7 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     ...(image.externalServices?.length ? {externalServices:image.externalServices} : {}),
     ...(harness==='claude'?{claudeHome:desktop?.home ?? join(into,'state','claude'),resumeArgv:['claude','--resume',sessionId]}:{}),
     ...(harness==='codex'?{codexHome:desktop?.home ?? join(into,'state','codex'),resumeArgv:['codex','resume',sessionId]}:{}),
+    ...(harness==='pi'&&desktop?{piHome:desktop.home}:{}),
     session: sessionPath, sessionId, model, mappings, changes, redactions: image.redactions, notes: image.notes,
     ...(handoff ? {handoff,source:{harness:image.harness,image:id,store:store.root,cwd:image.cwd,
       archive:join(into,'source-native.jsonl'),...(image.leafId?{selectedLeaf:image.leafId}:{})}} : {}),

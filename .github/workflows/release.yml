@@ -1,60 +1,109 @@
-name: Prepare a release archive
+name: Prepare Capsule release
 on:
   push:
     tags: ['v*']
 permissions:
-  contents: write
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   package:
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
         with:
           node-version: '24'
+      - name: Match tag to source and version
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.4
-      - name: Fetch the pinned native projectors
-        run: |
-          for spec in 'pi badlogic/pi-mono 90ed3e3b14b58c48193a467e4d5af035570ce56d' 'dsh deepseek-ai/deepseek-harness 39163dd30f703a79079e2d2446545cff3c453738'; do
-            read -r name repo revision <<< "$spec"
-            git init "$RUNNER_TEMP/$name"
-            git -C "$RUNNER_TEMP/$name" fetch --depth 1 "https://github.com/$repo.git" "$revision"
-            git -C "$RUNNER_TEMP/$name" checkout --detach FETCH_HEAD
-            test "$(git -C "$RUNNER_TEMP/$name" rev-parse HEAD)" = "$revision"
-          done
-      - name: Build independent archives, compare payload and verify checksum
+          bun-version: 1.4.5
+      - name: Build and check the release
         env:
-          PRIVATE_REPO: ${{ github.event.repository.private }}
+          CAPSULE_DEV_SETUP_SKIP_DEPS: '1'
         run: |
-          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
-          export CAPSULE_PI_RUNTIME="$RUNNER_TEMP/pi" CAPSULE_DSH_RUNTIME="$RUNNER_TEMP/dsh"
-          for phase in first second; do
-            root="$RUNNER_TEMP/$phase"
-            mkdir -p "$root/checkout" "$root/output"
-            git clone --quiet --local --no-checkout "$GITHUB_WORKSPACE" "$root/checkout"
-            git -C "$root/checkout" checkout --quiet --detach "$GITHUB_SHA"
-            (
-              cd "$root/checkout"
-              bun install --frozen-lockfile
-              rm lib/*.js lib/projection-pi.d.ts
-              bun scripts/sandbox-test.ts --read "$CAPSULE_PI_RUNTIME" --read "$CAPSULE_DSH_RUNTIME" --write "$PWD/lib" -- "$(command -v bun)" "$PWD/scripts/build.ts"
-              diff -r "$GITHUB_WORKSPACE/lib" lib
-              if [[ "$PRIVATE_REPO" == "false" ]]; then
-                node scripts/pack-public.mjs --repository "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --out "$root/output" > "$root/package.json"
-              else
-                npm pack --ignore-scripts --pack-destination "$root/output"
-              fi
-            )
-          done
-          cmp "$RUNNER_TEMP/first/output/"*.tgz "$RUNNER_TEMP/second/output/"*.tgz
-          cd "$RUNNER_TEMP/first/output"
-          (cd "$GITHUB_WORKSPACE/docs/samples" && shasum -a 256 -c SHA256SUMS)
-          cp "$GITHUB_WORKSPACE"/docs/samples/*.capsule .
+          command -v rg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install ripgrep
+          bun install --frozen-lockfile
+          bun run build
+          bun run check
+      - name: Scan the unpacked npm archive and checksum the release
+        run: |
+          out="$RUNNER_TEMP/release"
+          mkdir "$out" "$RUNNER_TEMP/unpacked"
+          node scripts/pack-public.mjs --repository "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --out "$out" > "$RUNNER_TEMP/pack.json"
+          tar -xzf "$out"/agent-capsule-*.tgz -C "$RUNNER_TEMP/unpacked"
+          payload="$RUNNER_TEMP/unpacked/package"
+          bun scripts/check-public-paths.ts --package-json "$RUNNER_TEMP/pack.json" --root "$payload"
+          test -x "$payload/lib/workspace-stat-darwin"
+          lipo "$payload/lib/workspace-stat-darwin" -verify_arch arm64 x86_64
+          (cd docs/samples && shasum -a 256 -c SHA256SUMS)
+          cp docs/samples/*.capsule "$out/"
+          cd "$out"
           shasum -a 256 *.tgz *.capsule > SHA256SUMS
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: candidate
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  install:
+    needs: package
+    strategy:
+      matrix:
+        include:
+          - {os: ubuntu-latest, node: '22'}
+          - {os: macos-latest, node: '24'}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: candidate
+      - name: Install and restore a public sample without a checkout
+        run: |
           shasum -a 256 -c SHA256SUMS
-      - name: Attach the verified package for human review
+          prefix="$RUNNER_TEMP/prefix"
+          npm install --global --prefix "$prefix" --no-audit --no-fund ./agent-capsule-*.tgz
+          installed="$prefix/lib/node_modules/agent-capsule"
+          for name in cli index native-io pi dsh capture-worker projection-pi projection-dsh; do
+            test -f "$installed/lib/$name.js"
+          done
+          test -x "$installed/lib/workspace-stat-darwin"
+          for name in src test benchmark; do test ! -e "$installed/$name"; done
+          for name in agent-go agenti; do test ! -e "$prefix/bin/$name"; done
+          export HOME="$RUNNER_TEMP/home"
+          mkdir "$HOME"
+          "$prefix/bin/capsule" --help >/dev/null
+          "$prefix/bin/cap" import safe-refactor-architect.capsule --ref smoke
+          "$prefix/bin/cap" load smoke --to pi --into "$HOME/received" --json
+
+  draft:
+    needs: install
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: candidate
+      - name: Attach the tested archive to a draft for review
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes "$RUNNER_TEMP/first/output/"*.tgz "$RUNNER_TEMP/first/output/"*.capsule "$RUNNER_TEMP/first/output/SHA256SUMS"
+        run: |
+          shasum -a 256 -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes \
+            ./*.tgz ./*.capsule SHA256SUMS

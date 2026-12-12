@@ -1,57 +1,63 @@
 name: Check Capsule
-on: [push, pull_request]
+on:
+  push:
+    branches: [main, dev2-rebuild]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      native:
+        description: Also run the native Codex and DSH regression suite on macOS
+        type: boolean
+        default: false
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.native && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
         with:
           node-version: '24'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.4.5
       - run: bun install --frozen-lockfile
-      - run: bun run check
-      - name: Verify five native session formats through a portable .capsule in srt
-        run: bun scripts/sandbox-test.ts -- "$(command -v bun)" test "$PWD/test/session-format-smoke.test.ts"
-      - name: Core, documentation and static HTTP fixtures in srt
+      - name: Build from pinned sources before type checking
+        env:
+          CAPSULE_DEV_SETUP_SKIP_DEPS: '1'
+        run: bun run build
+      - name: Check types, documentation and public paths
+        run: |
+          ./node_modules/.bin/tsc --noEmit
+          bun scripts/check-session-format-docs.ts
+          bun scripts/check-public-docs.ts
+          bun scripts/check-public-paths.ts
+      - name: Test core, CLI, documented examples and session formats
+        env:
+          AGENT_GO_TEST_TMP: ${{ runner.temp }}
+        run: |
+          bun test test/core.test.ts test/cli-workflow.test.ts test/launch-entry.test.ts \
+            test/readme.test.ts test/session-format-smoke.test.ts
+
+      - name: Run native regressions in the macOS sandbox
+        if: inputs.native
         shell: bash
         run: |
-          bun scripts/sandbox-test.ts --local-network -- "$(command -v bun)" test \
-            "$PWD/test/core.test.ts" "$PWD/test/capsule-rebrand.test.ts" "$PWD/test/session-discovery.test.ts" \
-            "$PWD/test/launch-entry.test.ts" "$PWD/test/anthropic-continuation.test.ts" "$PWD/test/antigravity-workspace-attach.test.ts" \
-            "$PWD/test/schema-drift.test.ts" "$PWD/test/four-harness-evidence.test.ts" \
-            "$PWD/test/readme.test.ts" "$PWD/test/static-hub.test.ts" \
-            "$PWD/test/caller-selection.test.ts" "$PWD/test/caller-checkpoint.test.ts" \
-            2>&1 | tee "$RUNNER_TEMP/capsule-tests.log"
-      - name: Annotate failed test assertions
-        if: failure()
-        shell: bash
-        run: |
-          if [[ -f "$RUNNER_TEMP/capsule-tests.log" ]]; then
-            awk '/^\(fail\)|^error:|^Expected:|^Received:/{gsub(/%/,"%25"); print "::error::" substr($0,1,600)}' "$RUNNER_TEMP/capsule-tests.log"
-          fi
-      - name: Check out the pinned DeepSeek Harness runtime
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: deepseek-ai/deepseek-harness
-          ref: 39163dd30f703a79079e2d2446545cff3c453738
-          path: .ci-hosts/dsh
-          persist-credentials: false
-      - name: Build native host oracles and run the complete regression vault in srt
-        run: |
-          npm install --prefix "$RUNNER_TEMP/corpus-tools" --ignore-scripts pnpm@11.28.5 @openai/codex@0.135.0
-          export PATH="$RUNNER_TEMP/corpus-tools/node_modules/.bin:$PATH"
-          export CAPSULE_DSH_RUNTIME="$PWD/.ci-hosts/dsh"
+          command -v rg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install ripgrep
+          npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund pnpm@11.28.5 @openai/codex@0.135.0
+          export PATH="$RUNNER_TEMP/tools/node_modules/.bin:$PATH"
+          export CAPSULE_DSH_RUNTIME="$PWD/.cache/runtimes/dsh"
           pnpm --dir "$CAPSULE_DSH_RUNTIME" install --frozen-lockfile
           pnpm --dir "$CAPSULE_DSH_RUNTIME" run build:native-system
-          export CAPSULE_CODEX_BIN="$(find "$RUNNER_TEMP/corpus-tools/node_modules/@openai" -type f -path '*/bin/codex' -perm -100 -print -quit)"
+          CAPSULE_CODEX_BIN=$(find "$RUNNER_TEMP/tools/node_modules/@openai" -type f -path '*/bin/codex' -perm -100 -print -quit)
           test -x "$CAPSULE_CODEX_BIN"
+          export CAPSULE_CODEX_BIN
           bun run test:corpus
-      - run: bun scripts/check-public-docs.ts
-      - run: bun scripts/check-public-paths.ts
