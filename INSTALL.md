@@ -6,10 +6,27 @@ Install in macOS or Linux. On Windows use a WSL2 Linux terminal, with Capsule an
 
 ## Route by Host
 
-- **Running in DeepSeek Harness (Desktop or Web)?**
-  1. Call the built-in `plugin_manager` tool with `action: "install_bundle"`, `target: "agent-capsule"`, and `enabled: true` without running shell commands (this avoids repeated **Workspace Write** prompts).
-  2. Once enabled, wait a few seconds and tell the user `/cap` is ready in this app—and if they also use Codex, Claude Code, or Antigravity on this machine, tell them to run `/cap setup` inside DSH (or install the CLI globally via the steps below) to wire up all companion clients.
-  3. Stop here unless the user explicitly asks you to install the global CLI too.
+- **Running in DeepSeek Harness Web?** Keep Web running, and inspect both the CLI and the active Web profile **before making any writes**—they can be on different versions, or only one may be installed.
+
+  1. **Check current state (read-only first).**
+     - Locate `cap` and check the global `agent-capsule` npm package. If `cap` is installed, run `cap --version --json` and `cap doctor --json`.
+     - Independently inspect `$DSH_PROFILE_DIR` (normally `$DSH_HOME/profiles/web`): read the `agent-capsule` dependency and `dsh.profile.bundles` in `package.json`, plus the installed version in `node_modules/agent-capsule/package.json`.
+     - Prefer read-only checks under current permissions. Only if those checks are inconclusive, call `plugin_manager` with `list_bundles` (if available). Never assume a clean slate when a check fails.
+
+  2. **Take the first matching branch:**
+     - **Plugin installed or declared in `package.json`:** Preserve it—do not overwrite, re-enable, or downgrade it. A package listed in `dependencies` but omitted from `dsh.profile.bundles` is **disabled**. If it is disabled, outdated, inconsistent with `cap doctor`, or could not be verified, report that and stop; otherwise report the ready configuration. A standalone Web plugin works without a global CLI (only install the CLI separately if the user asks for it or for companion clients). Skip `npm install` and `cap setup` in all of these cases.
+     - **Plugin absent, compatible CLI installed (`1.2.2+`):** Run `cap setup --json && cap doctor --json`.
+     - **Both absent:** Verify **Node.js 22+**, `npm`, `dsh`, and `pnpm` are available, then run this single combined command (do not split it):
+
+       ```sh
+       npm install -g 'agent-capsule@^1.2.2' --no-fund --no-audit && cap setup --json && cap doctor --json
+       ```
+
+  3. **Handle sandbox prompts cleanly.** **Workspace Write** can block global npm writes (sometimes surfacing as `EROFS`, or as `ENOENT` creating the global prefix while failing to write npm logs—`ENOENT` alone does not prove the cause). Once you confirm a sandbox block, explain what will be installed and which client configs will be updated, then request **one-time approval** to retry the exact same command. Do not probe additional write paths, stop if declined, and leave npm install-script permissions unchanged. If no host shell or approval flow is available, give the user the matching command to run in a terminal on the Web host under the same user and DSH home.
+
+  4. **Report and verify.** Summarize configured clients and any blockers from the checks above (`dshWeb.status` and `integrations.dshWebPlugin` for Web). Only report a shared skill launcher when `integrations.launcherPath` is `true`. Ask the user to run `/cap sessions` in a new chat—either a session list or an explicit empty result confirms the plugin loaded. Reserve extra plugin queries (such as `list_plugins`) for troubleshooting a failed check; if Web reports a missing `canonicalHeader`, check the Web plugin’s own version and update it to `1.2.2` or a newer compatible `1.x` release.
+
+- **Running in DeepSeek Harness Desktop?** For Desktop alone, guide the user to **Plugins → Add Plugin** and install `agent-capsule@^1.2.2`. If they also want the global CLI or companion clients, ask them to open Desktop once, quit it completely, run the combined terminal command above, and reopen Desktop, then verify in a new chat with `/cap sessions`.
 
 - **Running in Codex, Claude Code, Pi, Antigravity, or a terminal?**
   Follow **Steps 1–5** below to install the CLI (if needed), wire up every detected client, verify health, and complete the first-run handshake.

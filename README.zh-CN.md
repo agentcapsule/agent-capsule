@@ -76,7 +76,7 @@ https://github.com/user-attachments/assets/6635ae79-0a4d-490d-9d07-9dd327295ec6
 
 > 请按 `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` 帮我安装并配置 Agent Capsule，装完告诉我哪些客户端已经可用，以及新开对话后第一句该怎么试。
 
-Agent 会根据所在客户端自动走最顺手的路线（在 DSH 中直接调插件管理器免 Shell 弹窗安装，在其他客户端自动执行 `npm` 安装 + `cap setup` + `cap doctor`，并内置无写入权限与 `npmmirror` 兜底）。
+Agent 会根据所在客户端自动走合适路线：先检查当前安装状态，按需执行 `npm` 安装 + `cap setup` + `cap doctor`（DSH Web 若受沙箱限制会发起一次性授权，其他客户端内置无写入权限与 `npmmirror` 兜底），或在 DSH 桌面端引导通过「插件 → 添加插件」安装。
 
 如果你只想先在单个客户端内部直接装上，也可以用各家原生入口：
 

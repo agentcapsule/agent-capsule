@@ -76,7 +76,7 @@ Paste this prompt into **DeepSeek Harness**, **Codex**, **Claude Code**, **Pi**,
 
 > Install and configure Agent Capsule by following `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md`, then tell me which clients are ready and give me a first prompt to try in a new chat.
 
-Your agent picks the right path for its host automatically (native plugin install in DSH without shell prompts, or non-interactive CLI + `cap setup` + `cap doctor` elsewhere, including `EACCES` and `npmmirror` fallbacks).
+Your agent picks the right path for its host automatically—inspecting any existing setup first, running the CLI + `cap setup` + `cap doctor` flow (with `EACCES` and `npmmirror` fallbacks, and a one-time approval prompt if DSH Web’s sandbox restricts global writes), or guiding you through DSH Desktop’s Plugins menu.
 
 Prefer installing straight inside one client without running `npm` first?
 
