@@ -138,9 +138,9 @@ const helpSpecs: Record<string, CommandHelp> = {
     summary: 'Configure all detected harnesses, or choose integrations below.',
     usage: ['cap setup [options]'],
     options: [
-      ['--skills', 'Install skills without changing plugin registrations'],
+      ['--skills', 'Codex, Claude Code and detected Antigravity skills'],
       ['--dsh-profile <profile>', 'Configure DeepSeek Harness for desktop or web'],
-      ['--pi', 'Install the Pi extension'],
+      ['--pi', 'Install or upgrade the Pi extension'],
       ['--antigravity', 'Install the Antigravity /cap skill'],
     ],
     advanced: [
@@ -149,7 +149,8 @@ const helpSpecs: Record<string, CommandHelp> = {
     ],
     environment: [libraryEnv[0]],
     examples: ['cap setup', 'cap setup --skills --json'],
-    notes: ['With no flags, setup checks detected harnesses, including DSH Desktop and Web independently.'],
+    notes: ['With no flags, setup checks detected harnesses, including DSH Desktop and Web independently.',
+      'Setup upgrades older enabled DSH and Pi plugins to the CLI version. Disabled plugins stay disabled.'],
   },
   sessions: {
     summary: 'List recent main sessions in this project and related worktrees.',

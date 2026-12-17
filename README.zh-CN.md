@@ -101,7 +101,9 @@ npm install -g agent-capsule && cap setup && cap doctor
 | Claude Code | `/cap` — 自动安装到 `~/.claude/`（或使用上方原生插件），新开对话即可使用。 |
 | Antigravity | `/cap` — 支持 `cap setup --antigravity` 或上方插件包，新开对话或执行 `/skills reload` 加载。 |
 
-运行 `cap --version`（或 `cap -v`）查看本地 CLI 版本。通过 npm 全局升级或重新构建已关联的源码目录时，Capsule 会自动刷新[由该安装管理的 Skill](INSTALL.md#refresh-skills-and-plugins) 并保留手动修改（新开对话即可加载更新；DSH 与 Pi 中单独安装的插件请在对应客户端更新）。若从 Git 克隆源码直接试用，在仓库根目录运行 `bun run dev:install`（见 [INSTALL.md](INSTALL.md)）。
+运行 `cap --version`（或 `cap -v`）查看本地 CLI 版本。全局 npm 升级或重新构建已关联的源码目录时，Capsule 会自动刷新[由该安装管理的 Skill](INSTALL.md#refresh-skills-and-plugins)，保留手动修改。运行 `cap setup --skills` 可配置 Codex、Claude Code 和已检测到的 Antigravity。只配 Antigravity 用 `cap setup --antigravity`。新开对话加载更新。
+
+升级 CLI 后，运行 `cap setup` 将已启用的旧版 DSH 和 Pi 插件升级到 CLI 对应版本。同版或更新版本保持原样，已禁用的插件保持禁用。若 DSH Desktop 提示 `locked`，请完全退出后重跑 `cap setup --dsh-desktop`。若从 Git 克隆源码直接试用，在仓库根目录运行 `bun run dev:install`（见 [INSTALL.md](INSTALL.md)）。
 
 ## 使用指南
 

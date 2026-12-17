@@ -101,7 +101,9 @@ npm install -g agent-capsule && cap setup && cap doctor
 | Claude Code | `/cap` — installed into `~/.claude/` via `cap setup` or the native plugin above (open a new chat). |
 | Antigravity | `/cap` — installed via `cap setup --antigravity` or the plugin bundle above (open a new chat or run `/skills reload`). |
 
-Run `cap --version` (or `cap -v`) to check the installed CLI version. Global npm upgrades and rebuilds of a linked checkout automatically refresh [skills managed by that installation](INSTALL.md#refresh-skills-and-plugins) while keeping manual edits intact (open a new chat to load updated skills; update separately installed DSH and Pi plugins through their respective clients). For bleeding-edge source testing from a git clone, run `bun run dev:install` ([INSTALL.md](INSTALL.md)).
+Run `cap --version` (or `cap -v`) to check the CLI version. Global npm upgrades and linked checkout builds refresh [skills managed by that installation](INSTALL.md#refresh-skills-and-plugins) and preserve manual edits. Run `cap setup --skills` to configure Codex, Claude Code and detected Antigravity installations. Use `cap setup --antigravity` for Antigravity alone. Open a new chat to load updated skills.
+
+After a CLI upgrade, run `cap setup` to update older enabled DSH and Pi plugins to the CLI version. Setup leaves current and newer plugins in place and keeps disabled plugins disabled. If Desktop reports `locked`, quit it fully and rerun `cap setup --dsh-desktop`. To test from a Git clone, run `bun run dev:install` ([INSTALL.md](INSTALL.md)).
 
 ## Usage Guide
 

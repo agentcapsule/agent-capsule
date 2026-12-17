@@ -14,7 +14,9 @@ Install in macOS or Linux. On Windows use a WSL2 Linux terminal, with Capsule an
      - Prefer read-only checks under current permissions. Only if those checks are inconclusive, call `plugin_manager` with `list_bundles` (if available). Never assume a clean slate when a check fails.
 
   2. **Take the first matching branch:**
-     - **Plugin installed or declared in `package.json`:** Preserve it—do not overwrite, re-enable, or downgrade it. A package listed in `dependencies` but omitted from `dsh.profile.bundles` is **disabled**. If it is disabled, outdated, inconsistent with `cap doctor`, or could not be verified, report that and stop; otherwise report the ready configuration. A standalone Web plugin works without a global CLI (only install the CLI separately if the user asks for it or for companion clients). Skip `npm install` and `cap setup` in all of these cases.
+     - **Disabled or unverified plugin.** If the dependency is present but omitted from `dsh.profile.bundles`, or a profile override disables it, leave it disabled. If you cannot verify a declared plugin, report the uncertainty. Stop without changing the profile in either case.
+     - **Enabled plugin older than the CLI.** Run `cap setup --dsh-profile web --json && cap doctor --json`. Check the installed version again. If an older CLI left the plugin unchanged, report the mismatch and suggest updating it in **Plugins**.
+     - **Other installed plugin.** Leave a current or newer plugin in place. Report any failed health checks. A standalone Web plugin works without the CLI. Only install a CLI separately if the user asks for it or for companion clients.
      - **Plugin absent, compatible CLI installed (`1.2.2+`):** Run `cap setup --json && cap doctor --json`.
      - **Both absent:** Verify **Node.js 22+**, `npm`, `dsh`, and `pnpm` are available, then run this single combined command (do not split it):
 
@@ -24,7 +26,7 @@ Install in macOS or Linux. On Windows use a WSL2 Linux terminal, with Capsule an
 
   3. **Handle sandbox prompts cleanly.** **Workspace Write** can block global npm writes (sometimes surfacing as `EROFS`, or as `ENOENT` creating the global prefix while failing to write npm logs—`ENOENT` alone does not prove the cause). Once you confirm a sandbox block, explain what will be installed and which client configs will be updated, then request **one-time approval** to retry the exact same command. Do not probe additional write paths, stop if declined, and leave npm install-script permissions unchanged. If no host shell or approval flow is available, give the user the matching command to run in a terminal on the Web host under the same user and DSH home.
 
-  4. **Report and verify.** Summarize configured clients and any blockers from the checks above (`dshWeb.status` and `integrations.dshWebPlugin` for Web). Only report a shared skill launcher when `integrations.launcherPath` is `true`. Ask the user to run `/cap sessions` in a new chat—either a session list or an explicit empty result confirms the plugin loaded. Reserve extra plugin queries (such as `list_plugins`) for troubleshooting a failed check; if Web reports a missing `canonicalHeader`, check the Web plugin’s own version and update it to `1.2.2` or a newer compatible `1.x` release.
+  4. **Report and verify.** Summarize configured clients and any blockers from the checks above (`dshWeb.status` and `integrations.dshWebPlugin` for Web). Only report a shared skill launcher when `integrations.launcherPath` is `true`. Ask the user to run `/cap sessions` in a new chat—either a session list or an explicit empty result confirms the plugin loaded. Reserve extra plugin queries (such as `list_plugins`) for troubleshooting a failed check; if Web reports a missing `canonicalHeader`, check the plugin’s own version. Upgrade an enabled legacy plugin to `1.2.2` or a newer compatible `1.x` release using the steps above.
 
 - **Running in DeepSeek Harness Desktop?** For Desktop alone, guide the user to **Plugins → Add Plugin** and install `agent-capsule@^1.2.2`. If they also want the global CLI or companion clients, ask them to open Desktop once, quit it completely, run the combined terminal command above, and reopen Desktop, then verify in a new chat with `/cap sessions`.
 
@@ -89,7 +91,7 @@ cap setup --json
 **If a profile reports `"status": "locked"`:**
 - `dshDesktop.status === "locked"` means DeepSeek Harness Desktop is open or installing a plugin. Leave it alone and let the user know they can either quit DSH Desktop once and run `cap setup --dsh-desktop`, or add `agent-capsule` directly via **Plugins → Add Plugin** inside DSH Desktop.
 - `pi.status === "locked"` means Pi’s settings file is busy; wait a second and rerun `cap setup --pi --json`.
-- Need to configure just one surface? Pass `--skills`, `--dsh-desktop`, `--dsh-profile web`, `--pi`, or `--antigravity`. Only install `@anthropic-ai/sandbox-runtime` if the user explicitly asks to run `cap rebuild --sandbox`.
+- Use `--skills` for Codex, Claude Code and any detected Antigravity installation. Use `--antigravity` for Antigravity alone. Plugin options are `--dsh-desktop`, `--dsh-profile web` and `--pi`. Only install `@anthropic-ai/sandbox-runtime` if the user explicitly asks to run `cap rebuild --sandbox`.
 
 ## 4. Verify with `cap doctor --json`
 
@@ -120,9 +122,9 @@ After the first setup, a global npm upgrade refreshes the Codex, Claude Code and
 
 Capsule checks that the launcher still points to this installation and each file still matches its last installed copy. It skips edited, deleted and redirected files. Installing Capsule as a project dependency leaves skills alone. Set `CAPSULE_AUTO_REFRESH_SKILLS=0` during an upgrade or build to skip automatic refresh.
 
-If npm skips installation scripts, you change the CLI location, or `cap doctor` reports a stale skill, run `cap setup --skills` for Codex and Claude Code or `cap setup --antigravity` for Antigravity. Use the same profile settings as the original setup. Setup reports conflicts with manual edits.
+If npm skips installation scripts, you change the CLI location, or `cap doctor` reports a stale skill, run `cap setup --skills` for Codex, Claude Code and detected Antigravity installations. Use `cap setup --antigravity` to configure only Antigravity. Use the same profile settings as the original setup. Setup reports conflicts with manual edits.
 
-Update plugins installed separately through DSH or Pi in the corresponding client. `cap setup` can report an existing registration as `already-installed` even when its version differs from the CLI.
+Run `cap setup` after a CLI upgrade to update older enabled DSH and Pi plugins. Setup compares the installed package version with the CLI. Desktop requests that exact version through its bundled CLI. Web and Pi use the local CLI package. An upgrade returns `installed` with both versions in `reason`. Current and newer compatible plugins return `already-installed`. Disabled plugins stay disabled. If Desktop reports `locked`, quit Desktop fully and rerun `cap setup --dsh-desktop`. Never remove a profile lock by hand.
 
 ## Test a local checkout
 
