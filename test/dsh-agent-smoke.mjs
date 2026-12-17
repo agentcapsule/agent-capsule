@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {cpSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join,resolve} from 'node:path';
+import {dirname,join,resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 
 if (process.argv[2] !== '--child') {
@@ -15,7 +15,9 @@ if (process.argv[2] !== '--child') {
     symlinkSync(resolve(process.argv[2],'@deepseek-ai'),join(modules,'@deepseek-ai'),'junction');
     const repo=resolve(import.meta.dirname,'..');
     for(const name of Object.keys(JSON.parse(readFileSync(join(repo,'package.json'),'utf8')).dependencies)){
-      symlinkSync(join(repo,'node_modules',name),join(modules,name),'junction');
+      const target=join(modules,name);
+      mkdirSync(dirname(target),{recursive:true});
+      symlinkSync(join(repo,'node_modules',name),target,'junction');
     }
     cpSync(join(repo,'lib'),join(root,'lib'),{recursive:true});
     cpSync(import.meta.filename,join(root,'run.mjs'));
