@@ -80,7 +80,7 @@ async function run(){
     return result.text;
   }
   await prompt(agent,'Prepare.');
-  assert.match(await command('/cap save'),/Saved image agent-source/);
+  assert.match(await command('/cap save -t agent-source'),/Saved image agent-source/);
   await command('/cap load agent-source restored');
   const {sessionId}=JSON.parse(readFileSync(join(cwd,'restored/agent-go-session.json'),'utf8'));
   assert.notEqual(sessionId,agent.id);

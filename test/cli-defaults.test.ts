@@ -41,7 +41,7 @@ test('a nested project discovers its completed rollout, saves to a private store
     expect(existsSync(join(app, 'store'))).toBe(false);
     // The unlisted open turn cannot be selected by rediscovering a different list.
     expect(invoke('pack','--pick','2').stderr).toContain('number shown');
-    const saved = output('save','project-latest');
+    const saved = output('save','-t','project-latest');
     expect(saved.ref).toBe('project-latest');
     expect(saved.source.session).toBe(join(state,'rollout-complete.jsonl'));
     expect(saved.loadCommand).toBe('capsule load project-latest');
@@ -52,19 +52,19 @@ test('a nested project discovers its completed rollout, saves to a private store
     expect(JSON.parse(originalReceipt).image).toBe(saved.image);
     // A discarded or damaged local hint must force a real capture and recover.
     writeFileSync(receiptFile,'{}');
-    const afterDamage = output('save','project-latest');
+    const afterDamage = output('save','-t','project-latest');
     expect(afterDamage.image).toBe(saved.image);
     expect(JSON.parse(readFileSync(receiptFile,'utf8')).image).toBe(saved.image);
-    const fullyScanned = output('save','project-latest','--no-stat-cache');
+    const fullyScanned = output('save','-t','project-latest','--no-stat-cache');
     expect(fullyScanned.image).toBe(saved.image);
     expect(fullyScanned.statCache.hits).toBe(0);
     expect(fullyScanned.sessionCache).toBe('off');
     await Bun.sleep(1100);
-    output('save','project-latest'); // The first observation may have been in the source timestamp's own tick.
-    expect(output('save','project-latest').sessionCache).toBe('hit');
+    output('save','-t','project-latest'); // The first observation may have been in the source timestamp's own tick.
+    expect(output('save','-t','project-latest').sessionCache).toBe('hit');
     writeFileSync(join(project,'extra.txt'),'A workspace-only change.\n');
-    expect(output('save','project-latest').sessionCache).toBe('hit');
-    expect(output('save','project-latest').sessionCache).toBe('hit');
+    expect(output('save','-t','project-latest').sessionCache).toBe('hit');
+    expect(output('save','-t','project-latest').sessionCache).toBe('hit');
     rmSync(join(project,'extra.txt'));
 
     expect(statSync(join(app,'store')).mode & 0o777).toBe(0o700);
@@ -85,6 +85,6 @@ test('a nested project discovers its completed rollout, saves to a private store
     expect(check.sandbox.boundaryTested).toBe(false);
     expect(invoke('save','--pick').status).toBe(1);
     expect(invoke('load',saved.ref,'--target','pi','--to','codex').status).toBe(1);
-    expect(invoke('save','name','--base','other').status).toBe(1);
+    expect(invoke('save','-t','name','--base','other').status).toBe(1);
   } finally { rmSync(root,{recursive:true,force:true}); }
 },30000);

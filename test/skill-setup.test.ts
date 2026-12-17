@@ -139,11 +139,11 @@ test('setup binds both chat hosts and Codex aliases to an executable even on a G
       expect(rendered).not.toMatch(/^cap /m);
     }
     // Invoke the shell-quoted launcher copied verbatim from the installed recipe.
-    const call=codex.match(/^(.+) save my-work --harness codex --allow-active-caller-turn -o /m)![1];
+    const call=codex.match(/^(.+) save -t my-work --harness codex --allow-active-caller-turn -o /m)![1];
     for(const verb of ['move --harness codex','move SESSION_ID --workspace','sessions -a --json','load "','inspect "','distill IMAGE_ID']){
       expect(codex).toContain(call+' '+verb);
     }
-    expect(claude).toContain(call+' save my-work --harness claude');
+    expect(claude).toContain(call+' save -t my-work --harness claude');
     expect(codex).toContain('Launcher: `'+call+'`');
     const help=spawnSync('/bin/sh',['-c',call+' --help'],{env:{...f.env,PATH:'/no-command-search'},encoding:'utf8'});
     expect(help.status,help.stderr).toBe(0);expect(help.stdout).toContain('save [1|id]');

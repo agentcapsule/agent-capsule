@@ -113,7 +113,7 @@ Run `cap --version` (or `cap -v`) to check the installed CLI version. Global npm
 
 <p align="center"><img src="docs/assets/readme/en/usage-dsh-grab.webp" width="920" alt="DSH lists the recent Codex paper review and its project path, with /cap load 1 ready in the composer"></p>
 
-**Export a workflow for a teammate.** Wait for the current turn to finish, then run `/cap save my-reviewer` and `/cap export my-reviewer`. Capsule strips out private workspace clutter, keeps your project instructions and skills, checks for leaked secrets, and writes `~/Desktop/my-reviewer.capsule`. Skim the kept turns before sending the file to make sure no private context stayed in the chat. For a private backup of the filtered project, use `cap save -w full` from the CLI below.
+**Export a workflow for a teammate.** Wait for the current turn to finish, then run `/cap save -t my-reviewer` and `/cap export my-reviewer`. Capsule strips out private workspace clutter, keeps your project instructions and skills, checks for leaked secrets, and writes `~/Desktop/my-reviewer.capsule`. Skim the kept turns before sending the file to make sure no private context stayed in the chat. For a private backup of the filtered project, use `cap save -w full` from the CLI below.
 
 **Attach a teammate’s capsule to your own project.** Open **your own project folder** in DSH and run `/cap load ~/Downloads/team-agent.capsule` in the chat. The imported history shows up as a new session under your project, alongside any bundled skills or instruction files. If a file would collide with something already in your folder, Capsule stops immediately instead of overwriting your work.
 
@@ -142,7 +142,7 @@ Open Codex inside your project directory and mention `$cap`, `$capsule`, or Caps
 
 Once the extension is installed, type `/cap` in Pi to browse recent sessions by number, title, and folder, then run `/cap load 1` to switch straight into the imported conversation with tools bound to that project. If you dismiss the immediate switch prompt, you can open the session anytime via Pi’s `/resume`.
 
-Run `/cap save my-reviewer` then `/cap export my-reviewer` to write a share-audited capsule to `~/Desktop/my-reviewer.capsule`, or `/cap load ~/Downloads/team-agent.capsule` to attach a teammate’s capsule to the project you currently have open.
+Run `/cap save -t my-reviewer` then `/cap export my-reviewer` to write a share-audited capsule to `~/Desktop/my-reviewer.capsule`, or `/cap load ~/Downloads/team-agent.capsule` to attach a teammate’s capsule to the project you currently have open.
 
 ### From Antigravity Desktop or CLI
 
@@ -163,17 +163,19 @@ cap move --to dsh
 
 Run `cap save -i` to search sessions, select several with Space, choose workspace files and review the estimated size and redactions. Ctrl+C cancels. `NO_COLOR=1` keeps the interactive prompts and disables color. Scripts can use `--json` for the full receipt.
 
-`cap save` generates a name and prints the saved path. At a Git project root it defaults to `-w git`. Elsewhere it uses `-w used`, which includes project instructions, skills and files referenced by tool calls. Git mode saves a delta with local commits, staged and unstaged changes, and filtered untracked files. Restore into a clean clone on the saved branch at the base commit with `cap load review pi -d ./review-clone`. For a new directory Capsule tries to fetch the base from a saved origin URL with credentials removed. If the base is unavailable, clone or fetch first. Use `-w full` for a self-contained offline backup. See [workspace selection and Git privacy](docs/WORKSPACE-POLICY.md#choosing-what-to-save).
+In both `cap save` and `/cap save`, the optional positional argument selects sessions by list number, range or ID. Use `-t` or `--tag` to name the image (`--ref` also works). For example, `/cap save 1` saves the first listed session and `/cap save 1 -t picked -w full` includes the full filtered workspace. Without a tag, Capsule generates a name from the project and time, even when you specify an archive with `-o`.
+
+`cap save` prints the saved path. At a Git project root it defaults to `-w git`. Elsewhere it uses `-w used`, which includes project instructions, skills and files referenced by tool calls. Git mode saves a delta with local commits, staged and unstaged changes, and filtered untracked files. Restore into a clean clone on the saved branch at the base commit with `cap load review pi -d ./review-clone`. For a new directory Capsule tries to fetch the base from a saved origin URL with credentials removed. If the base is unavailable, clone or fetch first. Use `-w full` for a self-contained offline backup. See [workspace selection and Git privacy](docs/WORKSPACE-POLICY.md#choosing-what-to-save).
 
 | Goal | Command |
 | --- | --- |
 | List Codex sessions across all projects | `cap sessions -a codex` |
 | Hand row 1 to Pi on this machine, keeping the project in place | `cap mv 1 pi` |
-| Save rows 1–3 from the last list for one workspace | `cap save -n 3 review` |
-| Save the two most recently completed sessions, including a file and excluding a directory | `cap save -rn 2 notes -w used -I outline.md -X drafts` |
-| Save selected rows with one shared workspace and export the collection | `cap save 1,3 review.capsule` |
+| Save rows 1–3 from the last list for one workspace | `cap save -n 3 -t review` |
+| Save the two most recently completed sessions, including a file and excluding a directory | `cap save -rn 2 -t notes -w used -I outline.md -X drafts` |
+| Save selected rows with one shared workspace and export the collection | `cap save 1,3 -t review -o review.capsule` |
 | Choose which collection members to restore into a new directory | `cap load review.capsule pi -i -d ./review-copy` |
-| Save a full private snapshot before switching machines | `cap save paper -w full -o ../paper.capsule` |
+| Save a full private snapshot before switching machines | `cap save -t paper -w full -o ../paper.capsule` |
 | Attach a copied snapshot to the current project and open in Pi | `cap load ../paper.capsule pi --attach .` |
 | Register the default library on the SSH host named by `SSH_HOST` | `cap remote add backup "ssh://$SSH_HOST"` |
 | Send missing chunks to that library or fetch them back | `cap push paper backup` or `cap pull paper backup` |
@@ -182,7 +184,7 @@ Run `cap save -i` to search sessions, select several with Space, choose workspac
 | Scan a `.capsule` archive for secrets or private paths before sending | `cap audit-share ../lesson.capsule` |
 | Check harness integrations and local store health | `cap doctor --json` |
 
-A range such as `cap save 1-3 review` also uses the last list. `cap load review` restores all members, preferring each original harness when installed and available to receive. `cap export review` writes `./review.capsule`. `cap import review.capsule` adds a suffix like `-2` if the name is taken. Use `-f` to replace the existing archive or name.
+A range such as `cap save 1-3 -t review` also uses the last list. `cap load review` restores all members, preferring each original harness when installed and available to receive. `cap export review` writes `./review.capsule`. `cap import review.capsule` adds a suffix like `-2` if the name is taken. Use `-f` to replace the existing archive or name.
 
 For SSH sync, install Capsule on both machines. A pathless SSH URL selects the library shown by the remote user's `cap images`. An explicit URL path selects a different library. Targets can also be an SSH Host entry or an explicit local directory like `./shared`. Use `cap remote ls` to check global aliases and `cap remote rm backup` to remove one. See the [offline walkthrough](examples/quickstart/README.md).
 
@@ -192,7 +194,7 @@ For SSH sync, install Capsule on both machines. A pathless SSH URL selects the l
 - **Review before you share.** Transcripts, tool output, and workspace snapshots often contain private code, unpublished drafts, local paths, or credentials. Keep full private snapshots for yourself. Before sending a capsule to someone else, use `distill` to pick specific teaching turns, leave private files out, run `audit-share`, and read through the kept conversation yourself. For example, when everything you want to pass along happened in turn 1:
 
 ```sh
-cap save mentor
+cap save -t mentor
 cap distill mentor --turns 1 --workspace-mode none --public -o ../lesson.capsule
 cap audit-share ../lesson.capsule
 ```
