@@ -100,7 +100,7 @@ cap doctor --json
 ```
 
 Check that the JSON output shows:
-- `store.valid: true`
+- `store.valid: true`. Before first use, `store.initialized: false` means the store is empty. Doctor leaves it uncreated.
 - `integrations.launcherPath` and the relevant `integrations.codexSkill` or `integrations.claudeSkill` set to `true` for configured skills
 - `integrations.dshDesktopPlugin` and `integrations.dshWebPlugin` set to `true` for the profiles where Capsule is enabled
 - `integrations.piExtension: true` (when the Pi extension is enabled)

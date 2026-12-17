@@ -260,7 +260,7 @@ try {
     }else throw new CliUsageError('Usage: cap remote add <name> <target> | ls | rm <name>');
     process.exit(0);
   }
-  const storePath = storeDirectory(optional('store'));
+  const storePath = command==='doctor'?resolveStorePath(optional('store')):storeDirectory(optional('store'));
   const store = new Store(storePath);
   if (command === 'images') {
     if (argument) throw new CliUsageError('Usage: cap images [--store <DIR>] [--json]');

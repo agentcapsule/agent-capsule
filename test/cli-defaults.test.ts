@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test';
 import {spawnSync} from 'node:child_process';
-import {readdirSync,copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync} from 'node:fs';
+import {chmodSync,readdirSync,copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {shellWord} from '../src/cli-paths.ts';
@@ -81,10 +81,41 @@ test('a nested project discovers its completed rollout, saves to a private store
     expect(isolated.piHome).toBeUndefined();
     expect(isolated.resume).not.toContain('PI_CODING_AGENT_DIR=');
     const check = output('doctor');
-    expect(check.store.valid).toBe(true);
+    expect(check.store).toMatchObject({valid:true,initialized:true});
     expect(check.sandbox.boundaryTested).toBe(false);
     expect(invoke('save','--pick').status).toBe(1);
     expect(invoke('load',saved.ref,'--target','pi','--to','codex').status).toBe(1);
     expect(invoke('save','-t','name','--base','other').status).toBe(1);
   } finally { rmSync(root,{recursive:true,force:true}); }
 },30000);
+
+test('doctor accepts an uninitialized store without writing to a read-only HOME',()=>{
+  const root=realpathSync(mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'doctor-first-run-')));
+  const home=join(root,'home');
+  mkdirSync(home,{mode:0o555});
+  try{
+    const env={HOME:home,TMPDIR:root,PATH:join(root,'empty-path')};
+    const run=(...args:string[])=>spawnSync(process.execPath,[cli,'doctor',...args],{env,cwd:root,encoding:'utf8'});
+    for(const path of [undefined,join(home,'custom-store')]){
+      const args=path?['--store',path]:[];
+      const first=run(...args,'--json');
+      expect(first.status,first.stderr).toBe(0);
+      expect(JSON.parse(first.stdout).store).toMatchObject({
+        path:path??join(home,'.capsule','store'),initialized:false,valid:true,
+        refs:{},objects:0,unreferenced:0,locks:[],temporaryRefs:[],seal:{status:'absent'},errors:[],
+      });
+      expect(run(...args).status).toBe(0);
+      expect(readdirSync(home)).toEqual([]);
+    }
+    // The absence of a store is distinct from damage to an existing store.
+    const store=join(root,'broken');
+    mkdirSync(join(store,'refs'),{recursive:true});
+    writeFileSync(join(store,'refs','bad'),'invalid');
+    const corrupt=run('--store',store,'--json');
+    expect(corrupt.status).toBe(1);
+    expect(JSON.parse(corrupt.stdout).store).toMatchObject({initialized:true,valid:false});
+  }finally{
+    chmodSync(home,0o700);
+    rmSync(root,{recursive:true,force:true});
+  }
+});
