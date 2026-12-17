@@ -163,6 +163,33 @@ for(const source of registeredHarnesses.filter(id=>getHarnessAdapter(id).caller)
       expect(checkpoint()).toContain(end);
       expect(inspectCallerTail(host,pathFor(id),ctx).pendingCallId).toBe('pkg');
     }
+    if(host==='claude'){
+      // The slash request and its expanded skill are flushed before the
+      // executing Bash call in Claude Code 2.1.348.
+      const batch=rows(id,direct);
+      const bash=batch.pop()!,ask=batch.at(-1)!;
+      const head={cwd:project,sessionId:id,version:'2.1.348',timestamp:time,isSidechain:false};
+      Object.assign(ask,head,{message:{role:'user',content:'<command-message>cap</command-message>\n<command-name>/cap</command-name>'}});
+      const skill={...head,type:'user',isMeta:true,uuid:randomUUID(),parentUuid:ask.uuid,message:{role:'user',content:[{type:'text',text:'Save the current chat.'}]}};
+      Object.assign(bash,head,{parentUuid:skill.uuid});
+      const initial=[...batch,skill].map(x=>JSON.stringify(x)+'\n').join('');
+      const line=JSON.stringify(bash)+'\n';
+      writeFileSync(pathFor(id),initial);
+      const writer=Bun.spawn([process.execPath,'-e',
+        "await Bun.sleep(65); require('node:fs').appendFileSync(process.argv[1],process.argv[2])",pathFor(id),line],
+        {cwd:project,env,stdout:'ignore',stderr:'pipe'});
+      const prefix=checkpoint();
+      expect(await writer.exited).toBe(0);
+      expect(prefix).toContain(end);
+      expect(prefix).not.toContain('command-message');
+      expect(prefix).not.toContain('Save the current chat.');
+      const second={...bash,uuid:randomUUID(),parentUuid:bash.uuid,message:{role:'assistant',content:[
+        {type:'tool_use',id:'second',name:'Bash',input:{command:direct}}]}};
+      writeFileSync(pathFor(id),initial+line+JSON.stringify(second)+'\n');
+      expect(checkpoint).toThrow('identify the running');
+      writeFileSync(pathFor(id),initial);
+      expect(checkpoint).toThrow('identify the running');
+    }
     const beforeRejection=store.readRef('current');
     for(const shell of ['echo '+JSON.stringify(cmd),'cd '+JSON.stringify(root)+' && '+cmd,
       'cd "$(pwd)" && '+cmd,cmd+' > paper.tex','touch paper.tex; '+cmd,
