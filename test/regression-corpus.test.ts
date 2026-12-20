@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {chmodSync,existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
+import {chmodSync,existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {load,save} from '../src/image.ts';
@@ -129,3 +129,22 @@ test('RC-005 rematerializes every paginated item and selects the receiver provid
     }
   }finally{rmSync(root,{recursive:true,force:true});}
 },40000);
+
+test('RC-008 a case-only rename keeps the sole image reachable through the original ref file',()=>{
+  const root=fresh(),project=join(root,'project');
+  try{
+    mkdirSync(project);
+    const env=gitEnvironment(root,'no-global-config');
+    const session=writeNativeFixture('codex',root,project);
+    const saved=success(['save','--harness','codex','--session',session,'--workspace',project,'-w','none','-t','Demo'],project,env);
+    const before=statSync(saved.savedPath);
+    const original=success(['store','fsck'],project,env);
+    success(['image','rename','Demo','demo','-f'],project,env);
+    const check=success(['store','fsck'],project,env);
+    expect(check.valid).toBe(true);
+    expect(check.refs).toEqual({demo:saved.image});
+    expect(check.unreferenced).toBe(original.unreferenced);
+    // Also catch copy-and-unlink on case-sensitive Linux runners.
+    expect(statSync(join(env.CAPSULE_HOME,'store','refs','demo')).ino).toBe(before.ino);
+  }finally{rmSync(root,{recursive:true,force:true});}
+});
