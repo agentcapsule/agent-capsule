@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {companionSetupHint,unconfiguredSkillHosts} from '../src/onboarding-hint.ts';
@@ -225,7 +225,7 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
   }
 });
 
-test('chatCommand handles remote aliases, multi-session -rn save, default export, push and rm',async()=>{
+test('chatCommand saves a multi-session collection, exports, pushes and restores it in DSH and Pi',async()=>{
   const scratch=realpathSync(mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'capsule-chat-mainline-')));
   const previous={
     HOME:process.env.HOME,
@@ -261,11 +261,19 @@ test('chatCommand handles remote aliases, multi-session -rn save, default export
     const release=retainHostIO();
     const selections=new ChatSelections();
     try{
-      const run=(text:string)=>chatCommand(text,{
-        harness:'dsh',id:'chat-1',cwd:project,session:'',selections,help:'help',
+      const registrations:string[]=[];
+      let rejectNextPair=false;
+      const run=(text:string,harness:'pi'|'dsh'='dsh')=>chatCommand(text,{
+        harness,id:'chat-1',cwd:project,session:'',selections,help:'help',
         activeTools:async()=>[],
         capture:async()=>{throw new Error('not used');},
-        activate:async()=>({accepted:true,text:''}),
+        activate:async()=>{throw new Error('A collection must not switch the current chat');},
+        registerDsh:harness==='dsh'?async({sessionId,workspace,session})=>{
+          expect(existsSync(session)).toBe(true);
+          if(rejectNextPair && registrations.length===3)throw new Error('registration refused');
+          registrations.push(sessionId);
+          return {sessionId,workspace,status:'registered',profile:'web'};
+        }:undefined,
       });
 
       expect(await run(`remote add localpeer ${JSON.stringify(peer)}`)).toContain('Added remote localpeer');
@@ -278,8 +286,30 @@ test('chatCommand handles remote aliases, multi-session -rn save, default export
       expect(await run('push batch localpeer')).toContain('Pushed batch');
       await expect(run('push batch typo-target')).rejects.toThrow('Unknown target');
       expect(await run('image ls')).toContain('batch');
+      const direct=await run('load batch');
+      expect(new Set(registrations).size).toBe(2);
+      for(const id of registrations)expect(direct).toContain(id);
+      expect(direct.match(/✓ Ready/g)).toHaveLength(2);
+      expect((await run('load batch --isolated-state -d isolated')).match(/isolated restore/g)).toHaveLength(2);
+      expect(existsSync(join(project,'isolated','members','2','recovery.json'))).toBe(true);
+      expect(registrations).toHaveLength(2);
       expect(await run('image rename batch renamed-batch')).toBe('Renamed local image batch -> renamed-batch');
       expect(await run('image rm renamed-batch')).toBe('Removed local image renamed-batch');
+      const pi=await run('load batch.capsule','pi');
+      expect(pi).toContain('1/2');
+      expect(pi).toContain('2/2');
+      const piRoot=join(home,'.pi','agent','sessions');
+      const imported=readdirSync(piRoot,{recursive:true,encoding:'utf8'}).filter(name=>name.endsWith('.jsonl'));
+      expect(imported).toHaveLength(2);
+      const transcripts=imported.map(name=>readFileSync(join(piRoot,name),'utf8')).join('\n');
+      for(const prompt of ['First task','Second task'])expect(transcripts).toContain(prompt);
+      const attached=join(scratch,'attached');
+      mkdirSync(attached);
+      const receipt=await run('load batch.capsule --attach ../attached','pi');
+      expect(receipt.match(/attached to existing project/g)).toHaveLength(1);
+      expect(readFileSync(join(attached,'AGENTS.md'),'utf8')).toBe('# Project\n');
+      rejectNextPair=true;
+      await expect(run('load batch.capsule')).rejects.toThrow('Collection member 2 failed (1 restored): registration refused');
       expect(await run('remote rm localpeer')).toBe('Removed remote localpeer');
     }finally{release();}
   }finally{
