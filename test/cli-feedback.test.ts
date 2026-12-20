@@ -72,6 +72,9 @@ function fixture(){
   return {root,project,file,tty,store:new Store(join(capsule,'store'))};
 }
 
+// Long temporary paths may wrap across rows of the 100-column preview box.
+const unwrapPreview=(text:string)=>text.replace(/ *│\r?\n│ +/g,'');
+
 const prompt='this session?';
 test('a selected session and scope are visible before Enter publishes the image',()=>{
   const f=fixture();
@@ -123,7 +126,7 @@ test('negative, unrecognized, interrupt and EOF responses never publish or expor
     expect(run.text).not.toContain('Usage: cap <command>');
     expect(run.text).toContain('Scope     skeleton');
     expect(run.text).toContain('Include   notes');
-    expect(run.text).toContain(archive);
+    expect(unwrapPreview(run.text)).toContain(archive);
     expect(f.store.readRef('demo')).toBeNull();
     expect(existsSync(archive)).toBe(false);
   }
@@ -210,7 +213,7 @@ test('SSH preflight chooses the scope before asking, without copying a cancelled
     const run=f.tty(args,[[prompt,'n\r']],env);
     expect(run.status,run.text).toBe(130);
     expect(run.text).toContain('Scope     '+mode);
-    expect(run.text).toContain('peer:'+dest);
+    expect(unwrapPreview(run.text)).toContain('peer:'+dest);
     expect(f.store.readRef('demo')).toBeNull();
     if(mode==='full')mkdirSync(dest);
   }
