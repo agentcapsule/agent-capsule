@@ -208,6 +208,10 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
       expect(selections.select('empty-chat','1')?.id).toBe('11111111-2222-4333-8444-555555555555');
       expect(await run('save 1')).toMatch(/Saved image project-\d{4}-\d{4}/);
       expect(await run('save 1 -t picked -w full')).toContain('Saved image picked');
+      const filename='~/picked session.capsule';
+      expect(await run('export picked "../home/picked session.capsule"')).toContain(join(home,'picked session.capsule'));
+      expect(await run('load "'+filename+'" pi --isolated-state -d recovered')).toContain('Restored');
+      expect(readFileSync(join(project,'recovered','workspace','AGENTS.md'),'utf8')).toBe('# Test project\n');
       expect(await run('save 1 --tag deadbeef --ref deadbeef')).toContain('Saved image deadbeef');
       await expect(run('save 1 -t one --ref two')).rejects.toThrow('Conflicting');
       for(const text of ['save demo','save 1 demo'])await expect(run(text)).rejects.toThrow('Use -t <name>');
