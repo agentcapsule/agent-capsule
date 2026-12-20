@@ -139,12 +139,22 @@ test('RC-008 a case-only rename keeps the sole image reachable through the origi
     const saved=success(['save','--harness','codex','--session',session,'--workspace',project,'-w','none','-t','Demo'],project,env);
     const before=statSync(saved.savedPath);
     const original=success(['store','fsck'],project,env);
-    success(['image','rename','Demo','demo','-f'],project,env);
+    expect(success(['image','rename','Demo','demo','-f'],project,env).overwritten).toBe(false);
     const check=success(['store','fsck'],project,env);
     expect(check.valid).toBe(true);
     expect(check.refs).toEqual({demo:saved.image});
     expect(check.unreferenced).toBe(original.unreferenced);
     // Also catch copy-and-unlink on case-sensitive Linux runners.
-    expect(statSync(join(env.CAPSULE_HOME,'store','refs','demo')).ino).toBe(before.ino);
+    const lower=join(env.CAPSULE_HOME,'store','refs','demo');
+    expect(statSync(lower).ino).toBe(before.ino);
+    expect(success(['image','rename','demo','Demo'],project,env).overwritten).toBe(false);
+    expect(success(['store','fsck'],project,env).refs).toEqual({Demo:saved.image});
+    if(!existsSync(lower)){
+      // Same spelling modulo case and even the same image ID, but two files.
+      writeFileSync(lower,saved.image+'\n',{flag:'wx'});
+      expect(run(['image','rename','Demo','demo'],project,env).status).toBe(1);
+      expect(success(['store','fsck'],project,env).refs).toEqual({Demo:saved.image,demo:saved.image});
+      expect(success(['image','rename','Demo','demo','-f'],project,env).overwritten).toBe(true);
+    }
   }finally{rmSync(root,{recursive:true,force:true});}
 });

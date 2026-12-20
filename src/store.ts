@@ -269,11 +269,22 @@ export class Store {
       const image=this.readRef(from);
       if(!image)throw new Error('Unknown local image name: '+from);
       const existing=this.readRef(to);
-      if(existing&&!force)throw new Error('Local image already exists: '+to+'. Use -f to overwrite.');
+      let overwritten=!!existing;
+      if(existing){
+        // A case-insensitive lookup can return the source itself. Compare
+        // directory entries, since two distinct refs may hold the same ID.
+        const source=lstatSync(fromPath,{bigint:true}),target=lstatSync(toPath,{bigint:true});
+        if(source.ino!==0n && source.dev===target.dev && source.ino===target.ino){
+          // POSIX rename between hard links silently leaves both names in place.
+          if(source.nlink!==1n)throw new Error('Cannot rename between linked image references');
+          overwritten=false;
+        }
+        if(overwritten&&!force)throw new Error('Local image already exists: '+to+'. Use -f to overwrite.');
+      }
       // Both names live in the same directory under the ref transaction.
       // A separate unlink would remove the new ref on case-insensitive volumes.
       renameSync(fromPath,toPath);
-      return {from,to,image,overwritten:!!existing};
+      return {from,to,image,overwritten};
     }));
   }
 
