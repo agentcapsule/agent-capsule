@@ -14,7 +14,9 @@ On macOS and Linux, the native destination is `${PI_CODING_AGENT_DIR:-~/.pi/agen
 
 Pi 1.10.0 also supports a flat custom session directory: `--session-dir` takes precedence over `PI_CODING_AGENT_SESSION_DIR`, followed by project `.pi/settings.json` and agent `settings.json` property `sessionDir`. Relative settings paths resolve from the workspace. Capsule discovers JSONL files directly in the configured directory and still considers older bucketed logs; it checks each header's actual cwd. Native restoration publishes into the receiving configured flat directory when present. If the directory was supplied only through Pi's command-line flag, expose it as `PI_CODING_AGENT_SESSION_DIR` to a separate Capsule CLI invocation. Pi's extension uses the running session manager for current-chat capture. The 1.10.0 native extension was loaded and its save, load and continuation executed with a loopback model. Pi 1.8 and later open an explicit session file while resolving the storage directory for subsequent sessions from the configured/default location. [Discovery tests](../../test/session-discovery.test.ts) · [Restore tests](../../test/receiving-project.test.ts)
 
-When `cap load --into` creates a project, Pi reads its restored settings before publishing the session. A project-supplied `sessionDir` must resolve inside that project, including through symbolic links. To use an external directory, set `PI_CODING_AGENT_SESSION_DIR` on the receiving machine. Existing projects retain their local configuration during import.
+Discovery resolves `sessionDir` independently for each linked Git worktree and scans a shared directory once. Each session still belongs to the workspace recorded in its header.
+
+When `cap load --into` creates a project, Capsule reads its restored Pi settings before publishing the session. A project-supplied `sessionDir` must resolve inside that project, including through symbolic links. To use an external directory, set `PI_CODING_AGENT_SESSION_DIR` on the receiving machine. Existing projects retain their local configuration during import.
 
 ## 2. Envelope and event stream
 
