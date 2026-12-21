@@ -62,7 +62,7 @@ function fixture(){
   const env={HOME:home,CAPSULE_NO_UPDATE_CHECK:'1',CAPSULE_HOME:capsule,CODEX_HOME:join(home,'.codex'),TMPDIR:root,PATH:process.env.PATH,
     TERM:'xterm',TERM_SESSION_ID:'feedback-test',LANG:'C.UTF-8',GIT_CONFIG_NOSYSTEM:'1'};
   const tty=(args:string[],actions:string[][]=[],extra:Record<string,string>={},runtime=node)=>{
-    const scoped=['sessions','save','load','move','mv','plan'].includes(args[0]) && !args.includes('--workspace');
+    const scoped=['sessions','save','load','move','mv','plan'].includes(args[0]) && !args.includes('--workspace') && !args.includes('-a');
     const child=spawnSync(Bun.which('python3')!,['-c',terminal,JSON.stringify(actions),runtime,cli,...args,...(scoped?['--workspace',project]:[])],
       {cwd:project,env:{...env,...extra},timeout:8000,encoding:'utf8'});
     if(child.error)throw new Error(child.error.message+' '+stripVTControlCharacters(child.stdout));
@@ -488,6 +488,27 @@ test('NO_COLOR retains the Clack picker, scoped preview and confirmation',()=>{
   expect(run.text).toContain('redacted');
   expect(run.raw).not.toMatch(/\x1b\[(?:3|4)\d+m/);
   expect(f.store.readRef('demo')).toBeTruthy();
+},12000);
+
+test('interactive cross-project picks suggest separate save commands',()=>{
+  const f=fixture(),other=join(f.root,'another project');
+  mkdirSync(other);
+  const second=readFileSync(f.file,'utf8').replace(/1edcb87b-[0-9a-f-]+/g,'accedaaa-63a7-418e-9262-a4b9ef1cecc9')
+    .replaceAll(f.project,other);
+  writeFileSync(join(dirname(f.file),'rollout-second.jsonl'),second);
+  writeFileSync(join(dirname(f.file),'rollout-third.jsonl'),second.replaceAll('accedaaa-','accedbbb-').replaceAll(other,f.project));
+  const picked=f.tty(['sessions','-a','-i'],[['Select sessions','\t\x1b[B \x1b[B \r']]);
+  expect(picked.status,picked.text).toBe(0);
+  const tips=[...picked.text.matchAll(/→ cap save ([\d,]+)\s*$/gm)].map(match=>match[1]);
+  expect(tips).toHaveLength(2);
+  expect(tips.flatMap(tip=>tip.split(',')).sort()).toEqual(['1','2','3']);
+  for(const index of tips){
+    const home=join(f.root,'home');
+    const result=spawnSync(node,[cli,'save',index,'-w','none','--json'],{
+      cwd:f.project,encoding:'utf8',env:{HOME:home,PATH:process.env.PATH,TERM_SESSION_ID:'feedback-test'},
+    });
+    expect(result.status,result.stderr).toBe(0);
+  }
 },12000);
 
 test('interactive multi-select stores one collection and loads only the checked member',()=>{
