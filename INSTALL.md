@@ -92,7 +92,7 @@ npm install -g agent-capsule --registry=https://registry.npmmirror.com --no-fund
 cap setup --json
 ```
 
-`cap setup --json` configures detected clients and respects disabled extensions.
+`cap setup --json` configures detected clients and respects disabled extensions. Setup offers a CLI update only in an interactive terminal. In scripts and pipelines, use `cap update --check --json` to check explicitly.
 - Writes a self-contained launcher at `~/.capsule/bin/cap` when installing skills.
 - Installs in-chat skills for **Codex** (`~/.codex/skills/{capsule,cap}/SKILL.md`, triggered with `$cap`) and **Claude Code** (`~/.claude/skills/capsule/SKILL.md` and `~/.claude/commands/cap.md`, triggered with `/cap`).
 - Installs `agent-capsule` in **DSH Desktop** through its bundled CLI. Open Desktop once and quit it fully before setup. If the CLI is missing or Desktop is open, use **Plugins → Add Plugin** in Desktop.
