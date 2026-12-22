@@ -168,7 +168,7 @@ export function planTree(root: string, largeFileBytes: number, scope: 'workspace
     largeFiles: files.filter(file => file.bytes >= largeFileBytes)};
 }
 
-export function snapshotTree(store: Store, root: string, report: TreeReport, scope: TreeScope = 'workspace', include?: (path:string)=>boolean, cache?: SourceStatCache, git?: GitLayout | null, selection?:Buffer, children?:(prefix:string)=>string[]|undefined): string {
+export function snapshotTree(store: Store, root: string, report: TreeReport, scope: TreeScope = 'workspace', include?: (path:string)=>boolean, cache?: SourceStatCache, git?: GitLayout | null, selection?:Buffer, children?:(prefix:string)=>string[]|undefined, separate?:(path:string)=>boolean): string {
   let files=0,bytes=0;
   progress(scope);
   const absoluteRoot = resolve(root);
@@ -194,7 +194,7 @@ export function snapshotTree(store: Store, root: string, report: TreeReport, sco
       progressTick();
       const path = join(directory, name);
       const local = (prefix ? prefix + '/' + name : name).replaceAll('\\','/');
-      if (include && !include(local)) continue;
+      if (separate?.(local) || include && !include(local)) continue;
       const before = lstatSync(path, {bigint:true});
       if (allocations && before.isFile()) {
         account(local,{logicalBytes:Number(before.size),physicalBytes:Number(before.blocks)*512,files:1});

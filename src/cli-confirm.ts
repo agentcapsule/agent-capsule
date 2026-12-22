@@ -76,6 +76,7 @@ export type ConfirmDecision = 'save' | 'overwrite' | 'rename';
 export function previewLines(options:SaveOptions,{selected,output,updating,fallbackRef,destination,summary,members}:Preview,view:Display={}) {
   const mode=options.workspaceMode??'full';
   const description={
+    all:'all project files allowed by policy',
     full:'conversation + filtered workspace + Git if present',
     git:'local commits, staged and working changes, filtered untracked files (requires Git base)',
     used:'project instructions, skills and files referenced by tools',

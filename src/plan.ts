@@ -34,7 +34,7 @@ export function planWorkspace(options: PlanOptions) {
   const filter=workspaceFilter(mode,options.include,options.exclude,inventory);
   const include=mode!=='full'||options.exclude?.length?filter:undefined;
   const resourceFilter=mode==='full'?undefined:skillsOnly;
-  const workspace=planTree(options.workspace,largeFileBytes,'workspace',options,include,mode==='none',inventory);
+  const workspace=planTree(options.workspace,largeFileBytes,'workspace',options,include,mode==='none'&&!options.include?.length,inventory);
   const resources=options.resources?planTree(options.resources,largeFileBytes,'resources',options,resourceFilter):undefined;
   // A history-only snapshot can carry project skills as resources. Keep
   // them separate from the empty workspace and respect Git exclusions.
@@ -60,7 +60,7 @@ export function planWorkspace(options: PlanOptions) {
     store.putJson=value=>store.put(Buffer.from(canonical(value)));
     statCache = withSourceStatCache(store,options.statCache === false || !options.store ? 'off' : 'estimate', cache => {
       const report={count:0,excluded:[],includeEphemeral:options.includeEphemeral,strictSymlinks:options.strictSymlinks};
-      if(mode!=='none')snapshotTree(store,options.workspace,report,'workspace',include,cache,undefined,inventory);
+      if(mode!=='none'||options.include?.length)snapshotTree(store,options.workspace,report,'workspace',include,cache,undefined,inventory);
       if(projectSkills?.files.length)snapshotTree(store,options.workspace,report,'workspace',projectFilter,cache);
       if(options.resources)snapshotTree(store,options.resources,report,'resources',resourceFilter,cache);
       redactions=report.count;

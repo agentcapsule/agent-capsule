@@ -18,7 +18,9 @@ import {codexReceiverMetadata,codexReceiverRows,repairCodexReasoningRows} from '
 import {codexHasHistoryBase,codexLineageDescriptor,restoreCodexLineage,storeCodexLineageArtifacts,validateCodexLineageArchive,type CodexSourceDependency,type CodexRestoredDependency} from './codex-lineage.ts';
 import {captureExternalServices} from './external-services.ts';
 import {attachRoot, bootstrapResources, overlay, type ConflictAction,type AttachReceipt} from './attach.ts';
-import {deltaInventory,workspaceFilter, metadataChildren, skillsOnly, skillResources, type WorkspaceMode} from './workspace-mode.ts';
+import {captureSkills,readSkills} from './save-skills.ts';
+import {defaultWorkspaceMode,type SaveContent} from './save-options.ts';
+import {isProjectMetadata,projectSelection,projectMetadata,instructions,deltaInventory,workspaceFilter, metadataChildren, skillsOnly, skillResources, type WorkspaceMode} from './workspace-mode.ts';
 import {platformTransition, appendPlatformNotice} from './platform.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync,realpathSync,rmdirSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -42,6 +44,7 @@ import {ToolProvenanceCollector} from './tool-provenance.ts';
 import {hasRestoredHistory,registerRestoredHistory} from './restore-history.ts';
 
 export interface SaveOptions {
+  content?:SaveContent;
   includeEphemeral?:boolean;
   strictSymlinks?:boolean;
   activeCaller?:CallerCapture;
@@ -81,7 +84,7 @@ export interface CaptureRecords {
   verifySource?: () => void;
 }
 
-type CaptureOptions = Pick<SaveOptions, 'localHandoff' | 'session' | 'workspace' | 'workspaceAlias' | 'resources' | 'ref' | 'parent' | 'workspaceMode' | 'newRef' | 'include' | 'exclude' | 'statCache' | 'includeEphemeral' | 'strictSymlinks'>;
+type CaptureOptions = Pick<SaveOptions, 'content' | 'localHandoff' | 'session' | 'workspace' | 'workspaceAlias' | 'resources' | 'ref' | 'parent' | 'workspaceMode' | 'newRef' | 'include' | 'exclude' | 'statCache' | 'includeEphemeral' | 'strictSymlinks'>;
 type CacheResult = 'hit'|'miss'|'off';
 
 export function save(store: Store, options: SaveOptions): { image: string; report: Image['redactions']; notes: string[]; statCache: StatCacheStats; sessionCache: CacheResult; workspaceCache: CacheResult } {
@@ -288,12 +291,13 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
   const plane = prepare(expected);
   report.count += plane.redactions;
   if(plane.artifactExclusions)report.excluded.push(...plane.artifactExclusions);
-  const mode = options.workspaceMode ?? 'full';
-  const used=mode==='used'?usedWorkspacePaths(cwd,(function*(){
+  const mode = options.workspaceMode ?? (options.content?defaultWorkspaceMode(cwd):'full');
+  function* sessionMessages(){
     for(const session of planes??[plane])for(const id of session.view.messages)yield store.json<RecordValue>(id);
-  })(),alias):[];
+  }
+  const used=mode==='used'?usedWorkspacePaths(cwd,sessionMessages(),alias):[];
   const inventory=mode==='git'?deltaInventory(cwd,options.includeEphemeral):undefined;
-  const include = workspaceFilter(mode,[...options.include??[],...used],options.exclude,inventory);
+  const include = workspaceFilter(mode,[...options.include??[],...used],options.exclude,inventory,!!options.content);
   if (options.localHandoff && mode !== 'none')
     throw new Error('An in-place handoff requires workspace mode none');
   let layout = null;
@@ -302,7 +306,7 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
   if (!options.localHandoff) {
     try { layout = workspaceGit(cwd); }
     catch (error) {
-      if (mode !== 'none') throw error;
+      if (mode !== 'none'||options.include?.length) throw error;
       // Without Git's exclude rules even a file inside a skill folder might be private.
       canSelectProjectSkills = false;
       plane.notes.push('Session captured without project skills because Git could not verify workspace exclusions.');
@@ -313,7 +317,7 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
   const reused=checkpoint?.read(expected,cache);
   if (!reused) cache.witness=checkpoint?.witness;
   const startWorkspace=capturedTotals(cache.stats);
-  const workspaceId=mode==='none' ? store.putJson({kind:'tree',entries:[]}) : reused?.patch?.id ?? reused?.image.workspace ?? snapshotTree(store,cwd,report,'workspace',mode==='full'&&!options.exclude?.length?undefined:include,cache,layout,inventory??checkpoint?.gitInventory);
+  const workspaceId=mode==='none' && !options.include?.length ? store.putJson({kind:'tree',entries:[]}) : reused?.patch?.id ?? reused?.image.workspace ?? snapshotTree(store,cwd,report,'workspace',(mode==='full'||mode==='all')&&!options.exclude?.length?undefined:include,cache,layout,inventory??checkpoint?.gitInventory,undefined,options.content?isProjectMetadata:undefined);
   if(reused) {
     report.count+=reused.workspace.count+(reused.patch?.redactions ?? 0);
     for(const path of reused.workspaceExcluded) report.excluded.push(path);
@@ -329,9 +333,20 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
     count:report.count-plane.redactions,excluded:report.excluded.length};
   cache.witness=undefined;
   const resourcePath = options.resources ? resolve(options.resources) : undefined;
-  let resourcesId:string|undefined;
-  if (options.localHandoff) {
-    const admitted=(path:string)=>skillsOnly(path)||path==='AGENTS.md'||path==='CLAUDE.md';
+  let resourcesId:string|undefined,globalSkills:string[]|undefined;
+  if(options.content){
+    if(options.content.skills!=='none'){
+      const select=projectSelection(options.exclude);
+      const metadata=canSelectProjectSkills
+        ?snapshotTree(store,cwd,report,'workspace',select,cache,layout,inventory,prefix=>metadataChildren(prefix,true))
+        :store.putJson({kind:'tree',entries:[]});
+      const extra=resourcePath&&resourcePath!==cwd
+        ?snapshotTree(store,resourcePath,report,'resources',select,cache,null,undefined,prefix=>metadataChildren(prefix,true)):undefined;
+      const global=options.content.skills==='auto'?readSkills(sessionMessages(),cwd):new Map<string,string>();
+      ({resources:resourcesId,globalSkills}=captureSkills(store,metadata,extra,global,report));
+    }
+  }else if (options.localHandoff) {
+    const admitted=(path:string)=>skillsOnly(path)||instructions.includes(path);
     const metadata=snapshotTree(store,cwd,report,'workspace',admitted,cache,null,undefined,prefix=>metadataChildren(prefix,resourcePath===cwd));
     const extra=resourcePath && resourcePath!==cwd
       ? snapshotTree(store,resourcePath,report,'resources',admitted,cache,null,undefined,prefix=>metadataChildren(prefix,true))
@@ -346,7 +361,7 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
   }
   const startGit=capturedTotals(cache.stats), beforeGitRedactions=report.count, beforeGitExcluded=report.excluded.length;
   if (!reused) cache.witness=checkpoint?.witness;
-  const checkpointGit=mode==='git'?captureGitState(store,cwd,report,options.exclude):undefined;
+  const checkpointGit=mode==='git'?captureGitState(store,cwd,report,options.content?.skills==='none'?[...options.exclude??[],...projectMetadata]:options.exclude):undefined;
   const git = reused ? reused.image.git : mode==='full' ? snapshotGit(store,cwd,report,cache,layout) : checkpointGit?.tree;
   if(reused) {
     report.count+=reused.git.count;
@@ -366,7 +381,8 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
     : undefined;
   const parent=options.parent && (mode==='full' || options.localHandoff) ? store.resolve(options.parent) : previous ? expected : undefined;
   const image: Image = {
-    ...(externalServices?.length ? {externalServices} : {}),
+    ...(options.content?{content:options.content,globalSkills}:{}),
+    ...(externalServices?.length && (!options.content||mode!=='none') ? {externalServices} : {}),
     kind: 'image', version: 1, platform:{os:process.platform, arch:process.arch}, harness:plane.harness, harnessVersion:plane.harnessVersion, cwd,
     ...(resourcesId ? { resourceRoot: mode!=='full' && (!resourcePath || resourcePath===cwd)?'/agent-go/resources':resourcePath!, resources: resourcesId } : {}),
     ...(mode!=='full'?{workspaceMode:mode}:{}),
@@ -463,7 +479,7 @@ function writeSessionPlane(store: Store, capture: CaptureRecords, options: Captu
   flush();
   const sourceEnvironment = capture.header.agentGoEnvironment;
   const environment: RecordValue = sourceEnvironment && typeof sourceEnvironment === 'object' && !Array.isArray(sourceEnvironment)
-    ? {...sourceEnvironment} : {version:1, home:homedir()};
+    ? {...sourceEnvironment} : {version:1, home:process.env.HOME||homedir()};
   // Only a locally verified path may become a relocation root, including with an explicit prompt view.
   delete environment.relatedDesktopRoots;
   if(relatedDesktopRoots.length)environment.relatedDesktopRoots=relatedDesktopRoots;
@@ -775,7 +791,7 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
   try {
     // A plain attached image keeps business files byte-exact. Only executable
     // harness context must resolve its captured paths in the receiver's project.
-    const importedResource = (path: string) => path === 'AGENTS.md' || path === 'CLAUDE.md'
+    const importedResource = (path: string) => instructions.includes(path)
       || (skillsOnly(path) && (!path.startsWith('skills/') || image.resourceRoot === image.cwd));
     if(!keepWorkspace && !gitTarget){
       if(image.gitState && !attached)restoreGitState(store,image,staging);
