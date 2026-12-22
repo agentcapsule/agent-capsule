@@ -29,7 +29,7 @@ function branchRef(git:ReturnType<typeof repository>){
 
 export function captureGitState(store:Store,cwd:string,report:Image['redactions'],exclude:string[]=[]){
   const layout=workspaceGit(cwd);
-  if(!layout || layout.root!==realpathSync(cwd))throw new Error('Git mode needs a repository root. Use -w used or -w full.');
+  if(!layout || layout.root!==realpathSync(cwd))throw new Error('Git mode needs a repository root. Use -w used or -w all.');
   const policy=loadPolicy(cwd);
   if(policy.decide('.git','directory','git-metadata-separate').explicit)
     throw new Error('Git metadata is excluded by project policy. Use -w used.');
@@ -93,7 +93,7 @@ type Git=ReturnType<typeof repository>;
 const currentHead=(git:Git)=>optional(git,'rev-parse','--verify','HEAD');
 const hasCommit=(git:Git,id:string)=>optional(git,'cat-file','-t',id)==='commit';
 function missingBase(state:GitState){
-  return new Error('Missing Git base '+state.base+'. Clone or fetch the source repository first, or re-save with -w full for offline restore.');
+  return new Error('Missing Git base '+state.base+'. Clone or fetch the source repository first, or re-save with -w all for offline restore.');
 }
 
 export function assertGitDestination(cwd:string|undefined,state:GitState){

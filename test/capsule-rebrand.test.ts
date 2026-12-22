@@ -82,7 +82,7 @@ test('CAPSULE1 (43 41 50 53 55 4c 45 31) and legacy AGB1 dual-magic bundles enco
   expect(auditShare(recvA, 'from-capsule').passed).toBe(true);
 });
 
-test('capsule save, load (.capsule, .agb, Hub URL, ref), distill -o and move --to work end-to-end', async () => {
+test('capsule save, load (.capsule, .agb, Hub URL, ref), save --share -o and move --to work end-to-end', async () => {
   const root = tempDir();
   const home = join(root, 'home');
   const repo = join(root, 'repo');
@@ -106,18 +106,18 @@ test('capsule save, load (.capsule, .agb, Hub URL, ref), distill -o and move --t
 
   // 1. capsule save -o direct .capsule export
   const archive = join(root, 'exported.capsule');
-  const packed = runCli('save', '-t', 'ckpt', '-w', 'full', '-o', archive);
+  const packed = runCli('save', '-t', 'ckpt', '-w', 'all', '-o', archive);
   expect(packed.ref).toBe('ckpt');
   expect(existsSync(archive)).toBe(true);
   expect(readFileSync(archive).subarray(0, 8).equals(CAPSULE_MAGIC)).toBe(true);
   expect(runCli('inspect', archive).id).toBe(packed.image);
 
-  // 2. capsule distill ... -o review.capsule --public
+  // 2. capsule save --from ckpt --share -o review.capsule
   const distilledArchive = join(root, 'review.capsule');
-  const distilled = runCli('distill', 'ckpt', '--ref', 'teaching', '--turns', '1', '--workspace-mode', 'skeleton', '--public', '-o', distilledArchive);
+  const distilled = runCli('save', '--from', 'ckpt', '--share', '-t', 'teaching', '--turns', '1', '-o', distilledArchive);
   expect(existsSync(distilledArchive)).toBe(true);
   expect(readFileSync(distilledArchive).subarray(0, 8).equals(CAPSULE_MAGIC)).toBe(true);
-  expect(runCli('audit-share', distilledArchive).passed).toBe(true);
+  expect(runCli('audit', distilledArchive).passed).toBe(true);
 
   // 3. capsule load <file.capsule> --attach <existing-project> --to claude in one step
   const cleanHome = join(root, 'clean-receiver');

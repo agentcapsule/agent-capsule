@@ -59,8 +59,15 @@ export function readSkills(messages:Iterable<RecordValue>,workspace:string){
   return skills;
 }
 
-export function captureSkills(store:Store,project:string,extra:string|undefined,global:Map<string,string>,report:Image['redactions']){
-  const local=skillResources(store,project,extra,true,true);
+export function captureSkills(store:Store,project:string,extra:string|undefined,global:Map<string,string>,report:Image['redactions'],includeExtra=false){
+  let local=skillResources(store,project,extra,true,true);
+  if(extra&&includeExtra){
+    const tree=store.json<TreeNode>(extra);
+    const selected=local?store.json<TreeNode>(local).entries:[];
+    const names=new Set(selected.map(entry=>entry.name));
+    tree.entries=[...tree.entries.filter(entry=>!names.has(entry.name)),...selected].sort((a,b)=>a.name<b.name?-1:1);
+    local=store.putJson(tree);
+  }
   if(!global.size)return {resources:local};
   const root:TreeNode=local?store.json(local):{kind:'tree',entries:[]};
   const folder=root.entries.find(e=>e.name==='skills');

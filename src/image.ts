@@ -345,9 +345,10 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
         ?snapshotTree(store,cwd,report,'workspace',select,cache,layout,inventory,prefix=>metadataChildren(prefix,true))
         :store.putJson({kind:'tree',entries:[]});
       const extra=resourcePath&&resourcePath!==cwd
-        ?snapshotTree(store,resourcePath,report,'resources',select,cache,null,undefined,prefix=>metadataChildren(prefix,true)):undefined;
+        ?mode==='all'?snapshotTree(store,resourcePath,report,'resources',undefined,cache)
+          :snapshotTree(store,resourcePath,report,'resources',select,cache,null,undefined,prefix=>metadataChildren(prefix,true)):undefined;
       const global=options.content.skills==='auto'?readSkills(sessionMessages(),cwd):new Map<string,string>();
-      ({resources:resourcesId,globalSkills}=captureSkills(store,metadata,extra,global,report));
+      ({resources:resourcesId,globalSkills}=captureSkills(store,metadata,extra,global,report,mode==='all'));
     }
   }else if (options.localHandoff) {
     const admitted=(path:string)=>skillsOnly(path)||instructions.includes(path);

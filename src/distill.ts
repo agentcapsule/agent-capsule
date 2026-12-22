@@ -206,7 +206,7 @@ function selectedChat(store:Store,source:string,image:Image,options:DistillOptio
       db.prepare('SELECT body FROM teaching WHERE turn=? ORDER BY seq').iterate(turn);
     for(const row of rows)yield JSON.parse(String(row.body)) as RecordValue;
   })();
-  const seed=createHash('sha256').update(JSON.stringify([source,selectedTurns,options.leaf??image.leafId??null,limit,depth])).digest('hex');
+  const seed=createHash('sha256').update(JSON.stringify([source,selectedTurns,options.leaf??image.leafId??null,limit,...(depth?[depth]:[])])).digest('hex');
   const session=uuid(seed);
   function* nativeRows() {
     if(image.harness==='antigravity'){
