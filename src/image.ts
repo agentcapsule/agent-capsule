@@ -18,6 +18,7 @@ import {codexReceiverMetadata,codexReceiverRows,repairCodexReasoningRows} from '
 import {codexHasHistoryBase,codexLineageDescriptor,restoreCodexLineage,storeCodexLineageArtifacts,validateCodexLineageArchive,type CodexSourceDependency,type CodexRestoredDependency} from './codex-lineage.ts';
 import {captureExternalServices} from './external-services.ts';
 import {attachRoot, bootstrapResources, overlay, type ConflictAction,type AttachReceipt} from './attach.ts';
+import {withEvidence} from './save-chat.ts';
 import {finishContent,savedTitle} from './save-content.ts';
 import {captureSkills,readSkills} from './save-skills.ts';
 import {defaultWorkspaceMode,type SaveContent} from './save-options.ts';
@@ -296,10 +297,9 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
   report.count += plane.redactions;
   if(plane.artifactExclusions)report.excluded.push(...plane.artifactExclusions);
   const mode = options.workspaceMode ?? (options.content?defaultWorkspaceMode(cwd):'full');
-  function* sessionMessages(){
-    for(const session of planes??[plane])for(const id of session.view.messages)yield store.json<RecordValue>(id);
-  }
-  const used=mode==='used'?usedWorkspacePaths(cwd,sessionMessages(),alias):[];
+  const evidence=<T>(read:(messages:Iterable<RecordValue>)=>T)=>
+    (planes??[plane]).map(session=>withEvidence(store,session,options.content?.turns,read));
+  const used=mode==='used'?evidence(rows=>usedWorkspacePaths(cwd,rows,alias)).flat():[];
   const inventory=mode==='git'?deltaInventory(cwd,options.includeEphemeral):undefined;
   const include = workspaceFilter(mode,[...options.include??[],...used],options.exclude,inventory,!!options.content);
   if (options.localHandoff && mode !== 'none')
@@ -347,7 +347,12 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
       const extra=resourcePath&&resourcePath!==cwd
         ?mode==='all'?snapshotTree(store,resourcePath,report,'resources',undefined,cache)
           :snapshotTree(store,resourcePath,report,'resources',select,cache,null,undefined,prefix=>metadataChildren(prefix,true)):undefined;
-      const global=options.content.skills==='auto'?readSkills(sessionMessages(),cwd):new Map<string,string>();
+      const global=new Map<string,string>();
+      if(options.content.skills==='auto'){
+        const accept=workspaceFilter('all',[],options.exclude);
+        for(const skills of evidence(rows=>readSkills(rows,cwd)))
+          for(const [name,path] of skills)if(accept('skills/'+name))global.set(name,path);
+      }
       ({resources:resourcesId,globalSkills}=captureSkills(store,metadata,extra,global,report,mode==='all'));
     }
   }else if (options.localHandoff) {

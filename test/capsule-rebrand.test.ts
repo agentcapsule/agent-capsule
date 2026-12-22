@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { CAPSULE_MAGIC, LEGACY_AGB_MAGIC, createBundle, unbundle } from '../src/bundle.ts';
 import { capsuleHome, storeDirectory, storePath } from '../src/cli-paths.ts';
-import { distill } from '../src/distill.ts';
+import { legacyTemplate } from '../scripts/legacy-template.ts';
 import { captureExternalServices, preflightExternal } from '../src/external-services.ts';
 import { saveCapture } from '../src/image.ts';
 import { loadPolicy } from '../src/policy.ts';
@@ -58,7 +58,7 @@ test('CAPSULE1 (43 41 50 53 55 4c 45 31) and legacy AGB1 dual-magic bundles enco
   writeFileSync(session, capture.native);
   const store = new Store(join(root, 'store'));
   saveCapture(store, capture, { workspace, session, ref: 'raw' });
-  const saved = distill(store, 'raw', { ref: 'v1', workspaceMode: 'skeleton', include: ['note.md'] });
+  const saved = legacyTemplate(store, 'raw', { ref: 'v1', workspaceMode: 'skeleton', include: ['note.md'] });
 
   const capsuleFile = join(root, 'workflow.capsule');
   const agbFile = join(root, 'legacy.agb');

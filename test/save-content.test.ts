@@ -84,6 +84,13 @@ test('text and calls physically remove hidden data from both planes, with paired
   }
   expect(text.text).not.toContain('toolCall');
   expect(text.text).not.toContain('toolResult');
+  for(const target of ['codex','claude','dsh'] as const){
+    const session=load(store,calls.id,join(root,target),target,{rewriteBuiltins:false}).session;
+    const data=readFileSync(session,'utf8');
+    expect(data).not.toContain('RAW-OUTPUT');
+    expect(data).toContain('[omitted]');
+    for(let i=0;i<4;i++)expect(data.split('call'+i).length).toBeGreaterThanOrEqual(3);
+  }
   const restored=load(store,calls.id,join(root,'restored'));
   const native=readFileSync(restored.session,'utf8').trim().split('\n').map(line=>JSON.parse(line).message).filter(Boolean);
   for(const rows of [native,calls.image.view.messages.map(id=>store.json<any>(id))]){
@@ -135,4 +142,44 @@ test('share defaults, path modes, turn windows and offline derivation keep the o
   expect(subset.text).not.toContain('First answer');
   expect(subset.text).toContain('Second answer');
   expect(subset.image.resources).toBeUndefined();
+});
+
+test('selected turns bound automatic file and skill discovery before text projection, including offline saves',()=>{
+  const {store,save,paths,home,workspace,put}=fixture();
+  put(join(workspace,'skills','reference.md'),'local rule');
+  const original=save({workspace:'all',skills:'auto'});
+  const source=store.putJson(original);
+  const settings={share:true,workspace:'used'};
+  const verify=(image:typeof original,first:boolean)=>{
+    expect(paths(image.workspace)).toEqual(first?['src/used']:[]);
+    expect(paths(image.resources)).toContain('skills/reference.md');
+    expect(paths(image.resources).includes('skills/seen/demo')).toBe(first);
+    expect(image.globalSkills??[]).toEqual(first?['seen']:[]);
+  };
+  for(const turns of ['1','2'])verify(save({...settings,turns}),turns==='1');
+  rmSync(home,{recursive:true});
+  for(const turns of ['1','2']){
+    const result=saveFromImage(store,source,saveSettings({...settings,turns}));
+    verify(store.image(result.image),turns==='1');
+  }
+});
+
+test('auto accepts successful Claude and Codex Skill reads and scrubs obvious credentials at capture',()=>{
+  const {save,capture,put,home,store,workspace}=fixture();
+  const claude=join(home,'.claude','skills','alpha','SKILL.md');
+  put(claude);
+  const blocks=capture.messages[1].content as RecordValue[];
+  Object.assign(blocks[1],{name:'Read',arguments:{file_path:claude}});
+  Object.assign(blocks[2],{name:'exec_command',arguments:JSON.stringify({cmd:'cat "$HOME/.codex/skills/seen/SKILL.md"'})});
+  const sample=['sk','x'.repeat(25)].join('-');
+  const marker=(verb:string)=>['-'.repeat(5),verb,' PRIVATE KEY','-'.repeat(5)].join('');
+  const body=[sample,marker('BEGIN'),'SYNTHETIC-PEM-BODY',marker('END')].join('\n');
+  capture.messages[0].content=body;
+  put(join(workspace,'other'),body);
+  const image=save({workspace:'all',skills:'auto'});
+  expect(image.globalSkills).toEqual(['alpha','seen']);
+  const graph=[...store.reachable(store.putJson(image))].map(id=>store.get(id).toString()).join('\n');
+  expect(graph).not.toContain(sample);
+  expect(graph).not.toContain('SYNTHETIC-PEM-BODY');
+  expect(image.redactions.count).toBeGreaterThanOrEqual(4);
 });

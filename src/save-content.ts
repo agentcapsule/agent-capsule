@@ -4,7 +4,8 @@ import {rewriteClaudeArchive} from './claude-transcript.ts';
 import {defaultSaveRef} from './cli-paths.ts';
 import {validateCodexLineageArchive} from './codex-lineage.ts';
 import {assertDistributionRef} from './distribution.ts';
-import {projectChat} from './distill.ts';
+import {projectChat,withEvidence} from './save-chat.ts';
+import {successfulReads} from './save-skills.ts';
 import {treePaths} from './inspect.ts';
 import {maskPersonalPaths,relocateText,scrubText} from './paths.ts';
 import type {SaveContent} from './save-options.ts';
@@ -122,27 +123,40 @@ export function saveFromImage(store:Store,selector:string,options:FromOptions){
     const expected=options.ref?store.readRef(ref):null;
     const mode=options.workspaceMode??(first.gitState?'git':'used');
     if(mode==='git'&&!first.gitState)throw new Error('The source image has no Git delta. Choose -w used, none or all.');
-    const paths=new Set([...treePaths(store,first.workspace)].map(e=>e.path));
+    const paths=mode==='used'?new Set([...treePaths(store,first.workspace)].map(e=>e.path)):undefined;
     const included=new Set(options.include);
-    if(mode==='used'){
+    const auto=options.content.skills==='auto';
+    const narrow=options.content.turns!==undefined||!!options.leaf;
+    const observed=new Set<string>();
+    if(paths||auto&&narrow){
       for(const id of sources){
         const image=store.image(id),alias=environment(store,image)?.workspaceAlias;
-        const messages=function*(){for(const key of image.view.messages)yield store.json<RecordValue>(key);};
-        for(const path of usedWorkspacePaths(image.cwd,messages(),typeof alias==='string'?alias:undefined,paths))included.add(path);
+        const evidence=<T>(read:(messages:Iterable<RecordValue>)=>T)=>
+          withEvidence(store,image,options.content.turns,read,options.leaf);
+        if(paths)for(const path of evidence(rows=>usedWorkspacePaths(image.cwd,rows,typeof alias==='string'?alias:undefined,paths)))included.add(path);
+        // Offline derivation only selects already captured packages. Never
+        // resolve a read from an imported image against the receiver's HOME.
+        if(auto&&narrow)evidence(rows=>{
+          for(const file of successfulReads(rows)){
+            const parts=file.split(/[\/\\]/);
+            for(const name of first.globalSkills??[])if(parts.includes(name))observed.add(name);
+          }
+        });
       }
     }
     // Git images already contain just the selected loose files and the delta.
     const accept=workspaceFilter(mode==='git'?'all':mode,[...included],options.exclude,undefined,true);
     const workspace=filterTree(store,first.workspace,accept);
-    const auto=options.content.skills==='auto';
-    const exclude=[...options.exclude??[],...(auto?[]:first.globalSkills?.map(name=>'skills/'+name)??[])];
+    const keep=workspaceFilter('all',[],options.exclude);
+    const globalSkills=first.globalSkills?.filter(name=>auto&&(!narrow||observed.has(name))&&keep('skills/'+name));
+    const exclude=[...options.exclude??[],...first.globalSkills?.filter(name=>!globalSkills?.includes(name)).map(name=>'skills/'+name)??[]];
     const skills=options.content.skills==='none'?undefined:skillResources(store,first.workspace,first.resources,true,true);
     const resources=skills?filterTree(store,skills,workspaceFilter('all',[],exclude)):undefined;
     const members=sources.map((source,index)=>{
       const original=store.image(source);
       const input:Image={
         ...original,workspace,workspaceMode:mode,resources,resourceRoot:resources?'/agent-go/resources':undefined,
-        globalSkills:auto?first.globalSkills:undefined,content:options.content,derivedFrom:source,
+        globalSkills:globalSkills?.length?globalSkills:undefined,content:options.content,derivedFrom:source,
         git:mode==='git'?original.git:undefined,gitState:mode==='git'?original.gitState:undefined,
         parent:undefined,branch:undefined,policy:undefined,externalServices:undefined,
         redactions:{count:original.redactions.count,excluded:[]},

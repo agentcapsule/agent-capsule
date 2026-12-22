@@ -8,7 +8,7 @@ import {snapshotTree} from './tree.ts';
 import type {Image,RecordValue,TreeNode} from './types.ts';
 import {skillResources} from './workspace-mode.ts';
 
-const userRoots=['.codex/skills','.claude/skills','.agents/skills','.pi/agent/skills','.dsh/skills','.gemini/skills'];
+const userRoots=['.codex/skills','.claude/skills','.agents/skills','.pi/agent/skills','.pi/skills','.dsh/skills','.gemini/skills'];
 
 // Read arguments are evidence only when the matching tool completed successfully.
 // In particular, never treat a path in prose, output, or an arbitrary shell word
@@ -30,9 +30,8 @@ function* reads(call:RecordValue):Generator<string>{
   }
 }
 
-export function readSkills(messages:Iterable<RecordValue>,workspace:string){
-  const home=process.env.HOME||homedir(),roots=userRoots.map(path=>join(home,path));
-  const pending=new Map<string,string[]>(),skills=new Map<string,string>();
+export function* successfulReads(messages:Iterable<RecordValue>){
+  const pending=new Map<string,string[]>();
   for(const message of messages){
     if(message.role==='assistant'&&Array.isArray(message.content)){
       for(const part of message.content)if(part&&typeof part==='object'&&!Array.isArray(part)&&part.type==='toolCall'&&typeof part.id==='string'){
@@ -42,19 +41,25 @@ export function readSkills(messages:Iterable<RecordValue>,workspace:string){
       const id=String(message.toolCallId),files=pending.get(id);
       pending.delete(id);
       if(!files||message.isError)continue;
-      for(const file of files){
-        try{
-          const absolute=file.startsWith('file://')?fileURLToPath(file):resolve(workspace,file.replace(/^(?:~|\$HOME|\$\{HOME\})\//,home+'/'));
-          const root=roots.find(root=>inside(root,absolute));
-          if(!root || !lstatSync(absolute).isFile() || realpathSync(absolute)!==absolute)continue;
-          for(let dir=dirname(absolute);dir!==root&&inside(root,dir);dir=dirname(dir)){
-            if(!lstatSync(join(dir,'SKILL.md'),{throwIfNoEntry:false})?.isFile())continue;
-            skills.set(basename(dir),dir);
-            break;
-          }
-        }catch{/* Missing, malformed and inaccessible paths confer no access. */}
-      }
+      yield* files;
     }
+  }
+}
+
+export function readSkills(messages:Iterable<RecordValue>,workspace:string){
+  const home=process.env.HOME||homedir(),roots=userRoots.map(path=>join(home,path));
+  const skills=new Map<string,string>();
+  for(const file of successfulReads(messages)){
+    try{
+      const absolute=file.startsWith('file://')?fileURLToPath(file):resolve(workspace,file.replace(/^(?:~|\$HOME|\$\{HOME\})\//,home+'/'));
+      const root=roots.find(root=>inside(root,absolute));
+      if(!root || !lstatSync(absolute).isFile() || realpathSync(absolute)!==absolute)continue;
+      for(let dir=dirname(absolute);dir!==root&&inside(root,dir);dir=dirname(dir)){
+        if(!lstatSync(join(dir,'SKILL.md'),{throwIfNoEntry:false})?.isFile())continue;
+        skills.set(basename(dir),dir);
+        break;
+      }
+    }catch{/* Missing, malformed and inaccessible paths confer no access. */}
   }
   return skills;
 }

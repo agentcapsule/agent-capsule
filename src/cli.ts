@@ -264,7 +264,7 @@ try {
     process.exit(0);
   }
   if (command === 'plan') {
-    await printOutput(report(planWorkspace({ ...capturePolicy, workspaceMode:mode, include, exclude, workspace: project(), resources: optional('resources'),
+    await printOutput(report(planWorkspace({ ...capturePolicy, content:mode?settings.content:undefined, workspaceMode:mode, include, exclude, workspace: project(), resources: optional('resources'),
       estimateCAS:!!values['estimate-cas'],store:resolveStorePath(optional('store')),statCache,
       ...(optional('large-file-bytes') ? {largeFileBytes: Number(optional('large-file-bytes'))} : {}) }),render.planText));
     process.exit(0);
@@ -504,7 +504,7 @@ try {
       if(positionals.length>2 || argument==='')throw new CliUsageError(saveUsage());
       if(base!==undefined && !output)throw new CliUsageError('--base requires -o/--out');
       if(values.from!==undefined){
-        if(argument!==undefined||values.session||values.dir||values.harness||values.recent||values.limit||values.parent||
+        if(argument!==undefined||values.pick||values['strict-single']||values.session||values.dir||values.harness||values.recent||values.limit||
           values.view||values.runtime||values.resources||forceScan||values['include-ephemeral']||values['strict-symlinks'])
           throw new CliUsageError('Choose --from <image> or a live session');
         const saved=saveFromImage(store,required('from'),{...settings,ref:optional('ref'),include,exclude,leaf:optional('leaf')});

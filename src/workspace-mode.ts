@@ -99,7 +99,7 @@ export function skillResources(store:Store,project:string,resource?:string,keepI
       if (!entry || entry.kind!=='tree') return;
       current=entry.id!;
     }
-    for (const entry of tree(current).entries) if(entry.kind==='tree') folders.set(entry.name,entry);
+    for (const entry of tree(current).entries) if(entry.kind==='tree'||topLevel&&entry.kind==='file') folders.set(entry.name,entry);
   }
   for (const path of skillRoots) if(resource) read(resource,path);
   for (const path of skillRoots.slice(topLevel?0:1)) read(project,path);

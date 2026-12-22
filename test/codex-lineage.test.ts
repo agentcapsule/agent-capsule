@@ -14,7 +14,7 @@ import {cliRecentSelection,rememberCliRecent} from '../src/cli-recent.ts';
 import {desktopRestore} from '../src/desktop-restore.ts';
 import {getReceiver} from '../src/harnesses/registry.ts';
 import {auditShare} from '../src/share-audit.ts';
-import {distill} from '../src/distill.ts';
+import {legacyTemplate} from '../scripts/legacy-template.ts';
 import {createHash} from 'node:crypto';
 import {jsonLines,rowsFromFile,fileBuffers} from '../src/session-io.ts';
 import type {RecordValue,TreeNode} from '../src/types.ts';
@@ -211,7 +211,7 @@ test('distributed lineage requires verified native and artifact edges and matchi
 test('private inherited context remains auditable and cannot silently become a selected public teaching session',async()=>{
   const f=fixture(),saved=f.capture();
   expect(auditShare(f.store,saved.image).counts['inherited-private-history']).toBe(1);
-  expect(()=>distill(f.store,saved.image)).toThrow('detached teaching session');
+  expect(()=>legacyTemplate(f.store,saved.image)).toThrow('detached teaching session');
   await expect(createBundle(f.store,saved.image,join(f.root,'public.capsule'),undefined,{public:true})).rejects.toThrow('Public sharing blocked');
   expect(existsSync(join(f.root,'public.capsule'))).toBe(false);
 });

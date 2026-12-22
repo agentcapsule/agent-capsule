@@ -8,7 +8,7 @@ export class CliUsageError extends Error {}
 
 const files=['workspace','include','exclude','resources','include-ephemeral','strict-symlinks','verify-all','no-stat-cache'];
 const capture=[...files,'dir','harness','session','pick','strict-single','allow-active-caller-turn','caller-id',
-  'view','runtime','leaf','parent','ref','yes','store'];
+  'view','runtime','leaf','ref','yes','store'];
 const restore=['to','target','into','here','in-place','dsh-profile','isolated-state','target-tools','no-tool-rewrite'];
 const archive=['output','out','base'];
 const transfer=['ref','expected','store'];
@@ -24,7 +24,7 @@ const flags:Record<string,string[]>={
   image:['store','force'],
   save:[...capture,...archive,'from','share','chat','skills','paths','turns','force','limit','recent'],
   load:[...restore,...transfer,'pick','dir','attach','on-conflict','from'],
-  move:[...capture,...restore,'host','from','image','expected'],
+  move:[...capture,...restore,'parent','host','from','image','expected'],
   export:[...archive,'store','force'],
   rm:['store'],
   import:['input',...transfer,'force'],
