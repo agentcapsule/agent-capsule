@@ -37,7 +37,7 @@ const flags:Record<string,string[]>={
   sync:['to','from','watch','interval',...transfer],
   'audit':['deny-terms','store'],
   fork:['ref','store'],
-  doctor:['store'],
+  doctor:['store','report','log','limit'],
   plan:[...files,'dir','estimate-cas','large-file-bytes','store'],
   rebuild:['recovery','sandbox'],
   store:['store'],
@@ -66,7 +66,7 @@ export function cliVerb(args:string[]){
 
 function cliOptions(){
   const options: NonNullable<NonNullable<Parameters<typeof parseArgs>[0]>['options']> = { help: { type: 'boolean',short:'h' }, watch: { type: 'boolean' }, sandbox: {type:'boolean'}, 'force-unknown':{type:'boolean'}, 'estimate-cas':{type:'boolean'}, 'no-tool-rewrite':{type:'boolean'}, all:{type:'boolean',short:'a'} };
-  for(const key of ['latest','next','check','skills','dsh-desktop','pi','antigravity','include-ephemeral','strict-symlinks','prune-incoming','dry-run','here','in-place','isolated-state','pick','strict-single','verify-all','no-stat-cache','allow-active-caller-turn'])options[key]={type:'boolean'};
+  for(const key of ['report','log','latest','next','check','skills','dsh-desktop','pi','antigravity','include-ephemeral','strict-symlinks','prune-incoming','dry-run','here','in-place','isolated-state','pick','strict-single','verify-all','no-stat-cache','allow-active-caller-turn'])options[key]={type:'boolean'};
   options.include={type:'string',multiple:true,short:'I'};
   options.exclude={type:'string',multiple:true,short:'X'};
   options.force={type:'boolean',short:'f'};
