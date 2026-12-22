@@ -65,7 +65,7 @@ export default function agentCapsule(pi: ExtensionAPI): void {
     try {
       await logPluginCommand('pi',text,async()=>{
         release??=retainHostIO();
-        const manager=ctx.sessionManager;
+        const manager=ctx.sessionManager,log=activeRunLog();
         const message=await chatCommand(text,{
           harness:'pi',cwd:ctx.cwd,id:manager.getSessionId(),session:manager.getSessionFile()??'',selections,help,
           activeTools:async()=>pi.getActiveTools(),
@@ -80,7 +80,7 @@ export default function agentCapsule(pi: ExtensionAPI): void {
               withSession:async fresh=>{fresh.ui.notify(message,'info');},
             });
             if(result.cancelled){
-              activeRunLog()?.cancel();
+              log?.cancel();
               ctx.ui.notify(attach?'Session switch cancelled. Attach rolled back.':
                 'Switch cancelled. The imported session is available in /resume.','warning');
             }

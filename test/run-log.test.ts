@@ -69,12 +69,14 @@ test('logs rotate by bytes, retain a bounded number of private files and tolerat
     expect(info.mode&0o777).toBe(0o600);
     expect(readFileSync(path,'utf8')).not.toContain(chat);
   }
-  appendFileSync(join(dir,'run.jsonl'),'{incomplete\n');
+  appendFileSync(join(dir,'run.jsonl'),'{incomplete');
   const {recent,errors}=sink.recent(20);
   expect(recent[0]).toMatchObject({command:'load',status:'error',exitCode:1,errorCode:'FIXTURE_FAILURE'});
   expect(errors).toHaveLength(1);
   expect(recent.some(entry=>entry.command==='save'&&entry.phase==='write')).toBe(true);
   expect(recent.every(entry=>Number.isFinite(entry.elapsedMs)&&!!Date.parse(entry.timestamp))).toBe(true);
+  const next=new CommandLog('cli','doctor',sink);next.finish(0);
+  expect(sink.recent(1).recent[0]).toMatchObject({command:'doctor',phase:'finish',status:'ok'});
 });
 
 test('concurrent plugin commands associate phases with their own invocations and hide raw input',async()=>{
@@ -135,8 +137,14 @@ test('CLI bug report adds bounded history and environment paths while legacy JSO
   expect(data.environment.platform).toMatchObject({os:process.platform,arch:process.arch});
   expect(data.environment.runtime.node.version).toBeDefined();
   expect(data.environment.runtime.bun.version).toBeDefined();
+  const node=process.env.CAPSULE_NODE24??Bun.which('node');
+  if(node){
+    const nodeReport=spawnSync(node,[cli,'doctor','--report','-n','1'],{env,cwd:root,encoding:'utf8'});
+    expect(nodeReport.status,nodeReport.stderr).toBe(0);
+    expect(reportData(nodeReport.stdout).environment.runtime).toMatchObject({active:{name:'node'},node:{pathVersion:'24.0.0'}});
+  }
   expect(data.environment.capsule).toMatchObject({version,launcher:'~/.capsule/bin/cap',executables:[{path:'~/bin/cap'}]});
-  expect(data.environment.harnesses.find((h:{name:string})=>h.name==='codex')).toMatchObject({version:'0.135.0',path:'~/bin/codex',compatibility:'verified-exact',
+  expect(data.environment.harnesses.find((h:{name:string})=>h.name==='codex')).toMatchObject({version:'0.135.0',path:'~/bin/codex',compatibility:'verified-exact',stateDirectories:['~/.codex'],
     executables:[{path:'~/bin/codex'},{path:join(otherBin,'codex')}]});
   expect(data.environment.integrations).toEqual(json.integrations);
   expect(data.environment.codecs).toEqual(json.codecs);

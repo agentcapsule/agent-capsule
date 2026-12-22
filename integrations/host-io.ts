@@ -11,7 +11,7 @@ import type {Activate,HostGrabOptions,NativeOperations,CaptureDescriptor} from '
 import type {CaptureRecords} from '../src/image.ts';
 import type {Harness,Json} from '../src/types.ts';
 import {boundedJson} from '../src/session-io.ts';
-import {activeRunLog} from '../src/run-log.ts';
+import {activeRunLog,attachWorkerDiagnostic} from '../src/run-log.ts';
 import {isStage} from '../src/progress.ts';
 
 type Hooks={verify?:()=>void;activate?:Activate;registerDsh?:HostGrabOptions['registerDsh']};
@@ -71,7 +71,14 @@ export function hostRequest<K extends keyof NativeOperations>(op:K,args:Paramete
       if(message.done){
         finish();
         if(message.ok)resolve(message.result);
-        else{if(message.diagnostic)log?.observedError(message.diagnostic);reject(verifyError??new Error(message.error));}
+        else{
+          const error=new Error(message.error);
+          if(message.diagnostic){
+            log?.observedError(message.diagnostic);
+            attachWorkerDiagnostic(error,message.diagnostic);
+          }
+          reject(verifyError??error);
+        }
         return;
       }
       if(message.action==='verify'){

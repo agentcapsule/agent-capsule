@@ -10,7 +10,7 @@ import {isStage,progressChannel,type ProgressEvent,type Stage} from './progress.
 const commands=new Set(('version help welcome setup update sessions recent images image save load move pack export import rm remote push pull serve inspect diff distill audit-share fork doctor plan rebuild store transport-stdio grab hub clone bundle sync eject migrate preflight-external share status pull-workspace').split(' '));
 const surfaces=['cli','pi','dsh'] as const;
 type Surface=typeof surfaces[number];
-type Phase=Stage|'start'|'worker';
+type Phase=Stage|'start'|'worker'|'finish';
 type Status='running'|'ok'|'error'|'cancelled';
 interface Entry {
   timestamp:string; invocation:string; source:Surface; command:string; phase:Phase;
@@ -36,12 +36,18 @@ export class RunLog {
 
   private files(){return readdirSync(this.directory).filter(name=>archivePattern.test(name)).sort().reverse();}
   private open(){
-    const fd=openSync(join(this.directory,currentFile),constants.O_CREAT|constants.O_APPEND|constants.O_WRONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK,0o600);
+    const fd=openSync(join(this.directory,currentFile),constants.O_CREAT|constants.O_APPEND|constants.O_RDWR|constants.O_NOFOLLOW|constants.O_NONBLOCK,0o600);
     try{
       if(!fstatSync(fd).isFile())throw new Error('Log must be a regular file');
       fchmodSync(fd,0o600);
       return fd;
     }catch(error){closeSync(fd);throw error;}
+  }
+
+  private separator(fd:number,size:number){
+    if(!size)return '';
+    const tail=Buffer.alloc(1);
+    return readSync(fd,tail,0,1,size-1)===1&&tail[0]!==10?'\n':'';
   }
 
   append(entry:Entry){
@@ -60,13 +66,17 @@ export class RunLog {
       if(!lstatSync(this.directory).isDirectory())return;
       let fd=this.open();
       try{
-        if(fstatSync(fd).size+bytes>this.maxBytes){
+        let size=fstatSync(fd).size;
+        let separator=this.separator(fd,size);
+        if(size+bytes+separator.length>this.maxBytes){
           closeSync(fd);fd=-1;
           try{renameSync(join(this.directory,currentFile),join(this.directory,`run-${Date.now()}-${randomUUID()}.jsonl`));}
           catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
           fd=this.open();
+          size=fstatSync(fd).size;
+          separator=this.separator(fd,size);
         }
-        appendFileSync(fd,line);
+        appendFileSync(fd,separator+line);
       }finally{if(fd!==-1)closeSync(fd);}
       for(const name of this.files().slice(this.archives))rmSync(join(this.directory,name),{force:true});
     }catch{/* Unavailable logging must never affect CLI or host behavior. */}
@@ -109,7 +119,7 @@ function readEntry(line:string):Entry|undefined{
     const v=JSON.parse(line);
     if(!v||typeof v.timestamp!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v.timestamp)||
       typeof v.invocation!=='string'||!/^[0-9a-f-]{36}$/.test(v.invocation)||!surfaces.includes(v.source)||
-      (!commands.has(v.command)&&v.command!=='unknown')||(!isStage(v.phase)&&!['start','worker'].includes(v.phase))||
+      (!commands.has(v.command)&&v.command!=='unknown')||(!isStage(v.phase)&&!['start','worker','finish'].includes(v.phase))||
       !['running','ok','error','cancelled'].includes(v.status)||!Number.isFinite(v.elapsedMs)||v.elapsedMs<0)return;
     const entry:Entry={timestamp:v.timestamp,invocation:v.invocation,source:v.source,command:v.command,phase:v.phase,elapsedMs:v.elapsedMs,status:v.status};
     if(Number.isInteger(v.exitCode))entry.exitCode=v.exitCode;
@@ -127,6 +137,8 @@ function readEntry(line:string):Entry|undefined{
 }
 
 const context=new AsyncLocalStorage<CommandLog>();
+const workerErrors=new WeakMap<Error,DiagnosticError>();
+export function attachWorkerDiagnostic(error:Error,diagnostic:DiagnosticError){workerErrors.set(error,diagnostic);}
 
 export class CommandLog {
   readonly invocation=randomUUID();
@@ -151,7 +163,7 @@ export class CommandLog {
   }
   failed(error:unknown,code?:string){
     try{
-      const info=diagnosticError(error);
+      const info=(error instanceof Error?workerErrors.get(error):undefined)??diagnosticError(error);
       this.failure={error:info,code:code??info.code??'COMMAND_FAILED'};
     }catch{this.failure={error:{type:'UnknownError'},code:'COMMAND_FAILED'};}
   }
@@ -163,6 +175,7 @@ export class CommandLog {
     if(this.finished)return;
     this.finished=true;
     if(exitCode===0&&this.cancelled)exitCode=130;
+    if(this.phase==='start')this.phase='finish';
     const status=exitCode===0?'ok':exitCode===130?'cancelled':'error';
     this.emit(status,{exitCode,...(this.failure?{error:this.failure.error,errorCode:this.failure.code}:exitCode?{errorCode:exitCode===130?'CANCELLED':'COMMAND_FAILED'}:{})});
   }

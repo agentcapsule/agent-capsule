@@ -2,10 +2,10 @@ import {executable,executableLocations,hostLocation,hostVersion} from './host-lo
 import {integrationStatus} from './host-setup.ts';
 import { Store } from './store.ts';
 import {verifiedVersions,versionTier} from './harness-compatibility.ts';
-import {harnessCatalog,registeredHarnesses} from './harnesses/catalog.ts';
+import {harnessCatalog,harnessHomes,registeredHarnesses} from './harnesses/catalog.ts';
 import { sqliteBackend } from './sqlite.ts';
 import { zstdBackend } from './zstd.ts';
-import {release} from 'node:os';
+import {homedir,release} from 'node:os';
 import {realpathSync} from 'node:fs';
 import {delimiter,join,resolve} from 'node:path';
 import {cliVersion,packageRoot} from './integration-files.ts';
@@ -57,7 +57,8 @@ function locations(names:readonly string[]){
 function runtimeBinary(name:'node'|'bun'){
   const path=executable(name);
   const isActive=runtimeCheck().name===name;
-  return {version:isActive?runtimeCheck().version:path?hostVersion(path):undefined,
+  const pathVersion=path?(realPath(path)===realPath(process.execPath)&&isActive?runtimeCheck().version:hostVersion(path)):undefined;
+  return {version:isActive?runtimeCheck().version:pathVersion??null,pathVersion:pathVersion??null,
     executables:locations([name])};
 }
 
@@ -80,10 +81,14 @@ function sanitizeMetadata(value:unknown):unknown{
 /** Pasteable Markdown with a stable, bounded log section. Legacy doctor JSON
  *  keeps its existing schema, paths and store diagnostics. */
 export function doctorReport(store:Store,limit:number,excludeInvocation?:string){
-  const harnesses=registeredHarnesses.map(name=>({name,...checked(()=>({...harnessCheck(name),executables:locations(harnessCatalog[name].binaryNames)}))}));
+  const harnesses=registeredHarnesses.map(name=>({name,...checked(()=>{
+    const check=harnessCheck(name);
+    return {...check,version:check.version??null,expected:check.expected??null,
+      stateDirectories:harnessHomes(name,process.env,process.env.HOME||homedir()),executables:locations(harnessCatalog[name].binaryNames)};
+  })}));
   const health=checked(()=>storeHealth(store));
   const dsh=harnesses.find(h=>h.name==='dsh');
-  const integrations=checked(()=>integrationStatus(dsh&&'path' in dsh?{path:dsh.path,version:dsh.version}:undefined));
+  const integrations=checked(()=>integrationStatus(dsh&&'path' in dsh?{path:dsh.path,version:dsh.version??undefined}:undefined));
   const sandbox=checked(sandboxCheck);
   const sink=new RunLog();
   const {recent,errors}=sink.recent(limit,excludeInvocation);
