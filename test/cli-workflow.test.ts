@@ -633,13 +633,14 @@ test('retired commands cannot capture, restore or create a store',()=>{
   const f=fixture();
   try{
     for(const args of [['commit','1','demo'],['open','demo'],['switch','--to','pi'],['pack','demo'],
-      ['eject','--to','pi'],['recent'],['bundle','create','demo'],['bundle','unbundle','demo.capsule']]){
+      ['eject','--to','pi'],['recent'],['bundle','create','demo'],['bundle','unbundle','demo.capsule'],
+      ['distill','demo'],['audit-share','demo'],['share','demo']]){
       const result=invoke(f.env,f.project,...args,'--json');
       expect(result.status,args.join(' ')).toBe(1);
       expect(JSON.parse(result.stderr).error).toContain('Unknown command '+args[0]);
       expect(commandHelp(args[0])).toStartWith('No help is available');
     }
-    expect(existsSync(f.env.CAPSULE_HOME)).toBe(false);
+    expect(readdirSync(f.env.CAPSULE_HOME)).toEqual(['logs']);
   }finally{rmSync(f.work,{recursive:true,force:true});}
 });
 
