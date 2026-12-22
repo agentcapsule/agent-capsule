@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import {afterEach,expect,test} from 'bun:test';
 import {mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {dirname,join} from 'node:path';
@@ -112,7 +113,9 @@ test('share defaults, path modes, turn windows and offline derivation keep the o
   const {store,save,workspace,home,capture,put,paths}=fixture();
   const unknown=join(String.fromCharCode(47),'Users','fixture','personal');
   put(join(workspace,'src/extra'),workspace+' '+home+' '+unknown);
-  capture.messages[0].content+=' '+unknown;
+  const custom=join(String.fromCharCode(47),'volume','fixture','private');
+  const url='https://example.invalid/path/to/docs';
+  capture.messages[0].content+=' '+unknown+' '+custom+' '+url;
   const original=save({workspace:'all',skills:'auto'});
   const source=store.putJson(original);
   store.publish('source',source,null);
@@ -130,10 +133,13 @@ test('share defaults, path modes, turn windows and offline derivation keep the o
   expect(shared.image.workspaceMode).toBe('none');
   expect(shared.text).not.toContain(home);
   expect(shared.text).toContain(unknown);
+  expect(shared.text).toContain(custom);
   expect(shared.text).not.toContain('RAW-OUTPUT');
   expect(paths(shared.image.resources)).toContain('skills/seen/demo');
   const masked=derive({paths:'mask',chat:'full',skills:'local'});
   expect(masked.text).not.toContain(unknown);
+  expect(masked.text).not.toContain(custom);
+  expect(masked.text).toContain(url);
   expect(masked.text).not.toContain(home);
   expect(masked.text).toContain('RAW-OUTPUT');
   expect(paths(masked.image.resources)).not.toContain('skills/seen/demo');
@@ -182,4 +188,40 @@ test('auto accepts successful Claude and Codex Skill reads and scrubs obvious cr
   expect(graph).not.toContain(sample);
   expect(graph).not.toContain('SYNTHETIC-PEM-BODY');
   expect(image.redactions.count).toBeGreaterThanOrEqual(4);
+});
+
+test('Git defaults keep the local delta, and exclusions cover both staged and working changes on derivation',()=>{
+  const {store,workspace,put,save,paths,home}=fixture();
+  const git=(...args:string[])=>execFileSync('git',args,{cwd:workspace,env:{HOME:home,PATH:process.env.PATH,GIT_CONFIG_NOSYSTEM:'1'}});
+  git('init','-q','-b','fixture');
+  const commit=()=>git('-c','user.name=Fixture','-c','user.email=test@example.invalid','commit','-qm','sample');
+  const privateFile='src/私有 file';
+  put(join(workspace,privateFile),'initial\n');
+  git('add','.');
+  commit();
+  git('update-ref','refs/remotes/origin/fixture','HEAD');
+  put(join(workspace,'other'),'local change\n');
+  git('add','other');
+  commit();
+  for(const file of [privateFile,'AGENTS.md','src/used']){
+    const text=file==='src/used'?'visible change':'excluded change';
+    put(join(workspace,file),text+' staged\n');
+    git('add',file);
+    put(join(workspace,file),text+' working\n');
+  }
+  const image=save({});
+  expect(image.workspaceMode).toBe('git');
+  expect(paths(image.git)).toContain('local.bundle');
+  const source=store.putJson(image);
+  const live=save({skills:'none'},[],[privateFile]);
+  rmSync(home,{recursive:true});
+  const derived=store.image(saveFromImage(store,source,{...saveSettings({skills:'none'}),exclude:[privateFile]}).image);
+  for(const selected of [live,derived]){
+    expect(selected.gitState?.base).toBe(image.gitState?.head);
+    expect(paths(selected.git)).toEqual(['staged.patch','unstaged.patch']);
+    const data=[...store.reachable(store.putJson(selected))].map(id=>store.get(id).toString()).join('\n');
+    expect(data).toContain('visible change staged');
+    expect(data).toContain('visible change working');
+    expect(data).not.toContain('excluded change');
+  }
 });

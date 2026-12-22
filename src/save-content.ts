@@ -2,18 +2,19 @@ import {createHash} from 'node:crypto';
 import {dirname,isAbsolute} from 'node:path';
 import {rewriteClaudeArchive} from './claude-transcript.ts';
 import {defaultSaveRef} from './cli-paths.ts';
-import {validateCodexLineageArchive} from './codex-lineage.ts';
+import {rewriteCodexLineage,validateCodexLineageArchive} from './codex-lineage.ts';
 import {assertDistributionRef} from './distribution.ts';
-import {projectChat,withEvidence} from './save-chat.ts';
+import {portableWorkspace,projectChat,resourceRoot,withEvidence} from './save-chat.ts';
 import {successfulReads} from './save-skills.ts';
+import {selectGitDelta} from './git-state.ts';
 import {treePaths} from './inspect.ts';
 import {maskPersonalPaths,relocateText,scrubText} from './paths.ts';
 import type {SaveContent} from './save-options.ts';
-import {jsonLines,verifiedObjectBuffers} from './session-io.ts';
+import {jsonLines,storeSessionRows,verifiedObjectBuffers} from './session-io.ts';
 import {withStoreActivity} from './store-activity.ts';
 import {Store,canonical} from './store.ts';
 import {usedWorkspacePaths} from './tool-paths.ts';
-import {collectionSummary,type Image,type Json,type RecordValue} from './types.ts';
+import {collectionSummary,type Image,type Json,type RecordValue,type TreeNode} from './types.ts';
 import {filterTree,skillResources,workspaceFilter,type WorkspaceMode} from './workspace-mode.ts';
 
 function environment(store:Store,image:Image){
@@ -27,8 +28,8 @@ function pathTransform(store:Store,source:Image,mode:SaveContent['paths']){
     if(typeof path==='string' && isAbsolute(path) && dirname(path)!==path)mappings.push([path,target]);
   };
   if(mode!=='keep'){
-    bind(source.cwd,'/agent-go/workspace');
-    bind(env?.workspaceAlias,'/agent-go/workspace');
+    bind(source.cwd,portableWorkspace);
+    bind(env?.workspaceAlias,portableWorkspace);
     bind(env?.home,'/agent-go/user');
   }
   const text=(value:string)=>{
@@ -49,7 +50,7 @@ function pathTransform(store:Store,source:Image,mode:SaveContent['paths']){
       return [text(key),rewrite(item)];
     }));
   }
-  const tree=(id:string)=>filterTree(store,id,()=>true,mappings,'',mode==='mask');
+  const tree=(id:string,accept:(path:string)=>boolean=()=>true)=>filterTree(store,id,accept,mappings,'',mode==='mask');
   return {text,rewrite,tree};
 }
 
@@ -58,18 +59,19 @@ function relocateSession(store:Store,image:Image,transform:ReturnType<typeof pat
   const bytes=function*(){for(const id of image.native)yield* verifiedObjectBuffers(store.objectPath(id),id);};
   const source=jsonLines(bytes(),Infinity);
   const rows=image.harness==='claude'?rewriteClaudeArchive(source,map):(function*(){for(const row of source)yield map(row);})();
-  const native:string[]=[];
-  let buffer='',size=0;
-  for(const row of rows){
-    const line=JSON.stringify(row)+'\n';
-    size+=Buffer.byteLength(line);
-    if(buffer&&size>1024*1024){native.push(store.put(Buffer.from(buffer)));buffer='';size=Buffer.byteLength(line);}
-    buffer+=line;
+  const lineage=image.harness==='codex'?rewriteCodexLineage(store,image,map):undefined;
+  const native=lineage?.native??storeSessionRows(store,rows);
+  const header=map(store.json(image.view.header));
+  let artifacts=image.artifacts?transform.tree(image.artifacts,path=>!lineage||path!=='codex-lineage'):undefined;
+  if(lineage){
+    header.agentGoCodexLineage=lineage.descriptor as unknown as Json;
+    const root=store.json<TreeNode>(artifacts!);
+    root.entries.push({name:'codex-lineage',kind:'tree',id:lineage.directory});
+    artifacts=store.putJson(root);
   }
-  if(buffer)native.push(store.put(Buffer.from(buffer)));
   const rewrite=(id:string)=>store.put(Buffer.from(JSON.stringify(map(store.json(id)))));
-  const view={...image.view,header:rewrite(image.view.header),model:rewrite(image.view.model),messages:image.view.messages.map(rewrite)};
-  return {native,view};
+  const view={...image.view,header:store.put(Buffer.from(JSON.stringify(header))),model:rewrite(image.view.model),messages:image.view.messages.map(rewrite)};
+  return {native,view,artifacts};
 }
 
 // Every filter runs before the ref CAS. No parent edge may pull private planes
@@ -87,7 +89,6 @@ export function finishContent(store:Store,input:Image,source?:string,leaf?:strin
     cwd:text(input.cwd),workspace:tree(input.workspace),
     resources:input.resources?tree(input.resources):undefined,
     resourceRoot:input.resourceRoot?text(input.resourceRoot):undefined,
-    artifacts:selected.artifacts?tree(selected.artifacts):undefined,
     git:input.git?tree(input.git):undefined,
     notes:selected.notes.map(text),
     redactions:{...selected.redactions,excluded:selected.redactions.excluded.map(text),
@@ -152,12 +153,14 @@ export function saveFromImage(store:Store,selector:string,options:FromOptions){
     const exclude=[...options.exclude??[],...first.globalSkills?.filter(name=>!globalSkills?.includes(name)).map(name=>'skills/'+name)??[]];
     const skills=options.content.skills==='none'?undefined:skillResources(store,first.workspace,first.resources,true,true);
     const resources=skills?filterTree(store,skills,workspaceFilter('all',[],exclude)):undefined;
+    const git=mode==='git'?selectGitDelta(store,first,options.exclude??[],options.content.skills==='none',options.content.paths!=='keep')
+      :{git:undefined,gitState:undefined};
     const members=sources.map((source,index)=>{
       const original=store.image(source);
       const input:Image={
-        ...original,workspace,workspaceMode:mode,resources,resourceRoot:resources?'/agent-go/resources':undefined,
+        ...original,workspace,workspaceMode:mode,resources,resourceRoot:resources?resourceRoot:undefined,
         globalSkills:globalSkills?.length?globalSkills:undefined,content:options.content,derivedFrom:source,
-        git:mode==='git'?original.git:undefined,gitState:mode==='git'?original.gitState:undefined,
+        ...git,
         parent:undefined,branch:undefined,policy:undefined,externalServices:undefined,
         redactions:{count:original.redactions.count,excluded:[]},
       };

@@ -244,6 +244,7 @@ const helpSpecs: Record<string, CommandHelp> = {
     examples: ['cap save 1 -t fix-login', 'cap save --from fix-login --share -t lesson -o a.capsule'],
     notes: [
       'Git saves local commits, patches and filtered untracked files. Restore needs the base commit in a clean clone or at the saved origin. Use -w all for offline backups.',
+      'With -X, -s none or path rewriting, Git saves patches against HEAD and omits local commit bundles. Restore needs that HEAD.',
       'Used keeps files referenced by tools. Select project rules and skills independently with -s.',
       'Run cap plan to preview file selection. Git ignore rules and cache exclusions apply by default.',
       'Use cap audit <name|file> for an optional sensitive data check before sharing.',

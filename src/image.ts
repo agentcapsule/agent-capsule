@@ -371,7 +371,9 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
   }
   const startGit=capturedTotals(cache.stats), beforeGitRedactions=report.count, beforeGitExcluded=report.excluded.length;
   if (!reused) cache.witness=checkpoint?.witness;
-  const checkpointGit=mode==='git'?captureGitState(store,cwd,report,options.content?.skills==='none'?[...options.exclude??[],...projectMetadata]:options.exclude):undefined;
+  const gitExclude=options.content?.skills==='none'?[...options.exclude??[],...projectMetadata]:options.exclude;
+  const requireHead=!!options.content&&(!!gitExclude?.length||options.content.paths!=='keep');
+  const checkpointGit=mode==='git'?captureGitState(store,cwd,report,gitExclude,requireHead):undefined;
   const git = reused ? reused.image.git : mode==='full' ? snapshotGit(store,cwd,report,cache,layout) : checkpointGit?.tree;
   if(reused) {
     report.count+=reused.git.count;

@@ -14,7 +14,7 @@ import {join} from 'node:path';
 import {DatabaseSync} from './sqlite.ts';
 import {convertSessionRows} from './convert-stream.ts';
 import {relocate} from './paths.ts';
-import {jsonLines,verifiedObjectBuffers} from './session-io.ts';
+import {jsonLines,storeSessionRows,verifiedObjectBuffers} from './session-io.ts';
 import {Store} from './store.ts';
 import type {Image,RecordValue} from './types.ts';
 
@@ -240,13 +240,7 @@ export function selectedChat(store:Store,source:string,image:Image,options:Proje
       }
     }
   }
-  const native:string[]=[];let segment='',bytes=0;
-  for(const row of nativeRows()){
-    const line=JSON.stringify(row)+'\n',size=Buffer.byteLength(line);
-    if(segment && bytes+size>1024*1024){native.push(store.put(Buffer.from(segment)));segment='';bytes=0;}
-    segment+=line;bytes+=size;
-  }
-  if(segment)native.push(store.put(Buffer.from(segment)));
+  const native=storeSessionRows(store,nativeRows());
   const workflow={source,sourceTurns:turn,selectedTurns,foldedToolResults:folded};
   if(image.harness==='antigravity')header.capsuleAntigravity={id:session,workspace};
   return {native,workflow,view:{header:store.put(Buffer.from(JSON.stringify(header))),model:store.put(Buffer.from(JSON.stringify(model))),messages}};
