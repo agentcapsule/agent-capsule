@@ -1,0 +1,159 @@
+import {createHash} from 'node:crypto';
+import {dirname,isAbsolute} from 'node:path';
+import {rewriteClaudeArchive} from './claude-transcript.ts';
+import {defaultSaveRef} from './cli-paths.ts';
+import {validateCodexLineageArchive} from './codex-lineage.ts';
+import {assertDistributionRef} from './distribution.ts';
+import {projectChat} from './distill.ts';
+import {treePaths} from './inspect.ts';
+import {maskPersonalPaths,relocateText,scrubText} from './paths.ts';
+import type {SaveContent} from './save-options.ts';
+import {jsonLines,verifiedObjectBuffers} from './session-io.ts';
+import {withStoreActivity} from './store-activity.ts';
+import {Store,canonical} from './store.ts';
+import {usedWorkspacePaths} from './tool-paths.ts';
+import {collectionSummary,type Image,type Json,type RecordValue} from './types.ts';
+import {filterTree,skillResources,workspaceFilter,type WorkspaceMode} from './workspace-mode.ts';
+
+function environment(store:Store,image:Image){
+  return store.json<RecordValue>(image.view.header).agentGoEnvironment as RecordValue|undefined;
+}
+
+function pathTransform(store:Store,source:Image,mode:SaveContent['paths']){
+  const env=environment(store,source);
+  const mappings:[string,string][]=[];
+  const bind=(path:unknown,target:string)=>{
+    if(typeof path==='string' && isAbsolute(path) && dirname(path)!==path)mappings.push([path,target]);
+  };
+  if(mode!=='keep'){
+    bind(source.cwd,'/agent-go/workspace');
+    bind(env?.workspaceAlias,'/agent-go/workspace');
+    bind(env?.home,'/agent-go/user');
+  }
+  const text=(value:string)=>{
+    const result=relocateText(value,mappings);
+    return mode==='mask'?maskPersonalPaths(result):result;
+  };
+  function rewrite(value:Json):Json{
+    if(typeof value==='string')return text(value);
+    if(Array.isArray(value))return value.map(rewrite);
+    if(!value||typeof value!=='object')return value;
+    return Object.fromEntries(Object.entries(value).map(([key,item])=>{
+      if(key==='arguments'&&typeof item==='string'){
+        try{
+          const parsed=JSON.parse(item),mapped=rewrite(parsed);
+          if(JSON.stringify(parsed)!==JSON.stringify(mapped))return [key,JSON.stringify(mapped)];
+        }catch{/* Shell arguments may be plain text. */}
+      }
+      return [text(key),rewrite(item)];
+    }));
+  }
+  const tree=(id:string)=>filterTree(store,id,()=>true,mappings,'',mode==='mask');
+  return {text,rewrite,tree};
+}
+
+function relocateSession(store:Store,image:Image,transform:ReturnType<typeof pathTransform>){
+  const map=(row:RecordValue)=>transform.rewrite(row) as RecordValue;
+  const bytes=function*(){for(const id of image.native)yield* verifiedObjectBuffers(store.objectPath(id),id);};
+  const source=jsonLines(bytes(),Infinity);
+  const rows=image.harness==='claude'?rewriteClaudeArchive(source,map):(function*(){for(const row of source)yield map(row);})();
+  const native:string[]=[];
+  let buffer='',size=0;
+  for(const row of rows){
+    const line=JSON.stringify(row)+'\n';
+    size+=Buffer.byteLength(line);
+    if(buffer&&size>1024*1024){native.push(store.put(Buffer.from(buffer)));buffer='';size=Buffer.byteLength(line);}
+    buffer+=line;
+  }
+  if(buffer)native.push(store.put(Buffer.from(buffer)));
+  const rewrite=(id:string)=>store.put(Buffer.from(JSON.stringify(map(store.json(id)))));
+  const view={...image.view,header:rewrite(image.view.header),model:rewrite(image.view.model),messages:image.view.messages.map(rewrite)};
+  return {native,view};
+}
+
+// Every filter runs before the ref CAS. No parent edge may pull private planes
+// back into a projected archive. A provenance digest is deliberately detached.
+export function finishContent(store:Store,input:Image,source?:string,leaf?:string){
+  const content=input.content;
+  if(!content)return input;
+  const digest=source??createHash('sha256').update(canonical(input)).digest('hex');
+  const selected=projectChat(store,digest,input,content,leaf);
+  if(content.paths==='keep')return selected;
+  const transform=pathTransform(store,input,content.paths);
+  const {tree,text}=transform;
+  const result:Image={
+    ...selected,...relocateSession(store,selected,transform),parent:undefined,
+    cwd:text(input.cwd),workspace:tree(input.workspace),
+    resources:input.resources?tree(input.resources):undefined,
+    resourceRoot:input.resourceRoot?text(input.resourceRoot):undefined,
+    artifacts:selected.artifacts?tree(selected.artifacts):undefined,
+    git:input.git?tree(input.git):undefined,
+    notes:selected.notes.map(text),
+    redactions:{...selected.redactions,excluded:selected.redactions.excluded.map(text),
+      skippedExternalSymlinks:selected.redactions.skippedExternalSymlinks?.map(text)},
+  };
+  validateCodexLineageArchive(store,result);
+  return result;
+}
+
+export function savedTitle(store:Store,image:Image,title:string){
+  const value=scrubText(title).text;
+  if(!image.content)return value;
+  if(image.content.turns)return 'Selected turns';
+  return pathTransform(store,image,image.content.paths).text(value);
+}
+
+interface FromOptions {
+  content:SaveContent;
+  workspaceMode?:WorkspaceMode;
+  ref?:string;
+  leaf?:string;
+  include?:string[];
+  exclude?:string[];
+}
+
+export function saveFromImage(store:Store,selector:string,options:FromOptions){
+  return withStoreActivity(store.root,()=>{
+    const root=store.resolve(selector),collection=store.collection(root);
+    const sources=collection?.members.map(member=>member.image)??[root];
+    const first=store.image(sources[0]);
+    const ref=options.ref??defaultSaveRef(store,first.cwd);
+    assertDistributionRef(ref);
+    const expected=options.ref?store.readRef(ref):null;
+    const mode=options.workspaceMode??(first.gitState?'git':'used');
+    if(mode==='git'&&!first.gitState)throw new Error('The source image has no Git delta. Choose -w used, none or all.');
+    const paths=new Set([...treePaths(store,first.workspace)].map(e=>e.path));
+    const included=new Set(options.include);
+    if(mode==='used'){
+      for(const id of sources){
+        const image=store.image(id),alias=environment(store,image)?.workspaceAlias;
+        const messages=function*(){for(const key of image.view.messages)yield store.json<RecordValue>(key);};
+        for(const path of usedWorkspacePaths(image.cwd,messages(),typeof alias==='string'?alias:undefined,paths))included.add(path);
+      }
+    }
+    // Git images already contain just the selected loose files and the delta.
+    const accept=workspaceFilter(mode==='git'?'all':mode,[...included],options.exclude,undefined,true);
+    const workspace=filterTree(store,first.workspace,accept);
+    const auto=options.content.skills==='auto';
+    const exclude=[...options.exclude??[],...(auto?[]:first.globalSkills?.map(name=>'skills/'+name)??[])];
+    const skills=options.content.skills==='none'?undefined:skillResources(store,first.workspace,first.resources,true,true);
+    const resources=skills?filterTree(store,skills,workspaceFilter('all',[],exclude)):undefined;
+    const members=sources.map((source,index)=>{
+      const original=store.image(source);
+      const input:Image={
+        ...original,workspace,workspaceMode:mode,resources,resourceRoot:resources?'/agent-go/resources':undefined,
+        globalSkills:auto?first.globalSkills:undefined,content:options.content,derivedFrom:source,
+        git:mode==='git'?original.git:undefined,gitState:mode==='git'?original.gitState:undefined,
+        parent:undefined,branch:undefined,policy:undefined,externalServices:undefined,
+        redactions:{count:original.redactions.count,excluded:[]},
+      };
+      const image=finishContent(store,input,source,options.leaf);
+      return {...collection?.members[index],image:store.putJson(image),harness:image.harness,
+        title:savedTitle(store,input,collection?.members[index].title??''),updatedAtMs:collection?.members[index].updatedAtMs??0};
+    });
+    const saved=store.image(members[0].image);
+    const image=collection?store.putJson({...collection,cwd:saved.cwd,workspace:saved.workspace,workspaceMode:mode,members}):members[0].image;
+    store.publish(ref,image,expected);
+    return {image,ref,source:root,report:saved.redactions,...(collection?collectionSummary(collection):{})};
+  });
+}

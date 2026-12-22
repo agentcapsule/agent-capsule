@@ -18,6 +18,7 @@ import {codexReceiverMetadata,codexReceiverRows,repairCodexReasoningRows} from '
 import {codexHasHistoryBase,codexLineageDescriptor,restoreCodexLineage,storeCodexLineageArtifacts,validateCodexLineageArchive,type CodexSourceDependency,type CodexRestoredDependency} from './codex-lineage.ts';
 import {captureExternalServices} from './external-services.ts';
 import {attachRoot, bootstrapResources, overlay, type ConflictAction,type AttachReceipt} from './attach.ts';
+import {finishContent,savedTitle} from './save-content.ts';
 import {captureSkills,readSkills} from './save-skills.ts';
 import {defaultWorkspaceMode,type SaveContent} from './save-options.ts';
 import {isProjectMetadata,projectSelection,projectMetadata,instructions,deltaInventory,workspaceFilter, metadataChildren, skillsOnly, skillResources, type WorkspaceMode} from './workspace-mode.ts';
@@ -102,7 +103,8 @@ function nativeInput(store:Store,options:SaveOptions){
   const initial = options.record?undefined:stamp(options.session);
   const adapter=getHarnessAdapter(options.harness);
   const inherited=options.harness==='codex'&&codexHasHistoryBase(options.session);
-  const receipt = initial && !inherited && !hasRestoredHistory(options.session,options.harness) && adapter.captureFiles==='single-log' && options.ref && !options.activeCaller && options.statCache !== false && !options.runtime && !options.view
+  const unchanged=!options.content||options.content.chat==='full'&&!options.content.turns&&options.content.paths==='keep';
+  const receipt = unchanged && initial && !inherited && !hasRestoredHistory(options.session,options.harness) && adapter.captureFiles==='single-log' && options.ref && !options.activeCaller && options.statCache !== false && !options.runtime && !options.view
     ? new SessionCheckpoint(store,options,initial) : undefined;
   let count: number | undefined;
   let reused: string | undefined;
@@ -203,12 +205,14 @@ export function saveCollection(store:Store,inputs:MemberInput[]){
     const first=store.image(result.image);
     const members=planes.map((plane,index)=>{
       const {title,updatedAtMs}=inputs[index];
-      const member=withSession(first,plane,planes[0]);
+      const input=withSession(first,plane,planes[0]);
+      const member=finishContent(store,input);
       validateCodexLineageArchive(store,member);
-      return {image:index?store.putJson(member):result.image,harness:member.harness,
-        title:scrubText(title).text,updatedAtMs} satisfies CollectionMember;
+      return {image:store.putJson(member),harness:member.harness,
+        title:savedTitle(store,input,title),updatedAtMs} satisfies CollectionMember;
     });
-    const collection:Collection={kind:'collection',version:1,cwd:first.cwd,workspace:first.workspace,
+    const saved=store.image(members[0].image);
+    const collection:Collection={kind:'collection',version:1,cwd:saved.cwd,workspace:saved.workspace,
       workspaceMode:first.workspaceMode??'full',members};
     verify();
     const image=store.putJson(collection);
@@ -380,7 +384,7 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
     ? savePolicy(store, report.policyManifest, previous?.cwd === cwd ? previous : undefined)
     : undefined;
   const parent=options.parent && (mode==='full' || options.localHandoff) ? store.resolve(options.parent) : previous ? expected : undefined;
-  const image: Image = {
+  const captured: Image = {
     ...(options.content?{content:options.content,globalSkills}:{}),
     ...(externalServices?.length && (!options.content||mode!=='none') ? {externalServices} : {}),
     kind: 'image', version: 1, platform:{os:process.platform, arch:process.arch}, harness:plane.harness, harnessVersion:plane.harnessVersion, cwd,
@@ -395,7 +399,8 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
     redactions: {count:report.count,excluded:report.excluded,...(report.skippedExternalSymlinks?.length?{skippedExternalSymlinks:report.skippedExternalSymlinks}:{})}, notes:plane.notes,
     ...(plane.leafId ? { leafId:plane.leafId } : {}),
   };
-  validateCodexLineageArchive(store,image);
+  validateCodexLineageArchive(store,captured);
+  const image=planes?captured:finishContent(store,captured);
   verify();
   // The equivalent checkpoint already owns its history. Publishing a new
   // child before comparing would leave an unreachable root after every warm save.

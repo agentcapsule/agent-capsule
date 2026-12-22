@@ -2,7 +2,7 @@ import {afterEach,expect,test} from 'bun:test';
 import {mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {Store,saveCaptureRecords,load,type RecordValue} from '../src/index.ts';
+import {Store,saveFromImage,saveCaptureRecords,load,type RecordValue} from '../src/index.ts';
 import {treePaths} from '../src/inspect.ts';
 import {saveSettings} from '../src/save-options.ts';
 
@@ -62,4 +62,77 @@ test('workspace baselines, includes and exclusions are independent of local rule
   expect(auto.globalSkills).toEqual(['seen']);
   expect(paths(auto.resources)).toContain('skills/seen/demo');
   expect(paths(auto.workspace)).toEqual([]);
+});
+
+test('text and calls physically remove hidden data from both planes, with paired native calls on resume',()=>{
+  const {save,store,root,workspace}=fixture();
+  const snapshot=(chat:string)=>{
+    const image=save({chat,skills:'none',workspace:'none'});
+    const id=store.putJson(image);
+    const text=[...store.reachable(id)].map(key=>store.get(key).toString()).join('\n');
+    return {text,image,id};
+  };
+  const full=snapshot('full');
+  expect(full.text).toContain('RAW-OUTPUT');
+  expect(full.text).toContain('HIDDEN-THOUGHT');
+  const text=snapshot('text');
+  const calls=snapshot('calls');
+  for(const result of [text,calls]){
+    for(const term of ['RAW-TRACE','RAW-OUTPUT','HIDDEN-THOUGHT','PRIVATE-PROMPT'])expect(result.text).not.toContain(term);
+    expect(result.text).toContain(workspace);
+    expect(result.text).toContain('First answer');
+  }
+  expect(text.text).not.toContain('toolCall');
+  expect(text.text).not.toContain('toolResult');
+  const restored=load(store,calls.id,join(root,'restored'));
+  const native=readFileSync(restored.session,'utf8').trim().split('\n').map(line=>JSON.parse(line).message).filter(Boolean);
+  for(const rows of [native,calls.image.view.messages.map(id=>store.json<any>(id))]){
+    const pending=new Set<string>();
+    for(const row of rows){
+      if(row.role==='assistant')for(const block of row.content)if(block.type==='toolCall')pending.add(block.id);
+      if(row.role==='toolResult'){
+        expect(pending.delete(row.toolCallId)).toBe(true);
+        expect(row.content).toEqual([{type:'text',text:'[omitted]'}]);
+        expect(row.details).toBeUndefined();
+      }
+    }
+    expect(rows.filter(row=>row.role==='toolResult')).toHaveLength(4);
+    expect(pending.size).toBe(0);
+  }
+});
+
+test('share defaults, path modes, turn windows and offline derivation keep the original graph detached',()=>{
+  const {store,save,workspace,home,capture,put,paths}=fixture();
+  const unknown=join(String.fromCharCode(47),'Users','fixture','personal');
+  put(join(workspace,'src/extra'),workspace+' '+home+' '+unknown);
+  capture.messages[0].content+=' '+unknown;
+  const original=save({workspace:'all',skills:'auto'});
+  const source=store.putJson(original);
+  store.publish('source',source,null);
+  rmSync(home,{recursive:true});
+  const derive=(overrides:Parameters<typeof saveSettings>[0])=>{
+    const result=saveFromImage(store,'source',{...saveSettings({share:true,...overrides}),include:['src/extra']});
+    const image=store.image(result.image),graph=store.reachable(result.image);
+    expect(graph.has(source)).toBe(false);
+    expect(store.resolve('source')).toBe(source);
+    expect(paths(image.workspace)).toEqual(['src/extra']);
+    return {image,text:[...graph].map(id=>store.get(id).toString()).join('\n')};
+  };
+  const shared=derive({});
+  expect(shared.image.content).toMatchObject({chat:'text',paths:'remap',skills:'auto'});
+  expect(shared.image.workspaceMode).toBe('none');
+  expect(shared.text).not.toContain(home);
+  expect(shared.text).toContain(unknown);
+  expect(shared.text).not.toContain('RAW-OUTPUT');
+  expect(paths(shared.image.resources)).toContain('skills/seen/demo');
+  const masked=derive({paths:'mask',chat:'full',skills:'local'});
+  expect(masked.text).not.toContain(unknown);
+  expect(masked.text).not.toContain(home);
+  expect(masked.text).toContain('RAW-OUTPUT');
+  expect(paths(masked.image.resources)).not.toContain('skills/seen/demo');
+  const subset=derive({paths:'keep',chat:'calls',skills:'none',turns:'2'});
+  expect(subset.text).toContain(workspace);
+  expect(subset.text).not.toContain('First answer');
+  expect(subset.text).toContain('Second answer');
+  expect(subset.image.resources).toBeUndefined();
 });

@@ -70,14 +70,14 @@ export function metadataChildren(prefix:string,includeTopLevelSkills=false):stri
   return [...new Set(roots.filter(path=>path.startsWith(start)).map(path=>path.slice(start.length).split('/')[0]))];
 }
 
-export function filterTree(store:Store,id:string,accept:(path:string)=>boolean,mappings:[string,string][]=[],prefix=''):string {
+export function filterTree(store:Store,id:string,accept:(path:string)=>boolean,mappings:[string,string][]=[],prefix='',mask=false):string {
   const node=store.json<TreeNode>(id);
   const entries:TreeNode['entries']=[];
   for(const entry of node.entries){
     const path=prefix?prefix+'/'+entry.name:entry.name;
     if (!accept(path)) continue;
-    if(entry.kind==='tree')entries.push({...entry,id:filterTree(store,entry.id!,accept,mappings,path)});
-    else if(entry.kind==='file'&&mappings.length)entries.push({...entry,id:relocateFileNode(store,entry.id!,mappings)});
+    if(entry.kind==='tree')entries.push({...entry,id:filterTree(store,entry.id!,accept,mappings,path,mask)});
+    else if(entry.kind==='file'&&mappings.length)entries.push({...entry,id:relocateFileNode(store,entry.id!,mappings,mask)});
     else entries.push(entry);
   }
   return store.putJson({...node,entries});
