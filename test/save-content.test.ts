@@ -5,7 +5,7 @@ import {dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {Store,saveFromImage,saveCaptureRecords,load,type RecordValue} from '../src/index.ts';
 import {treePaths} from '../src/inspect.ts';
-import {saveSettings} from '../src/save-options.ts';
+import {chatModes,fileModes,pathModes,saveSettings,skillModes} from '../src/save-options.ts';
 
 const clean:(()=>void)[]=[];
 afterEach(()=>{for(const release of clean.splice(0))release();});
@@ -225,3 +225,44 @@ test('Git defaults keep the local delta, and exclusions cover both staged and wo
     expect(data).not.toContain('excluded change');
   }
 });
+
+test('a second derivation can remap known home paths after a keep projection',()=>{
+  const {store,save,home}=fixture();
+  for(const chat of ['text','calls']){
+    const source=store.putJson(save({chat,workspace:'none',skills:'none',paths:'keep'}));
+    const derived=saveFromImage(store,source,saveSettings({share:true,chat}));
+    const data=[...store.reachable(derived.image)].map(id=>store.get(id).toString()).join('\n');
+    expect(data.includes(home)).toBe(false);
+    expect(data).toContain('First answer');
+  }
+});
+
+test('all 108 share overrides select the four dimensions independently on an offline Git image',()=>{
+  const {store,save,paths,workspace,home,capture,put}=fixture();
+  put(join(workspace,'unreferenced'),'unreferenced');
+  execFileSync('git',['init','-q'],{cwd:workspace,env:{PATH:process.env.PATH,HOME:home,GIT_CONFIG_NOSYSTEM:'1'}});
+  const unknown=join(String.fromCharCode(47),'volume','mock','private');
+  capture.messages[0].content+=' '+unknown;
+  const source=store.putJson(save({workspace:'git',skills:'auto'}));
+  rmSync(home,{recursive:true});
+  for(const chat of chatModes)for(const mode of fileModes)for(const skills of skillModes)for(const path of pathModes){
+    const settings=saveSettings({share:true,chat,workspace:mode,skills,paths:path});
+    const saved=saveFromImage(store,source,{...settings,include:['src/extra'],exclude:['other']});
+    const image=store.image(saved.image),graph=store.reachable(saved.image);
+    const data=[...graph].map(id=>store.get(id).toString()).join('\n');
+    expect(graph.has(source)).toBe(false);
+    expect(paths(image.resources).includes('AGENTS.md')).toBe(skills!=='none');
+    expect(paths(image.resources).includes('skills/seen/demo')).toBe(skills==='auto');
+    expect(data.includes('HIDDEN-THOUGHT')).toBe(chat==='full');
+    expect(data.includes('RAW-OUTPUT')).toBe(chat==='full');
+    expect(data.includes('[omitted]')).toBe(chat==='calls');
+    expect(data.includes('toolCall')).toBe(chat!=='text');
+    expect(data.includes(unknown)).toBe(path!=='mask');
+    expect(data.includes(home)).toBe(path==='keep');
+    expect(!!image.git).toBe(mode==='git');
+    const expected=['src/extra'];
+    if(mode!=='none')expected.push('src/used');
+    if(mode==='git'||mode==='all')expected.push('unreferenced');
+    expect(paths(image.workspace)).toEqual(expected);
+  }
+},30000);

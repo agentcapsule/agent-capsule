@@ -148,7 +148,13 @@ export function selectedChat(store:Store,source:string,image:Image,options:Proje
   if(image.harness!=='pi'&&options.leaf)throw new Error('--leaf requires a Pi source');
   const mappings=depth?[]:portableMappings(image);
   const model=fields(store.json<RecordValue>(image.view.model),['provider','modelId','model','thinkingLevel','reasoningEffort']);
-  const header=fields(store.json<RecordValue>(image.view.header),depth==='text'?[]:['agentGoToolDialect']);
+  const sourceHeader=store.json<RecordValue>(image.view.header);
+  const header=fields(sourceHeader,depth==='text'?[]:['agentGoToolDialect']);
+  // A later save --from may need the original bindings. Never copy prompts,
+  // provider metadata or unrelated roots into a reduced conversation.
+  const env=sourceHeader.agentGoEnvironment;
+  if(options.content?.paths==='keep'&&env&&typeof env==='object'&&!Array.isArray(env))
+    header.agentGoEnvironment=fields(env,['version','home','workspaceAlias']);
   const codexRows=function*(){for(const segment of image.native)yield* verifiedObjectBuffers(store.objectPath(segment),segment);};
   const nativeExit=!depth&&image.harness==='codex'?codexExitIndex(db,jsonLines(codexRows())):undefined;
   const input=sourceMessages(store,image,db,options.leaf);
