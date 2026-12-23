@@ -4,7 +4,8 @@ import {createHash} from 'node:crypto';
 import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {remotePrefix,remoteTransport} from '../src/ssh-remote.ts';
+import {remotePrefix} from '../src/ssh-login.ts';
+import {remoteTransport} from '../src/ssh-remote.ts';
 
 const roots:string[]=[];
 afterEach(()=>{for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true});});
@@ -105,5 +106,57 @@ test('SSH selects the archive for the remote host when Node is too old or npm is
     const result=f.run();
     expect(result.status,result.stderr).toBe(0);
     expect(readFileSync(join(f.home,'downloads'),'utf8')).toEndWith('/'+f.base+'.tar.gz\n');
+  }
+});
+
+test('login exposes only Capsule, preserves profile content and does not duplicate PATH entries',()=>{
+  const f=fixture(),env={SHELL:'bash'},profile=join(f.home,'.bash_profile');
+  writeFileSync(profile,'export EXISTING=kept');
+  const first=f.run(undefined,env);
+  expect(first.status,first.stderr).toBe(0);
+  expect(existsSync(join(f.home,'.profile'))).toBe(false);
+  rmSync(join(f.prefix,'bin','capsule'));
+  expect(f.run(undefined,env).status).toBe(0);
+  expect(readFileSync(profile,'utf8').match(/# Capsule SSH commands/g)).toHaveLength(1);
+  const login=f.run(`
+. "$HOME/.bash_profile"
+. "$HOME/.bash_profile"
+echo "$EXISTING"
+echo "$PATH"
+cap version
+capsule setup
+command -v node || command -v npm || echo private
+`,env);
+  expect(login.status,login.stderr).toBe(0);
+  expect(login.stdout.split('\n')).toEqual(['kept',f.bin+':'+join(f.prefix,'commands'),'version hello','setup','private','']);
+});
+
+test('Zsh login leaves existing commands and system runtimes in place',()=>{
+  const f=fixture(),env={SHELL:'zsh',ZDOTDIR:f.bin};
+  expect(f.run(undefined,env).status).toBe(0);
+  f.script('cap','echo existing');
+  f.script('node','exit 5');
+  f.script('npm','exit 6');
+  const result=f.run(`
+. "$ZDOTDIR/.zprofile"
+cap
+capsule version
+command -v node
+command -v npm
+`,env);
+  expect(result.stdout.split('\n')).toEqual(['existing','version hello',join(f.bin,'node'),join(f.bin,'npm'),'']);
+});
+
+test('SSH refuses to follow login profile symlinks or overwrite unrelated launchers',()=>{
+  for(const conflict of ['.profile',join(remotePrefix,'commands','cap')]){
+    const f=fixture(),target=join(f.home,'user-file');
+    mkdirSync(join(f.prefix,'commands'),{recursive:true});
+    writeFileSync(target,'kept');
+    symlinkSync(target,join(f.home,conflict));
+    const run=f.run();
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('Check the login profile');
+    expect(readFileSync(target,'utf8')).toBe('kept');
+    expect(run.stdout).toBe('');
   }
 });

@@ -125,8 +125,8 @@ const restoreOptions: Row[] = [
 const exportOptions: Row[] = [
   ['--base <image>', 'Write only the changes with -o. The recipient needs the base image.'],
 ];
-const installRemoteOption: Row = ['--install-remote', 'Install a missing remote CLI and run cap setup on the SSH host without prompting'];
-const installRemoteNote = 'If Capsule is missing, SSH transfers ask before installing it and configuring skills and plugins for detected clients. If Node.js 22+ or npm is missing, Capsule downloads a private copy of both. Scripts and --json must opt in with --install-remote.';
+const installRemoteOption: Row = ['--install-remote', 'Install a missing remote CLI, set the login PATH and run cap setup without prompting'];
+const installRemoteNote = 'If Capsule is missing, SSH transfers ask before installing it, adding cap and capsule to the login PATH and configuring detected clients. If Node.js 22+ or npm is missing, Capsule downloads a private copy of both. Scripts and --json must opt in with --install-remote.';
 const expectedOption: Row = ['--expected <sha|absent>', 'Require the current digest to match. Use absent to create a new name only.'];
 
 const helpSpecs: Record<string, CommandHelp> = {

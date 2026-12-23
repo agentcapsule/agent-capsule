@@ -1,10 +1,10 @@
 import {shellWord} from './cli-paths.ts';
+import {installLoginCommands,remotePrefix} from './ssh-login.ts';
 import {selectRuntime} from './ssh-runtime.ts';
 import {cliVersion,name} from './integration-files.ts';
 
 export type RemoteInstall = true | (()=>Promise<void>);
 export const remotePackage=name+'@'+cliVersion;
-export const remotePrefix='.local/share/agent-capsule/ssh';
 export const missingRemote='CAPSULE_SSH_HELPER_MISSING';
 
 // Only the package shipped with this client determines the install command.
@@ -20,8 +20,12 @@ if ! npm install -g --prefix "$prefix" --ignore-scripts --no-audit --no-fund ${s
   echo 'Remote Capsule installation failed. Check the npm registry and permissions on the SSH host.' >&2
   exit 1
 fi
+if ! node -e ${shellWord(installLoginCommands)}; then
+  echo 'Remote Capsule was installed. Check the login profile, add ~/${remotePrefix}/commands to PATH and run cap setup on the SSH host.'
+  exit 1
+fi
 if ! "$prefix/bin/capsule" setup --json >/dev/null; then
-  echo 'Remote Capsule was installed but setup failed. Resolve the error and run ~/${remotePrefix}/bin/capsule setup on the SSH host.' >&2
+  echo 'Remote Capsule was installed but setup failed. Resolve the error and run ~/${remotePrefix}/commands/capsule setup on the SSH host.' >&2
   exit 1
 fi
 } </dev/null >&2

@@ -271,6 +271,7 @@ test('SSH pull asks before installing, defaults to no, and reuses the user insta
   expect(declined.text).toContain('peer');
   expect(declined.text).toContain('agent-capsule@'+version);
   expect(declined.text).toContain('private Node.js and npm');
+  expect(declined.text).toContain('login PATH');
   expect(declined.text).toContain('cap setup');
   expect(existsSync(f.log)).toBe(false);
   expect(existsSync(f.skill)).toBe(false);
@@ -370,7 +371,7 @@ test('SSH setup failure preserves custom skills, stops the transfer and explains
   const {error}=JSON.parse(failed.stderr);
   expect(error).toContain('independently edited file');
   expect(error).toContain('installed but setup failed');
-  expect(error).toContain('bin/capsule setup');
+  expect(error).toContain('commands/capsule setup');
   expect(readFileSync(f.skill,'utf8')).toBe('User-owned skill');
   expect(existsSync(f.peer.root)).toBe(false);
 });
