@@ -492,7 +492,7 @@ async function transferSSH(request:SSHRequest, store: Store, uri: string, option
     if(!launching)child.kill();
     const code=await closed;
     clearTimeout(stop);
-    if(launching && code===127 && diagnostic.trim().split('\n').at(-1)===missingRemote)
+    if(launching && code===127 && diagnostic.split(/\r?\n/).includes(missingRemote))
       throw new MissingRemote('Capsule was not found on the SSH host. Install agent-capsule or set CAPSULE_SSH_REMOTE_BIN.');
     throw new Error([error instanceof Error ? error.message : String(error), diagnostic.trim()].filter(Boolean).join(': '),{cause:error});
   }

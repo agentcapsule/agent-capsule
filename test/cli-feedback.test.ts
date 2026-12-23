@@ -232,7 +232,14 @@ function sshPullFixture(){
   writeFileSync(join(bin,'ssh'),'#!'+sh+`
 [ "$1" = -T ] && [ "$2" = -- ] && [ "$3" = peer ] && [ "$#" = 4 ] || exit 97
 export HOME="$PEER" PATH="$PEER/bin" CAPSULE_HOME="$PEER/.capsule"
-if [ -n "$LATE_EXIT" ]; then exec 1>&-; "$LATE_EXIT" 0.05; fi
+if [ -n "$LATE_EXIT" ]; then
+  exec 1>&-
+  "$LATE_EXIT" 0.05
+  "$SHELL_BIN" -c "$4"
+  status=$?
+  echo 'SSH connection closed' >&2
+  exit "$status"
+fi
 exec "$SHELL_BIN" -c "$4"
 `,{mode:0o755});
   writeFileSync(join(bin,'npm'),'#!'+node+`
