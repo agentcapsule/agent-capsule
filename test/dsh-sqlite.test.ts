@@ -124,7 +124,7 @@ test('DSH SQLite pins one session through WAL commits, numbered selection and ca
   });
 });
 
-test('numbered DSH SQLite saves restore only the completed prefix of an open or canceled session',()=>{
+test('numbered DSH SQLite saves keep the last submitted question on cancellation',()=>{
   const f=fixture();
   f.session(1,'other');f.turn(1,0,'unrelated');
   f.session(2,'active');f.turn(2,0,'retained',1);
@@ -135,15 +135,20 @@ test('numbered DSH SQLite saves restore only the completed prefix of an open or 
     const list=f.cli('sessions');
     expect(list.status,list.stderr).toBe(0);
     expect(JSON.parse(list.stdout).sessions[0]).toMatchObject({
-      id:'active',status:'ready',previousTurn:true,lastMessage:'retained',
+      id:'active',status:'ready',...(state==='open'?{previousTurn:true,lastMessage:'retained'}:{unanswered:true,lastMessage:'pending'}),
     });
     const saved=f.cli('save','1','-w','none','-t',state);
     expect(saved.status,saved.stderr).toBe(0);
-    expect(JSON.parse(saved.stdout).notes.join(' ')).toContain('last completed turn');
+    expect(JSON.parse(saved.stdout).notes.join(' ')).toContain(state==='open'?'last completed turn':'last submitted question');
     const loaded=f.run('load',state,'dsh','--isolated-state','--into',join(f.root,state));
     expect(loaded.status,loaded.stderr).toBe(0);
     const native=readFileSync(JSON.parse(loaded.stdout).session,'utf8').trim().split('\n').map(line=>JSON.parse(line));
-    expect(native.map(row=>row.type)).toEqual(['session','turn/start','user/message','turn/end']);
+    const turn=['turn/start','user/message','turn/end'];
+    expect(native.map(row=>row.type)).toEqual(['session',...turn,...(state==='open'?[]:turn)]);
+    if(state==='aborted'){
+      expect(native[5].data.content[0].text).toBe('pending');
+      expect(native[6].data.reason.kind).toBe('interrupted');
+    }
     expect(native[2].data.content[0].text).toBe('retained');
     expect(native[3].data.reason.kind).toBe('completed');
     expect(f.db.prepare('SELECT count(*) AS n FROM events WHERE segment_id=2').get()?.n).toBe(state==='open'?5:6);

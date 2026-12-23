@@ -79,7 +79,10 @@ function piCompletion(path:string,candidate:DiscoveredSession){
     }
   });
   if(!checkpoint && pending)candidate.firstMessage??=pending;
-  if(checkpoint?.cutoff!==undefined)markPreviousTurn(candidate,checkpoint.cutoff);
+  if(checkpoint?.question){
+    candidate.unanswered=true;
+    human(candidate,checkpoint.question.text);
+  }else if(checkpoint?.cutoff!==undefined)markPreviousTurn(candidate,checkpoint.cutoff);
   return checkpoint?.completedAtMs;
 }
 
@@ -249,7 +252,12 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
           if(row.type==='turn/end' && !turns.previousTurn)lastMessage=candidate.lastMessage;
         }
         completed=turns.completedAtMs;
-        if(turns.previousTurn){markPreviousTurn(candidate,turns.end!);candidate.lastMessage=lastMessage;}
+        if(turns.question){
+          candidate.unanswered=true;
+          completed??=0;
+          if(!turns.previousTurn)candidate.firstMessage=undefined;
+          human(candidate,turns.question.text);
+        }else if(turns.previousTurn){markPreviousTurn(candidate,turns.end!);candidate.lastMessage=lastMessage;}
         if(!indexed)assertDshJsonlCurrent(session,candidate.id);
       }
       if (harness === 'codex') {

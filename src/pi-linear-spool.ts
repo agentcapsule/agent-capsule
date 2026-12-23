@@ -51,7 +51,7 @@ export function captureLinearPi(path:string,directory:string):CaptureSpool|undef
     modelPath:join(directory,'model.json'),sourceStamp:before,notes:[],
     memory:{payload:'bounded-records',recordLimitBytes:MAX_SESSION_RECORD_BYTES,index:'bounded-linear',
       metadata:'bounded Pi ancestry identifiers'}};
-  trimTurnSnapshot(spool);
+  const unanswered=trimTurnSnapshot(spool);
   const output=openMessageOutput(spool);
   try {
     const view=new PiView(projection,output.emit);
@@ -60,7 +60,7 @@ export function captureLinearPi(path:string,directory:string):CaptureSpool|undef
       records.next();
       for (const row of records) {inspectPiEntry(row,spool);view.observe(row);view.project(row);}
     } finally {records.return(undefined);}
-    view.finish(spool);
+    view.finish(spool,unanswered);
   } finally {output.close();}
   assertStamp(path,before);
   return spool;

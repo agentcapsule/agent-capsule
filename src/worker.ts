@@ -56,7 +56,7 @@ const spool: CaptureSpool = {
     metadata: 'surface positions, validator coordinates and v1 object identifiers',
   },
 };
-trimTurnSnapshot(spool);
-await projectSession(spool, runtime);
+const unanswered=trimTurnSnapshot(spool);
+await projectSession(spool, runtime, unanswered);
 assertStamp(path, before);
 process.stdout.write(JSON.stringify(spool));
