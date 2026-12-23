@@ -1,4 +1,5 @@
 // Worktree association, race checks and ordering are shared by all adapters.
+import {savedBoundary} from './save-boundary.ts';
 import {existsSync,realpathSync,statSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
@@ -128,7 +129,7 @@ async function discoverSession(harness:Harness,source:string|IndexedSession,work
     try{
       // The host may keep appending while the rest of the workspace is
       // scanned. Bind the observed bytes before moving to another file.
-      if(row.previousTurn && 'size' in before)
+      if(savedBoundary(row)!==undefined && 'size' in before)
         Object.defineProperty(row,listedDigest,{value:prefixDigest(session,Number(before.size))});
       assertSelectionStamp(session,before);
     }

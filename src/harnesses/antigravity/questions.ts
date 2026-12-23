@@ -91,10 +91,10 @@ export function recoverQuestions(path:string,indexedCount:number,reason:Error,em
     if(message){
       emit?.({step_index:retained,source,type,status:'DONE',created_at,content},message);
       lastMessage=sessionTitle(content);
-      return {completedAtMs,firstMessage:firstMessage??lastMessage,lastMessage,unanswered:true,
+      return {completedAtMs,firstMessage:firstMessage??lastMessage,lastMessage,unanswered:true,position:retained?undefined:Number(question.step_index),
         ...(retained?{questionsOnly:true}:{}),cutoff:undefined};
     }
   }
   if(!retained)throw reason;
-  return {completedAtMs,firstMessage,lastMessage,questionsOnly:true,cutoff:lastActivity>lastReply?lastReply:undefined};
+  return {completedAtMs,firstMessage,lastMessage,questionsOnly:true,position:undefined,cutoff:lastActivity>lastReply?lastReply:undefined};
 }

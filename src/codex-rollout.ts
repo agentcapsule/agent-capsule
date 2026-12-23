@@ -384,7 +384,7 @@ export function replacementItems(p:RecordValue):RecordValue[] {
 // Pick a candidate cut only for an explicit new turn or cancellation. A
 // dangling tool, bad completion or arbitrary trailing row is not such a signal.
 // The retained prefix still has to pass the ordinary checkpoint validator.
-export interface CodexQuestion {text:string;timestamp:string}
+export interface CodexQuestion {text:string;timestamp:string;position?:number}
 export class CodexSaveBoundary {
   completed?:number;
   private unfinished=false;
@@ -413,7 +413,7 @@ export class CodexSaveBoundary {
         const text=submittedText(p.content);
         if(text && !this.stopped && !text.startsWith('<turn_aborted>')){
           this.unfinished=true;
-          this.input={text,timestamp:String(row.timestamp)};
+          this.input={text,timestamp:String(row.timestamp),position};
         }
       }else if(p.role!=='developer')this.response=true;
       if(p.type==='message')this.hasMessages=true;
@@ -433,7 +433,7 @@ export class CodexSaveBoundary {
     }else{
       const user=codexSubmittedUser(p);
       if(user && (user.media || humanPreview(user.text))){
-        this.submitted={text:submittedText(user.text),timestamp:String(row.timestamp)};
+        this.submitted={text:submittedText(user.text),timestamp:String(row.timestamp),position};
         if(this.hasMessages||this.headerEnd!==undefined)this.unfinished=true;
       }
     }

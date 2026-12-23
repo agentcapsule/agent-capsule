@@ -174,6 +174,7 @@ export class ClaudeTranscript {
   private closed?:{row:RecordValue;rows:number;archiveDeclared:boolean};
   private following=false;
   private prompt?:RecordValue;
+  promptPosition?:number;
   private stopped=false;
   private ambiguous=false;
   get question():RecordValue|undefined{
@@ -230,6 +231,7 @@ export class ClaudeTranscript {
       }else if(!tool && visibility(row)==='human' && row.rowSource!=='local' && row.rowSource!=='harness' && !row.capsuleCompactionContext){
         this.stopped=false;
         const {type,version,sessionId,cwd,timestamp,uuid}=row;
+        this.promptPosition=this.rows;
         this.prompt=text?{type,version,sessionId,cwd,timestamp,uuid,isSidechain:false,message:{role:'user',content:text}}:undefined;
       }
     }

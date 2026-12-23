@@ -1,4 +1,4 @@
-import {previousTurnEnd} from './save-boundary.ts';
+import {savedBoundary} from './save-boundary.ts';
 import {createHash,randomUUID} from 'node:crypto';
 import {fstatSync,mkdirSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -13,7 +13,7 @@ interface Selection {
   session:string;
   fingerprint:SelectionStamp;
   workspaceMissing?:boolean;
-  previous?:{end:number;digest:string};
+  previous?:{end:number|string;digest:string};
   ancestors?:SessionSelectionProof['files'];
 }
 
@@ -41,11 +41,11 @@ export function rememberCliRecent(rows:DiscoveredSession[],cwd=process.cwd()) {
     const {id,harness,workspace,session}=row;
     const proof=freezeSessionSelection(row);
     const [source,...ancestors]=proof.files;
-    const fingerprint=source.stamp,end=previousTurnEnd(row);
+    const fingerprint=source.stamp,end=savedBoundary(row);
     const previous=end!==undefined && source.prefixHash?{end,digest:source.prefixHash}:undefined;
     try{
       // Check the latest file, but remember the original bytes. Selection
-      // will re-read the log and require the same completed turn.
+      // will re-read the log and require the same completed turn or submitted question.
       if(previous)source.stamp=listedStamp(session,fingerprint,stamp(session),previous.digest);
       assertSessionProofUnchanged(proof);
     }
@@ -101,7 +101,7 @@ export async function cliRecentSelections(numbers:Iterable<number>,cwd=process.c
     if(!ready)throw new Error('This conversation is no longer available. Run cap sessions again.');
     const [source,...ancestors]=freezeSessionSelection(ready).files;
     if(!!row.workspaceMissing!==!!ready.workspaceMissing)throw new SessionChangedError();
-    if(row.previous && previousTurnEnd(ready)!==row.previous.end)throw new SessionChangedError();
+    if(row.previous && savedBoundary(ready)!==row.previous.end)throw new SessionChangedError();
     const expected=row.previous?listedStamp(ready.session,row.fingerprint,source.stamp,row.previous.digest):row.fingerprint;
     if(JSON.stringify(source.stamp)!==JSON.stringify(expected))throw new SessionChangedError();
     assertSessionProofUnchanged({version:1,files:[source]});

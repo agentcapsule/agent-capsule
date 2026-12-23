@@ -11,6 +11,10 @@ export function markPreviousTurn(row:{previousTurn?:boolean},end:number){
   row.previousTurn=true;
   Object.defineProperty(row,boundary,{value:end});
 }
-export function previousTurnEnd(row:object):number|undefined{
-  return (row as {[boundary]?:number})[boundary];
+export function markUnanswered(row:{unanswered?:boolean},position?:number){
+  row.unanswered=true;
+  if(position!==undefined)Object.defineProperty(row,boundary,{value:'question/'+position});
+}
+export function savedBoundary(row:object):number|string|undefined{
+  return (row as {[boundary]?:number|string})[boundary];
 }

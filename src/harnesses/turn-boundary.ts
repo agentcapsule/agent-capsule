@@ -11,7 +11,7 @@ export function milliseconds(value:unknown):number|undefined{
 
 export class DshTurnBoundary {
   private active?:number;
-  private pending?:{text:string;turn:number;time:number;id:string};
+  private pending?:{text:string;turn:number;time:number;id:string;position?:number};
   private nextSeq=0;
   get question(){
     return this.active===undefined || this.completedAtMs===undefined?this.pending:undefined;
@@ -42,7 +42,7 @@ export class DshTurnBoundary {
     if(this.active!==undefined && row.type==='user/message' && row.data?.source?.kind==='user'){
       const text=submittedText(row.data.content);
       this.pending=text && row.data.role==='user' && typeof row.data.id==='string' && row.data.id &&
-        row.surfaceOp==='append' && Number.isFinite(row.time)?{text,id:row.data.id,turn:this.active,time:row.time}:undefined;
+        row.surfaceOp==='append' && Number.isFinite(row.time)?{text,id:row.data.id,turn:this.active,time:row.time,position:end}:undefined;
     }
     if(row.type==='turn/end'){
       if(this.active===undefined||row.data?.turn!==this.active)throw new Error('unpaired turn end');
@@ -68,7 +68,7 @@ export class DshTurnBoundary {
 export function piBoundary(path:string,visit?:(row:any,retained:boolean)=>void){
   let ancestor:string|undefined,completedAtMs:number|undefined,cutoff:number|undefined;
   let unfinished=false,stopped=false,seenUser=false,edited=false;
-  let question:{id:string;text:string;time:number;timestamp?:string}|undefined,parentId:string|null=null;
+  let question:{id:string;text:string;time:number;timestamp?:string;position:number}|undefined,parentId:string|null=null;
   for(const {row,end} of reverseNativeRows(path)){
     if(!row||typeof row.id!=='string')return;
     if(ancestor!==undefined&&row.id!==ancestor)continue;
@@ -88,7 +88,7 @@ export function piBoundary(path:string,visit?:(row:any,retained:boolean)=>void){
       }else if(message?.role==='user'){
         if(!seenUser && !edited){
           const text=submittedText(message.content);
-          if(text && row.id)question={id:row.id,text,time:milliseconds(message.timestamp)??0,timestamp:row.timestamp};
+          if(text && row.id)question={id:row.id,text,position:end,time:milliseconds(message.timestamp)??0,timestamp:row.timestamp};
         }
         seenUser=unfinished=true;
       }else if(message?.role==='toolResult')unfinished=true;

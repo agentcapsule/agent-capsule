@@ -145,5 +145,15 @@ test('numbered saves follow an appending open turn only while the same completed
     expect(invoke('save','1','-t','rewritten').status).not.toBe(0);
     writeFileSync(file,open+event('task_complete')+event('task_started'));
     expect(invoke('save','1','-t','advanced').status).not.toBe(0);
+
+    const first=original.split('\n')[0]+'\n'+event('task_started')+event('user_message','First question');
+    writeFileSync(file,first);
+    expect(JSON.parse(invoke('sessions','--json').stdout).sessions[0]).toMatchObject({unanswered:true,status:'ready'});
+    writeFileSync(file,event('token_count'),{flag:'a'});
+    const prompt=invoke('save','1','-w','none','-t','prompt','--json');
+    expect(prompt.status,prompt.stderr).toBe(0);
+    expect(JSON.parse(prompt.stdout).notes.join(' ')).toContain('last submitted question');
+    writeFileSync(file,event('user_message','Another question'),{flag:'a'});
+    expect(invoke('save','1','-t','new-question').status).not.toBe(0);
   }finally{rmSync(root,{recursive:true,force:true});}
 },15000);

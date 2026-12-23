@@ -9,7 +9,7 @@ import {assertStamp,fileBuffers,jsonLines,MAX_SESSION_RECORD_BYTES,stamp,writeAl
 import {openMessageOutput,type CaptureSpool} from '../../session-spool.ts';
 import type {RecordValue} from '../../types.ts';
 import {sessionDirectory,workspaceMissing} from '../../worktree-roots.ts';
-import {markPreviousTurn,previousTurnNote,questionsOnlyNote,unansweredNote} from '../../save-boundary.ts';
+import {markPreviousTurn,markUnanswered,previousTurnNote,questionsOnlyNote,unansweredNote} from '../../save-boundary.ts';
 import {recoverQuestions} from './questions.ts';
 import {IncompleteMirror,antigravityHumanBody,isResultType,peripheralSystemStep,orderedAntigravitySteps} from './steps.ts';
 import {AntigravityCalls} from './tool-calls.ts';
@@ -252,9 +252,10 @@ export async function discoverAntigravity(session:string,workspace:string|undefi
     if(compact)throw new Error('Only the compact Antigravity transcript exists; a full transcript is required');
     const plan=planMirror(session,indexed,candidate);
     if(plan.fallback){
-      const {cutoff,...recovered}=recoverQuestions(session,indexed.count,plan.fallback);
+      const {cutoff,position,...recovered}=recoverQuestions(session,indexed.count,plan.fallback);
       Object.assign(candidate,recovered,{version:questionsVersion});
-      if(cutoff!==undefined)markPreviousTurn(candidate,cutoff);
+      if(candidate.unanswered)markUnanswered(candidate,position);
+      else if(cutoff!==undefined)markPreviousTurn(candidate,cutoff);
     }else{
       if(plan.files)Object.defineProperty(candidate,Symbol.for('agent-capsule/session-dependencies/v1'),{value:plan.files});
       candidate.completedAtMs=plan.state.completedAtMs;

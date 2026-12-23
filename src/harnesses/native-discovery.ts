@@ -1,5 +1,5 @@
 import {DshTurnBoundary,milliseconds,piBoundary} from './turn-boundary.ts';
-import {markPreviousTurn} from '../save-boundary.ts';
+import {markPreviousTurn,markUnanswered} from '../save-boundary.ts';
 import {completeFrames} from '../zstd-frames.ts';
 // Discover persisted, completed checkpoints without loading a host or executing its configuration.
 import {
@@ -14,7 +14,7 @@ import {canonical} from '../store.ts';
 import {scrubJson} from '../paths.ts';
 import {humanPreview} from '../desktop-text.ts';
 import {graphemes,singleLine} from '../display-text.ts';
-import { CodexTurnCheckpoint, codexProjectionRows, codexSubmittedUser, projectCodexItem, replacementItems, validateCodexRow, type CodexPending } from '../codex-rollout.ts';
+import { CodexTurnCheckpoint, codexProjectionRows, codexSubmittedUser, projectCodexItem, replacementItems, validateCodexRow, type CodexPending, type CodexQuestion } from '../codex-rollout.ts';
 import {codexLineageProjectionRows,resolveCodexLineage} from '../codex-lineage.ts';
 import { assertStamp, MAX_SESSION_RECORD_BYTES, reverseNativeRows, rowsFromFile, stamp } from '../session-io.ts';
 
@@ -80,7 +80,7 @@ function piCompletion(path:string,candidate:DiscoveredSession){
   });
   if(!checkpoint && pending)candidate.firstMessage??=pending;
   if(checkpoint?.question){
-    candidate.unanswered=true;
+    markUnanswered(candidate,checkpoint.cutoff===undefined?checkpoint.question.position:undefined);
     human(candidate,checkpoint.question.text);
   }else if(checkpoint?.cutoff!==undefined)markPreviousTurn(candidate,checkpoint.cutoff);
   return checkpoint?.completedAtMs;
@@ -197,7 +197,7 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
       if(transcript.continuedIn){verifyContinuation(session,transcript);return;}
       const {last,quota,queued,previousTurn,question}=transcript;
       if(question){
-        entry.unanswered=true;
+        markUnanswered(entry,previousTurn?undefined:transcript.promptPosition);
         if(!previousTurn)entry.firstMessage=undefined;
         human(entry,(question.message as {content:string}).content);
         return finish(previousTurn?milliseconds(previousTurn.row.timestamp):0);
@@ -210,9 +210,9 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
       return finish(last && quota.closed(last) && !queued?milliseconds(last.timestamp):undefined);
     }
     let covered = false;
-    let codexEnd:number|undefined,question:string|undefined;
+    let codexEnd:number|undefined,question:CodexQuestion|undefined;
     function* rollout(){
-      for(const item of codexProjectionRows(session,end=>{codexEnd=end;},input=>{question=input.text;})){
+      for(const item of codexProjectionRows(session,end=>{codexEnd=end;},input=>{question=input;})){
         covered=item.covered;
         yield item.row;
       }
@@ -240,7 +240,7 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
         candidate.title=codexTitle(session,candidate.id);
         if(header.history_base!=null){
           lineage=resolveCodexLineage(session,true);
-          question=lineage.question?.text;
+          question=lineage.question;
           if(lineage.previousTurn)codexEnd=lineage.segments.at(-1)!.scan.bytes;
           Object.defineProperty(candidate,Symbol.for('agent-capsule/session-dependencies/v1'),{value:lineage.dependencies});
         }
@@ -260,7 +260,7 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
         }
         completed=turns.completedAtMs;
         if(turns.question){
-          candidate.unanswered=true;
+          markUnanswered(candidate,turns.previousTurn?undefined:turns.question.position);
           completed??=0;
           if(!turns.previousTurn)candidate.firstMessage=undefined;
           human(candidate,turns.question.text);
@@ -297,8 +297,8 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
         if(!candidate.firstMessage)Object.assign(candidate,fallback);
         completed=question && codexEnd===undefined?0:checkpoint.finish(pending);
         if(question){
-          candidate.unanswered=true;
-          human(candidate,question);
+          markUnanswered(candidate,codexEnd===undefined?question.position:undefined);
+          human(candidate,question.text);
         }else if(codexEnd!==undefined)markPreviousTurn(candidate,codexEnd);
         lineage?.verify();
       }
