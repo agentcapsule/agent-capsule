@@ -38,7 +38,7 @@ if [ -n "$HOME" ]; then
     if [ -x "$cli" ]; then exec "$cli" transport-stdio; fi
   done
   if [ -x "$prefix/bin/capsule" ]; then
-    if [ -x "$prefix/runtime/bin/node" ]; then export PATH="$prefix/runtime/bin:$PATH"; fi
+    if [ -x "$prefix/commands/capsule" ]; then exec "$prefix/commands/capsule" transport-stdio; fi
     exec "$prefix/bin/capsule" transport-stdio
   fi
 fi

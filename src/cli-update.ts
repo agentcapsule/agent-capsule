@@ -14,10 +14,11 @@ function npmInstallLocation(){
   const ownsBin=packageRoot===join(prefix,'lib','node_modules',name) &&
     existsSync(bin) && realpathSync(bin)===join(packageRoot,'lib','cli.js');
   const ssh=join(homedir(),remotePrefix),tools=join(prefix,'runtime','bin');
+  const node=join(tools,'node'),npm=join(tools,'npm');
   if(ownsBin && existsSync(ssh) && realpathSync(ssh)===prefix &&
-    existsSync(join(tools,'node')) && existsSync(join(tools,'npm'))){
+    existsSync(node) && realpathSync(node)===process.execPath && existsSync(npm)){
     const env={...process.env,PATH:[tools,process.env.PATH].filter(Boolean).join(delimiter)};
-    return {target:packageRoot,prefixArgs:['--prefix',prefix],npm:join(tools,'npm'),env};
+    return {target:packageRoot,prefixArgs:['--prefix',prefix],npm,env};
   }
   const modules=execFileSync('npm',['root','-g'],{encoding:'utf8'}).trim();
   const target=join(modules,name);

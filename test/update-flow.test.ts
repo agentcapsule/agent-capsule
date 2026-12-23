@@ -159,6 +159,18 @@ exec node -e '
   expect(JSON.parse(updated.stdout.trim().split('\n').at(-1)!)).toHaveProperty('installed');
 });
 
+test('SSH updates keep the system npm when the private Node failed selection',()=>{
+  const f=fixture(join('user',remotePrefix,'lib'));
+  const prefix=dirname(f.owner),tools=join(prefix,'runtime','bin');
+  mkdirSync(join(prefix,'bin'));
+  symlinkSync(join(f.lib,'cli.js'),join(prefix,'bin','cap'));
+  mkdirSync(tools,{recursive:true});
+  for(const bin of ['node','npm'])writeFileSync(join(tools,bin),'#!'+Bun.which('sh')+'\nexit 8\n',{mode:0o700});
+  const updated=f.run(['update','-y'],{MODULES:join(f.home,'other-modules')});
+  expect(updated.status,updated.stderr).toBe(0);
+  expect(JSON.parse(readFileSync(f.installs,'utf8')).slice(-2)).toEqual(['--prefix',prefix]);
+});
+
 test('a separate global npm install ignores the SSH runtime in the same home',()=>{
   const f=fixture(),tools=join(f.home,remotePrefix,'runtime','bin');
   mkdirSync(tools,{recursive:true});

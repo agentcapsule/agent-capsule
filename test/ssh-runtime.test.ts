@@ -41,7 +41,7 @@ mkdir -p "$4/bin"
 cp "$HOME/helper" "$4/bin/capsule"
 `,{mode:0o700});
   writeFileSync(join(home,'helper'),'#!'+shell+`
-command -v node >/dev/null || exit 5
+node --version >/dev/null || exit 5
 if [ "$1" = setup ]; then echo 'setup'; exit 0; fi
 IFS= read -r frame
 echo "$1 $frame"
@@ -159,4 +159,18 @@ test('SSH refuses to follow login profile symlinks or overwrite unrelated launch
     expect(readFileSync(target,'utf8')).toBe('kept');
     expect(run.stdout).toBe('');
   }
+});
+
+test('SSH and login keep the system pair chosen after rejecting a broken private runtime',()=>{
+  const f=fixture();
+  mkdirSync(join(f.runtime,'bin'),{recursive:true});
+  for(const tool of ['node','npm']){
+    writeFileSync(join(f.runtime,'bin',tool),'#!'+shell+'\nexit 8\n',{mode:0o700});
+    symlinkSync(join(f.home,f.base,'bin',tool),join(f.bin,tool));
+  }
+  const first=f.run();
+  expect(first.status,first.stderr).toBe(0);
+  expect(existsSync(join(f.home,'downloads'))).toBe(false);
+  expect(f.run(remoteTransport(false)).stdout).toBe(first.stdout);
+  expect(f.run('. "$HOME/.profile"; cap version').stdout).toBe('version hello\n');
 });

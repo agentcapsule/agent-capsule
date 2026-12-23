@@ -10,15 +10,22 @@ const dir=path.join(HOME,'${remotePrefix}/commands');
 const stat=file=>fs.lstatSync(file,{throwIfNoEntry:false});
 fs.mkdirSync(dir,{recursive:true,mode:0o700});
 if(!stat(dir).isDirectory())throw Error('Expected a Capsule commands directory.');
-const launcher='#!/bin/sh\n'+
+const launcher=usePrivate=>'#!/bin/sh\n'+
   'prefix="$HOME/${remotePrefix}"\n'+
-  'if [ -x "$prefix/runtime/bin/node" ]; then export PATH="$prefix/runtime/bin:$PATH"; fi\n'+
+  (usePrivate?'export PATH="$prefix/runtime/bin:$PATH"\n':'')+
   'exec "$prefix/bin/capsule" "$@"\n';
+const selected=process.env.PATH.split(':')[0]===path.join(HOME,'${remotePrefix}/runtime/bin');
 for(const name of ['cap','capsule']){
   const file=path.join(dir,name),existing=stat(file);
-  if(!existing)fs.writeFileSync(file,launcher,{flag:'wx',mode:0o700});
-  else if(!existing.isFile()||fs.readFileSync(file,'utf8')!==launcher)
-    throw Error('Refusing to replace an existing command at '+file);
+  if(existing){
+    const text=existing.isFile()&&fs.readFileSync(file,'utf8');
+    if(text===launcher(selected))continue;
+    if(text!==launcher(!selected))throw Error('Refusing to replace an existing command at '+file);
+  }
+  const {O_CREAT,O_EXCL,O_WRONLY,O_NOFOLLOW,O_TRUNC}=fs.constants;
+  fs.writeFileSync(file,launcher(selected),{
+    flag:O_WRONLY|O_NOFOLLOW|(existing?O_TRUNC:O_CREAT|O_EXCL),mode:0o700
+  });
 }
 const shell=path.basename(SHELL||'sh');
 let profile=path.join(HOME,'.profile');
