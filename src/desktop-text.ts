@@ -108,6 +108,12 @@ export function humanPreview(value:unknown):string {
   return attachment?'@'+attachment:'';
 }
 
+// Save all submitted text blocks without turning tool payloads or host context
+// into a prompt. Display previews can be truncated and are never a save source.
+export function submittedText(value:unknown):string {
+  return [...humanTextParts(value)].join('\n');
+}
+
 // Use original human input when writing native transcript events.
 export function humanInput(value:unknown):string {
   for(const text of humanTextParts(value))return text;

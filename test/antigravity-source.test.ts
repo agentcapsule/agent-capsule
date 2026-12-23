@@ -83,15 +83,15 @@ test('a blocked main chat remains searchable without making it selectable or lis
   expect(main[0].skipped).toContain('compaction');
   expect(main[0].completedAtMs).toBe(0);
   expect(()=>pickDiscovered(main,f.id)).toThrow('skipped');
-  expect(await discoverSessions(f.workspace,options)).toEqual([]);
+  expect(filterSessions(await discoverSessions(f.workspace,options),{})).toEqual([]);
   const text=sessionsText(main,{all:false,total:1,truncated:false,scanLimited:false});
   expect(text).toContain('antigravity ');
   expect(text).toContain('Review the abstract.  skipped');
 });
 
-test('pending, compact-only, missing outputs, unpaired results and ambiguous parallel results are not capturable',async()=>{
+test('compact-only, unpaired results and ambiguous parallel results are not capturable',async()=>{
   for(const [steps,reason] of [
-    [log.slice(0,3),'terminal'],[[log[0],log[1],step(2,'MODEL','GENERIC',{content:'unmatched'})],'Unpaired'],
+    [[log[0],log[1],step(2,'MODEL','GENERIC',{content:'unmatched'})],'Unpaired'],
     [[...log.slice(0,2),step(2,'MODEL','PLANNER_RESPONSE',{tool_calls:[{name:'view_file',args:{}},{name:'run_command',args:{}}]}),step(3,'MODEL','GENERIC',{content:'no origin ID'})],'Parallel'],
     [[...log.slice(0,2),step(2,'SYSTEM','CHECKPOINT',{content:'Summary'})],'compaction'],
     [[...log,step(5,'MODEL','PLANNER_RESPONSE',{status:'RUNNING',content:'Partial'})],'terminal'],
@@ -316,15 +316,15 @@ test('step-0 media, pre-scan lifecycle blocks and summary titles stay visible fo
   expect(byId.get(compact.id)?.firstMessage).toBe('Review the abstract.');
   expect(filterSessions(rows,{grep:'Active Synthetic Title'}).map(r=>r.id)).toEqual([running.id]);
   expect(filterSessions(rows,{grep:'Running first prompt'}).map(r=>r.id)).toEqual([running.id]);
-  for(const blockedId of [running.id,compact.id]){
-    expect(()=>pickDiscovered(main,blockedId)).toThrow('skipped');
-  }
-  expect(()=>captureAntigravity(running.session,mkdtempSync(join(f.directory,'run-')))).toThrow('run status');
+  expect(()=>pickDiscovered(main,compact.id)).toThrow('skipped');
+  expect(pickDiscovered(main,running.id)).toMatchObject({unanswered:true,completedAtMs:0});
+  const active=captureAntigravity(running.session,mkdtempSync(join(f.directory,'run-')));
+  expect([...rowsFromFile(active.nativePath)].map(row=>row.content)).toEqual(['Running first prompt.']);
   expect(pickDiscovered(main,idleWait.id).questionsOnly).toBe(true);
   expect(captureAntigravity(idleWait.session,mkdtempSync(join(f.directory,'idle-'))).notes.join(' ')).toContain('Q&A only');
   expect(()=>captureAntigravity(compactPath,mkdtempSync(join(f.directory,'compact-')))).toThrow('transcript_full');
   const text=sessionsText(main,{all:false,total:main.length,truncated:false,scanLimited:false});
-  expect(text).toContain('Active Synthetic Title  skipped');
+  expect(text).toContain('unanswered question · Active Synthetic Title');
   expect(text).toContain('Q&A only · Not Idle Synthetic Title');
   expect(text).toContain('Compact Synthetic Title  skipped');
   expect(text).not.toContain('Nested Child Title');
@@ -460,4 +460,25 @@ test('text recovery drops ambiguous requests, tool payloads, sidecars and an unf
   expect(archive.map(row=>row.step_index)).toEqual([0,1,2,3]);
   expect(JSON.stringify(archive)).not.toMatch(/thinking|private|Unanswered|Ambiguous|Unattributed|Partial|tool_calls|GENERIC/);
   expect(readFileSync(f.session)).toEqual(before);
+});
+
+test('Antigravity retains a submitted question without unfinished tools or a canceled answer',async()=>{
+  for(const prior of [[],log]){
+    const offset=prior.length;
+    const tail=log.slice(0,3).map((row,i)=>({...row,step_index:i+offset}));
+    if(prior.length)tail.push(step(offset+3,'MODEL','PLANNER_RESPONSE',{status:'CANCELED',content:'Partial reply'}));
+    const f=setup([...prior,...tail]),store=new Store(join(f.directory,'store'));
+    const found=await discoverAntigravity(f.session,f.workspace,new Set([f.workspace]),true);
+    expect(found?.skipped).toBeUndefined();
+    expect(found?.unanswered).toBe(true);
+    const saved=save(store,{workspace:f.workspace,harness:'antigravity',session:f.session,workspaceMode:'none'});
+    const image=store.image(saved.image);
+    expect(image.notes.join(' ')).toContain('last submitted question');
+    expect(image.view.messages.map(id=>store.json<any>(id).role)).toEqual(prior.length?['user','assistant','user']:['user']);
+    const restored=load(store,saved.image,join(f.directory,'restored'),'codex');
+    const archive=[...rowsFromFile(join(restored.directory,'source-native.jsonl'))];
+    expect(archive.at(-1)?.type).toBe('USER_INPUT');
+    expect(JSON.stringify(archive)).not.toMatch(/tool_calls|GENERIC|Partial reply|thinking/);
+    expect(readFileSync(restored.session,'utf8')).toContain('Review the abstract.');
+  }
 });

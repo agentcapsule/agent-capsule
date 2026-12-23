@@ -1,6 +1,6 @@
 // Recover only the human request and the last finished, tool-free answer to
 // that request. Never infer tool success from the existence of a later answer.
-import {desktopMessages,humanPreview,sessionTitle} from '../../desktop-text.ts';
+import {desktopMessages,humanPreview,sessionTitle,submittedText} from '../../desktop-text.ts';
 import {rowsFromFile} from '../../session-io.ts';
 import type {RecordValue} from '../../types.ts';
 import {antigravityHumanBody,isResultType,orderedAntigravitySteps,peripheralSystemStep} from './steps.ts';
@@ -28,6 +28,7 @@ function* requests(path:string):Generator<RecordValue>{
 
 export function recoverQuestions(path:string,indexedCount:number,reason:Error,emit?:(native:RecordValue,message:RecordValue)=>void){
   let question:RecordValue|undefined,answer:RecordValue|undefined;
+  let stopped=false,ambiguousReply=false;
   let count=0,completedAtMs=0,retained=0,lastReply=-1,lastActivity=-1;
   let firstMessage:string|undefined,lastMessage:string|undefined;
   function flush(){
@@ -56,6 +57,7 @@ export function recoverQuestions(path:string,indexedCount:number,reason:Error,em
     count++;
     if(row.source==='SYSTEM'){
       if(!['SYSTEM_MESSAGE','ERROR_MESSAGE','CHECKPOINT'].includes(String(row.type))&&!peripheralSystemStep(row))throw reason;
+      if(row.type==='CHECKPOINT' && !answer)question=undefined;
       continue;
     }
     lastActivity=row.step_index;
@@ -63,19 +65,35 @@ export function recoverQuestions(path:string,indexedCount:number,reason:Error,em
       (row.truncated_fields===undefined||Array.isArray(row.truncated_fields)&&!row.truncated_fields.length);
     if(user(row)){
       flush();
-      const body=text(row);
+      const body=submittedText(text(row));
       question=complete && humanPreview(body)?{...row,content:body}:undefined;
-      answer=undefined;
+      answer=undefined;stopped=false;ambiguousReply=false;
     }else if(row.source==='MODEL'&&row.type==='PLANNER_RESPONSE'){
+      ambiguousReply ||= !!answer;
+      stopped=['CANCELED','CANCELLED','ERROR'].includes(String(row.status));
       answer=undefined;
       if(!complete || typeof row.content!=='string'||!row.content.trim()||
           row.tool_calls!=null&&(!Array.isArray(row.tool_calls)||row.tool_calls.length))continue;
       if(question)answer=row;
     }else if(row.source==='MODEL'&&isResultType(row.type)){
+      stopped=['CANCELED','CANCELLED'].includes(String(row.status));
       answer=undefined;
     }else throw reason;
   }
   flush();
-  if(!retained||count<indexedCount)throw reason;
+  if(count<indexedCount)throw reason;
+  // A live follow-up yields to the previous reply. An explicitly stopped
+  // follow-up keeps its question, but never any partial planner output.
+  if(question && !answer && !ambiguousReply && (stopped || !retained)){
+    const {source,type,created_at,content}=question;
+    const [message]=desktopMessages([{role:'user',timestamp:Date.parse(String(created_at)),content:[{type:'text',text:content}]}]);
+    if(message){
+      emit?.({step_index:retained,source,type,status:'DONE',created_at,content},message);
+      lastMessage=sessionTitle(content);
+      return {completedAtMs,firstMessage:firstMessage??lastMessage,lastMessage,unanswered:true,
+        ...(retained?{questionsOnly:true}:{}),cutoff:undefined};
+    }
+  }
+  if(!retained)throw reason;
   return {completedAtMs,firstMessage,lastMessage,questionsOnly:true,cutoff:lastActivity>lastReply?lastReply:undefined};
 }

@@ -9,7 +9,7 @@ import {assertStamp,fileBuffers,jsonLines,MAX_SESSION_RECORD_BYTES,stamp,writeAl
 import {openMessageOutput,type CaptureSpool} from '../../session-spool.ts';
 import type {RecordValue} from '../../types.ts';
 import {sessionDirectory,workspaceMissing} from '../../worktree-roots.ts';
-import {markPreviousTurn,previousTurnNote,questionsOnlyNote} from '../../save-boundary.ts';
+import {markPreviousTurn,previousTurnNote,questionsOnlyNote,unansweredNote} from '../../save-boundary.ts';
 import {recoverQuestions} from './questions.ts';
 import {IncompleteMirror,antigravityHumanBody,isResultType,peripheralSystemStep,orderedAntigravitySteps} from './steps.ts';
 import {AntigravityCalls} from './tool-calls.ts';
@@ -296,7 +296,7 @@ export function captureAntigravity(session:string,directory:string,leafId?:strin
         writeAll(fd,JSON.stringify(native)+'\n');
         sink.emit(message);
       });
-      spool.notes=[questionsOnlyNote,fallback.message];
+      spool.notes=[...(result.questionsOnly?[questionsOnlyNote]:[]),...('unanswered' in result?[unansweredNote]:[]),fallback.message];
       if(result.cutoff!==undefined)spool.notes.push(previousTurnNote);
     }else{
       const peripheral=new PeripheralEventLog();

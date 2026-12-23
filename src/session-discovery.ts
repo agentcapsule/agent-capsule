@@ -29,6 +29,7 @@ export interface DiscoveredSession {
   workspaceMissing?: boolean;
   previousTurn?: boolean;
   questionsOnly?: boolean;
+  unanswered?: boolean;
   updatedAtMs?: number;
   association?: 'cwd' | 'worktree' | 'runtime_workspace_roots';
   /** Sessions a host explicitly marks as a subagent or sidebar helper. */

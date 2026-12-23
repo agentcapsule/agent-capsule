@@ -1,4 +1,4 @@
-import {previousTurnNote,questionsOnlyNote,missingWorkspaceNote} from './save-boundary.ts';
+import {previousTurnNote,questionsOnlyNote,unansweredNote,missingWorkspaceNote} from './save-boundary.ts';
 import {harnessCatalog,isHarness,type Harness} from './harnesses/catalog.ts';
 import {shellWord} from './cli-paths.ts';
 import {byteSize} from './cli-progress.ts';
@@ -119,7 +119,7 @@ export function resultText(command:string,result:Result,context:Context){
     if(next && receipt.codexIndex?.status==='indexed' && !receipt.codexIndex.message && displayText(next)===next)
       lines.push('  Codex may take a moment to show this session in the sidebar. You can resume it now.');
   }
-  for(const note of [previousTurnNote,questionsOnlyNote,missingWorkspaceNote]){
+  for(const note of [previousTurnNote,questionsOnlyNote,unansweredNote,missingWorkspaceNote]){
     if(image?.notes?.includes(note)||result.notes?.includes(note))detail('History',note);
   }
   lines.splice(1,0,...pairs(details,context.columns??Infinity,t.dim));
