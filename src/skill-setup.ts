@@ -66,12 +66,6 @@ export function setupCapsuleSkills(files:readonly SkillFile[],mode:'install'|'re
   const invocation=' '+shellWord(cli)+' "$@"\n';
   const launcher='#!/bin/sh\n'+nodeMode+'exec '+shellWord(process.execPath)+invocation;
   const entries:Entry[]=refresh?[]:[{path:command,text:launcher,mode:0o700}];
-  for(const {root,parts,text} of files){
-    const name=parts.at(-1);
-    if(!name)throw new Error('Missing skill file name');
-    const path=target(root,parts.slice(0,-1),name,refresh);
-    if(path)entries.push({path,text,mode:0o600});
-  }
   const db=new DatabaseSync(index);
   const changed:{entry:Entry;old?:Previous}[]=[];
   try{
@@ -88,11 +82,33 @@ export function setupCapsuleSkills(files:readonly SkillFile[],mode:'install'|'re
       if(!current?.text.endsWith(invocation) || owned.get(command)?.hash!==digest(current.text))return result;
     }
     const claim=db.prepare('INSERT OR REPLACE INTO files(path,hash) VALUES (?,?)');
+    const newCompanions=new Set<string>();
+    for(const {root,parts,text,companionOf} of files){
+      const name=parts.at(-1);
+      if(!name)throw new Error('Missing skill file name');
+      let create=!refresh;
+      if(refresh && companionOf){
+        // Older installations have no receipt for this resource. Only extend
+        // a still-owned, unchanged skill, never claim a pre-existing file.
+        const owner=target(root,companionOf.slice(0,-1),companionOf.at(-1)!,true);
+        const current=owner && previous(owner,true);
+        if(!owner || !current || owned.get(owner)?.hash!==digest(current.text))continue;
+        const destination=join(root,...parts);
+        if(!owned.get(destination)){
+          if(lstatSync(destination,{throwIfNoEntry:false}))throw new Error('Unmanaged skill resource');
+          newCompanions.add(destination);
+          create=true;
+        }
+      }
+      const path=target(root,parts.slice(0,-1),name,!create);
+      if(path)entries.push({path,text,mode:0o600});
+    }
     const plan=entries.flatMap(entry=>{
       const hash=owned.get(entry.path)?.hash;
-      if(refresh && !hash)return [];
+      if(refresh && !hash && !newCompanions.has(entry.path))return [];
       const old=previous(entry.path,refresh);
-      if(refresh && (!old || old.text===entry.text))return [];
+      if(refresh && newCompanions.has(entry.path) && old)throw new Error('Skill resource appeared during refresh');
+      if(refresh && (!old && hash || old?.text===entry.text))return [];
       if(old && old.text!==entry.text && hash!==digest(old.text)){
         if(refresh)return [];
         throw new Error('Capsule setup found an independently edited file: '+entry.path);

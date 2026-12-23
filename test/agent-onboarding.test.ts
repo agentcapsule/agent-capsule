@@ -32,7 +32,7 @@ test('Claude Code marketplace and plugin bundle stay aligned with skills/claude'
   const pluginSkill=read('integrations/claude/skills/capsule/SKILL.md');
   const pluginCommand=read('integrations/claude/commands/cap.md');
   expect(pluginSkill).toBe(baseSkill);
-  expect(pluginCommand).toBe(baseSkill.replace(/^name: capsule$/m,'name: cap')+'\nRequest from this chat:\n\n$ARGUMENTS\n');
+  expect(pluginCommand).toBe(baseSkill.replace(/^name: capsule$/m,'name: cap').replace('(recall/README.md)','(../skills/capsule/recall/README.md)')+'\nRequest from this chat:\n\n$ARGUMENTS\n');
   expect(pluginSkill).not.toContain('{{CAP}}');
   expect(pluginCommand).not.toContain('{{CAP}}');
 });

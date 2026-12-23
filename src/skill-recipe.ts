@@ -1,3 +1,4 @@
+import type {SkillFile} from './harnesses/integration-types.ts';
 import {readFileSync} from 'node:fs';
 import {shellWord} from './cli-paths.ts';
 
@@ -14,3 +15,9 @@ function renderSkill(relativePath:string, command:string){
 export const codexSkill=(command:string)=>renderSkill('../skills/codex/SKILL.md',command);
 export const claudeSkill=(command:string)=>renderSkill('../skills/claude/SKILL.md',command);
 export const antigravitySkill=(command:string)=>renderSkill('../skills/antigravity/SKILL.md',command);
+
+export function withRecall(root:string,dir:string[],skill:string,host:'codex'|'claude'|'antigravity',launcher:string):[SkillFile,SkillFile]{
+  const parts=[...dir,'SKILL.md'];
+  const guide=renderSkill('../skills/'+host+'/recall/README.md',launcher);
+  return [{root,parts,text:skill},{root,parts:[...dir,'recall','README.md'],text:guide,companionOf:parts}];
+}

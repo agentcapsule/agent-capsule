@@ -1,3 +1,4 @@
+import {DatabaseSync} from '../src/sqlite.ts';
 import {afterEach,expect,test} from 'bun:test';
 import {spawnSync} from 'node:child_process';
 import {appendFileSync,cpSync,existsSync,mkdtempSync,readFileSync,realpathSync,renameSync,rmSync,statSync,symlinkSync,writeFileSync} from 'node:fs';
@@ -27,7 +28,7 @@ function fixture(){
   const setup=(...flags:string[])=>JSON.parse(run(process.execPath,['lib/cli.js','setup',...flags,'--json']).stdout);
   const upgrade=(extra={},cwd=pkg)=>run('sh',['-c',manifest.scripts.postinstall],{npm_config_global:'true',...extra},cwd);
   const update=(marker:string)=>{
-    for(const id of ['codex','claude','antigravity'])appendFileSync(join(pkg,'skills',id,'SKILL.md'),'\n'+marker+'\n');
+    for(const id of ['codex','claude','antigravity'])for(const name of ['SKILL.md','recall/README.md'])appendFileSync(join(pkg,'skills',id,name),'\n'+marker+'\n');
   };
   return {state,home,codex,claude,copy,run,setup,upgrade,update};
 }
@@ -38,7 +39,7 @@ test('global upgrades refresh owned skills and aliases only for the linked insta
   for(const dir of [f.state,f.home,f.codex,f.claude])expect(existsSync(dir)).toBe(false);
   const {installed,command}=f.setup('--skills','--antigravity');
   const files=installed.filter((path:string)=>path!==command);
-  expect(files).toHaveLength(5);
+  expect(files).toHaveLength(9);
   const launcher=read(command);
   f.update('First revision');
   f.upgrade({npm_config_global:'false'});
@@ -103,4 +104,18 @@ test('a modified launcher or unusable receipt never breaks installation or rewri
   writeFileSync(join(f.state,'skill-install.sqlite'),'unavailable');
   expect(f.upgrade().stderr).toContain('cap doctor');
   expect(read(skill)).not.toContain('Pending revision');
+});
+
+test('an upgrade adds a new recall guide to an owned skill without recreating a deleted guide',()=>{
+  const f=fixture();
+  f.setup('--skills');
+  const guide=join(f.codex,'skills','cap','recall','README.md');
+  const removed=join(f.claude,'skills','capsule','recall','README.md');
+  const db=new DatabaseSync(join(f.state,'skill-install.sqlite'));
+  try{db.prepare('DELETE FROM files WHERE path=?').run(guide);}finally{db.close();}
+  rmSync(join(f.codex,'skills','cap','recall'),{recursive:true});
+  rmSync(removed);
+  f.upgrade();
+  expect(read(guide)).toContain(' recall --json');
+  expect(existsSync(removed)).toBeFalse();
 });
