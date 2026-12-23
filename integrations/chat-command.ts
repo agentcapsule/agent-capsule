@@ -14,6 +14,7 @@ import type {RegisterDsh} from '../src/desktop-restore.ts';
 import {harnessId,isHarness,requireReceiver,restorableHarnesses,type Harness} from '../src/harnesses/catalog.ts';
 import type {CaptureRecords,load} from '../src/image.ts';
 import {validHost} from '../src/history/hosts.ts';
+import {isHistoryClient} from '../src/history/options.ts';
 import {historyFlags,lookupStrings} from '../src/history/options.ts';
 import {resolveTarget} from '../src/remotes.ts';
 import {resolveWorkspace,type DiscoveredSession} from '../src/session-discovery.ts';
@@ -161,7 +162,7 @@ function parse(text:string){
   if(values.to && values.target && values.to!==values.target)throw new Error('Conflicting --to and --target');
   if(values.dir && values.dir.length>1 && action!=='sessions')throw new Error('Only sessions accepts multiple workspaces');
   if(values.all && values.dir)throw new Error('Use either -a or --dir, not both');
-  if(values.harness!==undefined&&!isHarness(values.harness))throw new Error('Unknown source harness');
+  if(values.harness!==undefined&&!(action==='history'?isHistoryClient:isHarness)(values.harness))throw new Error('Unknown source harness');
   if(values.out&&values.output&&values.out!==values.output)throw new Error('Conflicting output paths');
   if(values.base&&!values.out&&!values.output)throw new Error('Choose an output file with -o');
   return {action,verb,args,values};

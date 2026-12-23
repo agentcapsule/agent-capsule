@@ -179,7 +179,8 @@ const helpSpecs: Record<string, CommandHelp> = {
     environment: [['CAPSULE_HOME', 'History lives under this directory (default ~/.capsule/history)']],
     examples: ['cap recall --local', 'cap recall --json'],
     notes: ['Uses non-interactive SSH and runs a temporary reader through Node or Bun. No remote installation.',
-      'History is plaintext. The receipt reports unreadable sources and partial sessions without message text.'],
+      'History is plaintext. The receipt reports unreadable sources and partial sessions without message text.',
+      'Import also accepts extracted ChatGPT conversation JSON or a folder of numbered files, and Gemini Apps activity JSON (prompts only).'],
   },
   history: {
     summary:'Browse or search conversations collected by cap recall. Works offline.',

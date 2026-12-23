@@ -8,6 +8,7 @@ import {codexBuffers,compressedRollout} from '../codex-io.ts';
 import {codexLineageProjectionRows,resolveCodexLineage} from '../codex-lineage.ts';
 import {assertStamp,fileBuffers,jsonLines,prefixDigest,rowsFromFile,SessionChangedError,stamp} from '../session-io.ts';
 import {harnessHomes,registeredHarnesses,type Harness} from '../harnesses/catalog.ts';
+import type {HistoryClient} from './options.ts';
 import {getHarnessAdapter} from '../harnesses/registry.ts';
 import {sqliteRows} from '../harnesses/dsh/sqlite.ts';
 import {assertDshJsonlCurrent} from '../harnesses/dsh/storage.ts';
@@ -16,7 +17,7 @@ import type {IndexedSession} from '../harnesses/types.ts';
 import {antigravityMessages,claudeMessages,codexMessages,digest,dshMessages,piMessages,projectLabel,Transcript,type Message,type Gap} from './messages.ts';
 
 export interface Session {
-  harness:Harness;
+  harness:HistoryClient;
   profile:string;
   project?:string;
   subagent?:true;

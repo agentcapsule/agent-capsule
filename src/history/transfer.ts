@@ -11,6 +11,7 @@ import {historyFrames} from './frames.ts';
 import {digest} from './messages.ts';
 import {readHistory,type SourceResult} from './read.ts';
 import {receiveHistory} from './ssh.ts';
+import {readWebFiles} from './web.ts';
 
 const suffix='.hcapsule';
 const maxBytes=8*1024**3;
@@ -65,13 +66,13 @@ export async function exportHistory(path:string,workspace:string,home=capsuleHom
   }
 }
 
-export async function importSessions(home:string,keepBoth:boolean,read:(add:(source:string,result:SourceResult)=>void)=>Promise<void>){
+export async function importSessions(home:string,keepBoth:boolean,read:(add:(source:string,result:SourceResult)=>void)=>Promise<void|number>){
   return withHistory(home,async(directory,folder,_started,index)=>{
     const created:string[]=[],conflictIds:string[]=[];
     let imported=0,duplicates=0,conflicts=0,skipped=0,partial=0,messages=0;
     const sources=new Set<string>();
     try{
-      await read((source,result)=>{
+      const ignored=await read((source,result)=>{
         sources.add(source);
         if('reason' in result){skipped++;return;}
         let file=prepareSession(folder,source,result);
@@ -93,6 +94,7 @@ export async function importSessions(home:string,keepBoth:boolean,read:(add:(sou
       });
       // Publishing the index is the last step. A failed checksum or a
       // truncated stream rolls back every addition and leaves scans intact.
+      skipped+=ignored??0;
       index.finish();
       return {action:'import' as const,directory,sources:[...sources],imported,partial,messages,duplicates,
         conflicts,conflictIds,keptBoth:keepBoth?conflicts:0,skipped};
@@ -105,6 +107,8 @@ export async function importSessions(home:string,keepBoth:boolean,read:(add:(sou
 
 export async function importHistory(file:string,keepBoth=false,home=capsuleHome()){
   const state=lstatSync(file);
+  if(state.isDirectory() || /\.json$/i.test(file))
+    return importSessions(home,keepBoth,async add=>readWebFiles(file,add));
   if(!state.isFile() || state.size>maxBytes)throw new Error('Expected a regular history archive up to 8 GiB.');
   return importSessions(home,keepBoth,async add=>{
     const fd=openSync(file,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);

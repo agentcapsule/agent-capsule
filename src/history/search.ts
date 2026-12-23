@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {capsuleHome} from '../cli-paths.ts';
 import {displayText} from '../cli-ui.ts';
-import {isHarness} from '../harnesses/catalog.ts';
+import {isHistoryClient} from './options.ts';
 import {DatabaseSync,openReadOnlyDatabase,sqliteBackend} from '../sqlite.ts';
 import {checkedIndex,normalize,terms} from './index.ts';
 import {digest,type Message} from './messages.ts';
@@ -36,7 +36,7 @@ function lineReader(root:string){
     if(row.path!==previous || fd===undefined){
       close();
       const [top,machine,client,file,...extra]=row.path.split('/');
-      if(extra.length || top!=='sessions' || machine!==digest(row.source) || !isHarness(client) ||
+      if(extra.length || top!=='sessions' || machine!==digest(row.source) || !isHistoryClient(client) ||
         client!==row.harness || !/^[0-9a-f]{64}\.jsonl$/.test(file) || digest(row.path)!==row.id)throw changed();
       const path=join(root,row.path);
       if(realpathSync(path)!==path)throw changed();
@@ -73,7 +73,7 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
   const since=day(opts.since,'since'),until=day(opts.until,'until');
   if(since!==undefined && until!==undefined && since>=until)throw new Error('--until must be after --since.');
   const limit=integer(opts.limit,20,1,100,'limit'),offset=integer(opts.offset,0,0,1e8,'offset');
-  if(opts.harness!==undefined && !isHarness(opts.harness))throw new Error('Unknown history client.');
+  if(opts.harness!==undefined && !isHistoryClient(opts.harness))throw new Error('Unknown history client.');
   if(opts.role!==undefined && opts.role!=='user' && opts.role!=='assistant')throw new Error('Use --role user or --role assistant.');
   if(opts.session!==undefined && !/^[a-f0-9]{8,64}$/.test(String(opts.session)))throw new Error('Use a session ID from cap history.');
   const path=join(home,'history');
