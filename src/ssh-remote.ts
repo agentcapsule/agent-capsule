@@ -8,7 +8,8 @@ export const missingRemote='CAPSULE_SSH_HELPER_MISSING';
 
 // Only the package shipped with this client determines the install command.
 // Never put a host, store, selector or response from the peer in shell code.
-// Keep npm away from both sides of the binary transport, including its stdin.
+// The first protocol frames may already be waiting on stdin. Keep npm and
+// setup off the transport pipes and discard the private setup receipt.
 export function remoteTransport(install:boolean){
   const bootstrap=`
 case "$HOME" in /*) ;; *) echo 'Remote installation needs an absolute HOME.' >&2; exit 1 ;; esac
@@ -18,6 +19,10 @@ if ! command -v npm >/dev/null 2>&1 || ! node -e 'process.exit(parseInt(process.
 fi
 if ! npm install -g --prefix "$prefix" --ignore-scripts --no-audit --no-fund ${shellWord(remotePackage)} </dev/null >&2 || [ ! -x "$prefix/bin/capsule" ]; then
   echo 'Remote Capsule installation failed. Check the npm registry and permissions on the SSH host.' >&2
+  exit 1
+fi
+if ! "$prefix/bin/capsule" setup --json </dev/null >/dev/null; then
+  echo 'Remote Capsule was installed but setup failed. Resolve the error and run ~/${remotePrefix}/bin/capsule setup on the SSH host.' >&2
   exit 1
 fi
 exec "$prefix/bin/capsule" transport-stdio`;
