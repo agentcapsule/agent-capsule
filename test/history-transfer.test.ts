@@ -13,7 +13,7 @@ import {planTree} from '../src/tree.ts';
 let root:string,source:string,home:string,file:string;
 beforeEach(()=>{
   root=mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'offline-'));
-  source=join(root,'first');home=join(root,'second');file=join(root,'local.history.capsule');
+  source=join(root,'first');home=join(root,'second');file=join(root,'local.hcapsule');
   log(source,'original');
 });
 afterEach(()=>rmSync(root,{recursive:true,force:true}));
@@ -37,7 +37,7 @@ test('portable history is local only, private, searchable, and survives a local 
   expect(data).not.toContain('DO_NOT_SEND');
   expect(data).not.toContain(source);
   await expect(pack()).rejects.toThrow();
-  expect(planTree(root,10,'workspace').excluded).toContainEqual({path:'local.history.capsule',reason:'private-history'});
+  expect(planTree(root,10,'workspace').excluded).toContainEqual({path:'local.hcapsule',reason:'private-history'});
   const first=await importHistory(file,false,home);
   expect(first).toMatchObject({imported:1,duplicates:0,conflicts:0,messages:2});
   expect(JSON.stringify(first)).not.toContain('original');
@@ -48,7 +48,7 @@ test('portable history is local only, private, searchable, and survives a local 
   await collectHistory([],home,{name:'local',read:()=>readHistory({HOME:home},home)});
   expect(find('original')[0].retained).toBeUndefined();
   expect(find('')).toHaveLength(2);
-  const next=join(root,'next.history.capsule');
+  const next=join(root,'next.hcapsule');
   expect(await pack(next,home)).toMatchObject({sessions:1});
   expect(gunzipSync(readFileSync(next)).toString()).not.toContain('original');
   expect(existsSync(join(home,'store'))).toBeFalse();
@@ -56,7 +56,7 @@ test('portable history is local only, private, searchable, and survives a local 
 test('stable device identity preserves conflicts, opt-in copies and repeat imports are idempotent',async()=>{
   await pack();await importHistory(file,false,home);
   const old=find('original')[0];
-  const next=join(root,'next.history.capsule');
+  const next=join(root,'next.hcapsule');
   log(source,'edited');
   await pack(next);
   expect(await importHistory(next,false,home)).toMatchObject({conflicts:1,conflictIds:[old.id],imported:0});
@@ -65,7 +65,7 @@ test('stable device identity preserves conflicts, opt-in copies and repeat impor
   expect(await importHistory(next,true,home)).toMatchObject({duplicates:1,imported:0});
   expect(find('original')[0].id).toBe(old.id);
   expect(find('edited')).toHaveLength(1);
-  const third=join(root,'third.history.capsule');
+  const third=join(root,'third.hcapsule');
   const device=join(root,'another');
   log(device,'elsewhere');await pack(third,device);
   expect(await importHistory(third,false,home)).toMatchObject({imported:1,conflicts:0});

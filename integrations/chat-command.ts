@@ -48,7 +48,7 @@ export function chatHelp(harness:'pi'|'dsh',all=false):string{
     'Capsule — save, move, share, or load sessions (zero model tokens).',
     'Core workflow:',
     '  /cap recall [--local | --host <alias>] · Collect local and SSH conversations here',
-    '  /cap recall export [-o chats.history.capsule] · Package local conversations',
+    '  /cap recall export [-o chats.hcapsule] · Package local conversations',
     '  /cap recall import <file> [--on-conflict keep-both] · Add offline conversations',
     '  /cap history [text] [--role user|assistant] [--since YYYY-MM-DD] · Search offline',
     '  /cap history --session <id> [-n <limit>] [--offset <n>] · Read in order',

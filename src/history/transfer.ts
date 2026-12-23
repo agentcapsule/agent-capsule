@@ -12,7 +12,7 @@ import {digest} from './messages.ts';
 import {readHistory,type SourceResult} from './read.ts';
 import {receiveHistory} from './ssh.ts';
 
-const suffix='.history.capsule';
+const suffix='.hcapsule';
 const maxBytes=8*1024**3;
 function space(dir:string,size=0){
   const {bavail,bsize}=statfsSync(dir);
@@ -140,7 +140,7 @@ export async function transferHistory(args:string[],values:Record<string,unknown
         (values['on-conflict']===undefined || values['on-conflict']==='keep-both'))
       return importHistory(resolve(cwd,file),values['on-conflict']==='keep-both');
   }
-  throw new Error('Usage: cap recall export [-o chats.history.capsule] or cap recall import <file> [--on-conflict keep-both]');
+  throw new Error('Usage: cap recall export [-o chats.hcapsule] or cap recall import <file> [--on-conflict keep-both]');
 }
 
 export function transferText(receipt:Awaited<ReturnType<typeof transferHistory>>){

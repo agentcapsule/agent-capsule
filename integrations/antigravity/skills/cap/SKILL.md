@@ -9,7 +9,7 @@ Launcher: `~/.capsule/bin/cap`
 
 Run the matching `~/.capsule/bin/cap` command directly in the current project with `--json`.
 
-When the user wants to collect, browse or transfer chat history (汇总、检索、导出或导入历史会话), including a .history.capsule file, follow [the recall instructions](recall/README.md) relative to this file.
+When the user wants to collect, browse or transfer chat history (汇总、检索、导出或导入历史会话), including a .hcapsule file, follow [the recall instructions](recall/README.md) relative to this file.
 
 ## Rules
 

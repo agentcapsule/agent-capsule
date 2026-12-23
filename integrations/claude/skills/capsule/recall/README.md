@@ -10,8 +10,8 @@ Report the returned machine and directory, counts by source and client, partial 
 
 ## Transfer without SSH
 
-- For “把这台电脑的聊天打包”, run `~/.capsule/bin/cap recall export --json`. This creates a new timestamped `.history.capsule` file in the current folder. Use `-o "chats.history.capsule"` for a requested destination. Only native local chats are collected. Report the path, size, skipped and partial counts. The file is compressed, unencrypted and private. Leave transfer to the user.
-- For “把这个历史包合进来”, run `~/.capsule/bin/cap recall import "chats.history.capsule" --json` with the supplied path. Use this for history files even though the name ends in .capsule. This adds searchable history only. Never load it into a client. Report duplicates and conflicts. Existing versions stay unchanged. Only when the user wants both versions, retry with `--on-conflict keep-both`.
+- For “把这台电脑的聊天打包”, run `~/.capsule/bin/cap recall export --json`. This creates a new timestamped `.hcapsule` file in the current folder. Use `-o "chats.hcapsule"` for a requested destination. Only native local chats are collected. Report the path, size, skipped and partial counts. The file is compressed, unencrypted and private. Leave transfer to the user.
+- For “把这个历史包合进来”, run `~/.capsule/bin/cap recall import "chats.hcapsule" --json` with the supplied path. This adds searchable history only. Never load it into a client. Report duplicates and conflicts. Existing versions stay unchanged. Only when the user wants both versions, retry with `--on-conflict keep-both`.
 
 ## Look up existing history
 

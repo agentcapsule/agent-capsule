@@ -67,8 +67,8 @@ export async function chatPiCases(root: string, host: PiHost, notifications: Not
   assert(!next.includes('Review the paper'));
   assert(next.includes('lookup'));
   assert((await command('/cap history "review the paper" --role user')).includes('Review the paper'));
-  assert((await command('/cap recall export -o pi.history.capsule')).includes('Exported'));
-  assert((await command('/cap recall import pi.history.capsule')).includes('duplicates'));
+  assert((await command('/cap recall export -o pi.hcapsule')).includes('Exported'));
+  assert((await command('/cap recall import pi.hcapsule')).includes('duplicates'));
   const scope=await command('/cap sessions --harness codex');
   assert(!scope.includes('Review the paper'),scope);
   const listing=await command('/cap sessions -a --grep "review the paper" --harness codex -n 1');
