@@ -391,7 +391,7 @@ try {
       runtime:optional('runtime'),session:resolve(session),record,workspace,resources:optional('resources'),ref,
       parent:optional('parent'),view:optional('view'),leaf:optional('leaf'),
     };
-    return missing?sessionSaveOptions(options):options;
+    return missing?sessionSaveOptions({...options,workspaceMissing:true}):options;
   };
   const here=!!(values.here||values['in-place']);
   if(here && (values.into||values.attach||values['isolated-state']))throw new CliUsageError('--here needs a live in-place restore');

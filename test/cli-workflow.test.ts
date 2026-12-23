@@ -1120,6 +1120,12 @@ test('first Codex questions survive active and stopped replies even after deleti
       const native=readFileSync(restored.session,'utf8');
       expect(native).toContain('Keep this line too.');
       expect(native).not.toMatch(/I will check|task_complete|turn_aborted/);
+      const shared=run('save','1','--share','-t',state+'-share');
+      const reduced=store.image(shared.image);
+      expect(reduced.notes.join(' ')).toContain('last submitted question');
+      expect(reduced.notes.join(' ')).toContain('original project directory');
+      expect(reduced.view.messages.map(id=>store.json<any>(id).content[0].text)).toEqual([user]);
+      expect([...store.reachable(shared.image)].map(id=>store.get(id).toString()).join('\n')).not.toContain(f.other);
       expect(readFileSync(file)).toEqual(before);
     }
   }finally{rmSync(f.work,{recursive:true,force:true});}

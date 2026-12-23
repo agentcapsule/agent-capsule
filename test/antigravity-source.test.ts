@@ -474,6 +474,10 @@ test('Antigravity retains a submitted question without unfinished tools or a can
     const saved=save(store,{workspace:f.workspace,harness:'antigravity',session:f.session,workspaceMode:'none'});
     const image=store.image(saved.image);
     expect(image.notes.join(' ')).toContain('last submitted question');
+    const text=save(store,{workspace:f.workspace,harness:'antigravity',session:f.session,workspaceMode:'none',
+      content:{chat:'text',skills:'none',paths:'keep'}});
+    expect(store.image(text.image).view.messages.map(id=>store.json<any>(id).role))
+      .toEqual(prior.length?['user','assistant','user']:['user']);
     expect(image.view.messages.map(id=>store.json<any>(id).role)).toEqual(prior.length?['user','assistant','user']:['user']);
     const restored=load(store,saved.image,join(f.directory,'restored'),'codex');
     const archive=[...rowsFromFile(join(restored.directory,'source-native.jsonl'))];
