@@ -77,5 +77,5 @@ export function recoverQuestions(path:string,indexedCount:number,reason:Error,em
   }
   flush();
   if(!retained||count<indexedCount)throw reason;
-  return {completedAtMs,firstMessage,lastMessage,questionsOnly:true,previousTurn:lastActivity>lastReply};
+  return {completedAtMs,firstMessage,lastMessage,questionsOnly:true,cutoff:lastActivity>lastReply?lastReply:undefined};
 }

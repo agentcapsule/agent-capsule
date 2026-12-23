@@ -9,7 +9,7 @@ import {assertStamp,fileBuffers,jsonLines,MAX_SESSION_RECORD_BYTES,stamp,writeAl
 import {openMessageOutput,type CaptureSpool} from '../../session-spool.ts';
 import type {RecordValue} from '../../types.ts';
 import {canonicalDirectory} from '../../worktree-roots.ts';
-import {previousTurnNote,questionsOnlyNote} from '../../save-boundary.ts';
+import {markPreviousTurn,previousTurnNote,questionsOnlyNote} from '../../save-boundary.ts';
 import {recoverQuestions} from './questions.ts';
 import {IncompleteMirror,antigravityHumanBody,isResultType,peripheralSystemStep,orderedAntigravitySteps} from './steps.ts';
 import {AntigravityCalls} from './tool-calls.ts';
@@ -251,7 +251,9 @@ export async function discoverAntigravity(session:string,workspace:string|undefi
     if(compact)throw new Error('Only the compact Antigravity transcript exists; a full transcript is required');
     const plan=planMirror(session,indexed,candidate);
     if(plan.fallback){
-      Object.assign(candidate,recoverQuestions(session,indexed.count,plan.fallback),{version:questionsVersion});
+      const {cutoff,...recovered}=recoverQuestions(session,indexed.count,plan.fallback);
+      Object.assign(candidate,recovered,{version:questionsVersion});
+      if(cutoff!==undefined)markPreviousTurn(candidate,cutoff);
     }else{
       if(plan.files)Object.defineProperty(candidate,Symbol.for('agent-capsule/session-dependencies/v1'),{value:plan.files});
       candidate.completedAtMs=plan.state.completedAtMs;
@@ -294,7 +296,7 @@ export function captureAntigravity(session:string,directory:string,leafId?:strin
         sink.emit(message);
       });
       spool.notes=[questionsOnlyNote,fallback.message];
-      if(result.previousTurn)spool.notes.push(previousTurnNote);
+      if(result.cutoff!==undefined)spool.notes.push(previousTurnNote);
     }else{
       const peripheral=new PeripheralEventLog();
       const state=scan(input,checkpoint?.count??indexed.count,artifacts!,staged,tools,{emit:row=>sink.emit(row),copyTo:fd,peripheral});

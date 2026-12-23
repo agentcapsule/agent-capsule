@@ -415,7 +415,7 @@ export function completeCodexCompaction(p:RecordValue,historyMode:unknown):boole
   return true;
 }
 
-export function* codexProjectionRows(path:string,onPrevious?:()=>void):Generator<{row:any;covered:boolean}> {
+export function* codexProjectionRows(path:string,onPrevious?:(end:number)=>void):Generator<{row:any;covered:boolean}> {
   // Decide the turn boundary before selecting a compaction. A replacement
   // history in the omitted turn must never mask or replace the saved history.
   const turns=new CodexSaveBoundary();
@@ -442,7 +442,7 @@ export function* codexProjectionRows(path:string,onPrevious?:()=>void):Generator
     throw error;
   }
   const cutoff=turns.cutoff;
-  if(cutoff!==undefined){latest=atCompletion;onPrevious!();}
+  if(cutoff!==undefined){latest=atCompletion;onPrevious!(cutoff);}
   const boundary=latest&&record(latest.payload)&&completeCodexCompaction(latest.payload,historyMode)?latest.index:0;
   index=0;
   for(const row of jsonLines(codexBuffers(path))){

@@ -1,3 +1,5 @@
+import {DshTurnBoundary,milliseconds,piBoundary} from './turn-boundary.ts';
+import {markPreviousTurn} from '../save-boundary.ts';
 import {completeFrames} from '../zstd-frames.ts';
 // Discover persisted, completed checkpoints without loading a host or executing its configuration.
 import {
@@ -19,7 +21,6 @@ import { assertStamp, MAX_SESSION_RECORD_BYTES, reverseNativeRows, rowsFromFile,
 import {entries} from './session-files.ts';
 import type {IndexedSession} from './types.ts';
 import {sqliteRows} from './dsh/sqlite.ts';
-import {DshTurnBoundary,milliseconds,piBoundary} from './turn-boundary.ts';
 import {assertDshJsonlCurrent} from './dsh/storage.ts';
 import type {DiscoveredSession} from '../session-discovery.ts';
 import type {ReceiverHarness} from './catalog.ts';
@@ -78,7 +79,7 @@ function piCompletion(path:string,candidate:DiscoveredSession){
     }
   });
   if(!checkpoint && pending)candidate.firstMessage??=pending;
-  if(checkpoint?.cutoff!==undefined)candidate.previousTurn=true;
+  if(checkpoint?.cutoff!==undefined)markPreviousTurn(candidate,checkpoint.cutoff);
   return checkpoint?.completedAtMs;
 }
 
@@ -193,15 +194,22 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
       if(transcript.continuedIn){verifyContinuation(session,transcript);return;}
       const {last,quota,queued,previousTurn}=transcript;
       if(previousTurn){
-        entry.previousTurn=true;
+        markPreviousTurn(entry,previousTurn.rows);
         entry.lastMessage=lastCompletedMessage;
         return finish(milliseconds(previousTurn.row.timestamp));
       }
       return finish(last && quota.closed(last) && !queued?milliseconds(last.timestamp):undefined);
     }
     let covered = false;
+    let codexEnd:number|undefined;
+    function* rollout(){
+      for(const item of codexProjectionRows(session,end=>{codexEnd=end;})){
+        covered=item.covered;
+        yield item.row;
+      }
+    }
     const rows = indexed?sqliteRows(session,indexed.record):harness === 'codex'
-      ? (function*(){for(const item of codexProjectionRows(session,()=>{entry!.previousTurn=true;})){covered=item.covered;yield item.row;}})()
+      ? rollout()
       : session.endsWith('.zstd') ? compressedRows(session) : rowsFromFile(session);
     let completed: number | undefined;
     let lineage: ReturnType<typeof resolveCodexLineage> | undefined;
@@ -223,7 +231,7 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
         candidate.title=codexTitle(session,candidate.id);
         if(header.history_base!=null){
           lineage=resolveCodexLineage(session,true);
-          if(lineage.previousTurn)candidate.previousTurn=true;
+          if(lineage.previousTurn)codexEnd=lineage.segments.at(-1)!.scan.bytes;
           Object.defineProperty(candidate,Symbol.for('agent-capsule/session-dependencies/v1'),{value:lineage.dependencies});
         }
         validateCodexRow(first, true,!!lineage);
@@ -234,14 +242,14 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
         if(!indexed && includeSkipped && [...entries(dirname(session))].filter(file=>file.isFile() && /^session\.v(\d+)\.jsonl(?:\.zstd)?$/.test(file.name) && Number(file.name.split('.')[1].slice(1))>=4).length>1)
           throw new Error('ambiguous or newer DSH session generation');
         const turns=new DshTurnBoundary();
-        let lastMessage:string|undefined;
+        let lastMessage:string|undefined,position=0;
         for await (const row of rows) {
           if(row.type==='user/message' && row.data?.source?.kind==='user')human(candidate,row.data.content);
-          turns.observe(row);
+          turns.observe(row,++position);
           if(row.type==='turn/end' && !turns.previousTurn)lastMessage=candidate.lastMessage;
         }
         completed=turns.completedAtMs;
-        if(turns.previousTurn){candidate.previousTurn=true;candidate.lastMessage=lastMessage;}
+        if(turns.previousTurn){markPreviousTurn(candidate,turns.end!);candidate.lastMessage=lastMessage;}
         if(!indexed)assertDshJsonlCurrent(session,candidate.id);
       }
       if (harness === 'codex') {
@@ -271,6 +279,7 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
         }
         if(!candidate.firstMessage)Object.assign(candidate,fallback);
         completed=checkpoint.finish(pending);
+        if(codexEnd!==undefined)markPreviousTurn(candidate,codexEnd);
         lineage?.verify();
       }
     } finally { await rows.return(undefined); }
