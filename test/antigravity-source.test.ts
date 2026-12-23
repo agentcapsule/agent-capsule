@@ -428,7 +428,7 @@ test('save completed Antigravity questions and answers despite missing external 
   expect([...rowsFromFile(data.messagesPath)].map(m=>m.content[0].text)).toEqual(['Review the abstract.','The abstract is ready.']);
 });
 
-test('text recovery drops ambiguous requests, tool payloads, sidecars and an unfinished tail',async()=>{
+test('text recovery retains the canceled request when the index lags and drops ambiguous edits and tool payloads',async()=>{
   const rows=[
     ...log.map((row,i)=>i===3?{...row,status:'RUNNING'}:row),
     step(5,'USER_EXPLICIT','USER_INPUT',{content:'Ambiguous first'}),
@@ -446,19 +446,19 @@ test('text recovery drops ambiguous requests, tool payloads, sidecars and an unf
   writeFileSync(join(f.root,'brain',f.id,'private.md'),'unrelated sidecar');
   const before=readFileSync(f.session);
   const selected=await discoverAntigravity(f.session,f.workspace,new Set([f.workspace]),true);
-  expect(selected).toMatchObject({questionsOnly:true,previousTurn:true,lastMessage:'Second question'});
+  expect(selected).toMatchObject({questionsOnly:true,unanswered:true,lastMessage:'Unanswered request'});
   expect(selected?.skipped).toBeUndefined();
   const store=new Store(join(f.directory,'store'));
   const saved=save(store,{harness:'antigravity',workspace:f.workspace,session:f.session,workspaceMode:'none'});
   const image=store.image(saved.image);
   expect(image.artifacts).toBeUndefined();
   expect(image.notes.join(' ')).toContain('Q&A only');
-  const text=['Review the abstract.','The abstract is ready.','Second question','Second answer'];
+  const text=['Review the abstract.','The abstract is ready.','Second question','Second answer','Unanswered request'];
   expect(image.view.messages.map(id=>store.json<any>(id).content[0].text)).toEqual(text);
   const restored=load(store,saved.image,join(f.directory,'restored'),'codex');
   const archive=[...rowsFromFile(join(restored.directory,'source-native.jsonl'))];
-  expect(archive.map(row=>row.step_index)).toEqual([0,1,2,3]);
-  expect(JSON.stringify(archive)).not.toMatch(/thinking|private|Unanswered|Ambiguous|Unattributed|Partial|tool_calls|GENERIC/);
+  expect(archive.map(row=>row.step_index)).toEqual([0,1,2,3,4]);
+  expect(JSON.stringify(archive)).not.toMatch(/thinking|private|Ambiguous|Unattributed|Partial|tool_calls|GENERIC/);
   expect(readFileSync(f.session)).toEqual(before);
 });
 

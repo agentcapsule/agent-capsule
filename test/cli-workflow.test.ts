@@ -1101,7 +1101,7 @@ test('deleted workspaces are found by recorded directory and save history withou
 test('first Codex questions survive active and stopped replies even after deleting the project',()=>{
   const f=fixture();
   try{
-    const user='A longer question than the preview limit, with the important part here.\nKeep this line too.';
+    const user='  A longer question than the preview limit, with the important part here.\nKeep this line too.';
     const rows=codexRows({cwd:f.other,id:codexId('first'),user}).trimEnd().split('\n');
     const run=(...args:string[])=>output(f.env,f.project,...args,'--json');
     rmSync(f.other,{recursive:true});

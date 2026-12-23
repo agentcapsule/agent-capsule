@@ -51,8 +51,8 @@ export function recoverQuestions(path:string,indexedCount:number,reason:Error,em
   for(const row of orderedAntigravitySteps(requests(path))){
     if(typeof row.created_at!=='string'||!Number.isFinite(Date.parse(row.created_at))||row.has_subtrajectory||
         !['DONE','ERROR','RUNNING','CANCELED','CANCELLED'].includes(String(row.status)))throw reason;
-    // An idle index can lag an appended, canceled turn. Do not extend the
-    // verified range into that suffix or accept a shifted completed mirror.
+    // The index may stop immediately before a submitted, canceled request.
+    // No unindexed answer can complete a pair or replace a verified reply.
     if(row.step_index===indexedCount && !user(row))throw reason;
     count++;
     if(row.source==='SYSTEM'){
@@ -61,15 +61,16 @@ export function recoverQuestions(path:string,indexedCount:number,reason:Error,em
       continue;
     }
     lastActivity=row.step_index;
-    const complete=row.status==='DONE' && row.step_index<indexedCount &&
+    const intact=row.status==='DONE' &&
       (row.truncated_fields===undefined||Array.isArray(row.truncated_fields)&&!row.truncated_fields.length);
+    const complete=intact && row.step_index<indexedCount;
     if(user(row)){
       flush();
       const body=submittedText(text(row));
-      question=complete && humanPreview(body)?{...row,content:body}:undefined;
+      question=intact && row.step_index<=indexedCount && humanPreview(body)?{...row,content:body}:undefined;
       answer=undefined;stopped=false;ambiguousReply=false;
     }else if(row.source==='MODEL'&&row.type==='PLANNER_RESPONSE'){
-      ambiguousReply ||= !!answer;
+      ambiguousReply ||= !!answer || !complete && row.status==='DONE' && !!row.content && !row.tool_calls;
       stopped=['CANCELED','CANCELLED','ERROR'].includes(String(row.status));
       answer=undefined;
       if(!complete || typeof row.content!=='string'||!row.content.trim()||
@@ -84,7 +85,7 @@ export function recoverQuestions(path:string,indexedCount:number,reason:Error,em
   if(count<indexedCount)throw reason;
   // A live follow-up yields to the previous reply. An explicitly stopped
   // follow-up keeps its question, but never any partial planner output.
-  if(question && !answer && !ambiguousReply && (stopped || !retained)){
+  if(question && !answer && !ambiguousReply && (stopped || !retained && Number(question.step_index)<indexedCount)){
     const {source,type,created_at,content}=question;
     const [message]=desktopMessages([{role:'user',timestamp:Date.parse(String(created_at)),content:[{type:'text',text:content}]}]);
     if(message){
