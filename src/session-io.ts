@@ -78,6 +78,17 @@ export function* fileBuffers(path: string): Generator<Buffer> {
   }
 }
 
+export function prefixDigest(path:string,bytes:number){
+  if(!Number.isSafeInteger(bytes)||bytes<=0)throw new SessionChangedError();
+  const hash=createHash('sha256');
+  for(const chunk of fileBuffers(path)){
+    hash.update(chunk.subarray(0,bytes));
+    bytes-=chunk.length;
+    if(bytes<=0)return hash.digest('hex');
+  }
+  throw new SessionChangedError();
+}
+
 export function* jsonLines(chunks: Iterable<Uint8Array>, maxRecordBytes = MAX_SESSION_RECORD_BYTES): Generator<any> {
   const decoder = new StringDecoder('utf8');
   let parts: string[] = [];

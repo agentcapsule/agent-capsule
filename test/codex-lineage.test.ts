@@ -120,6 +120,29 @@ test('a change between discovery and listing only blocks that session number',as
   expect(()=>assertSessionUnchanged(child)).toThrow('Session changed');
 });
 
+test('an open fork can append during listing, but cannot replace listed bytes or its frozen parent',async()=>{
+  const f=fixture();
+  process.env.CODEX_HOME=f.codex;
+  appendFileSync(f.session,wire([row(8,'event_msg',{type:'task_started'})]));
+  const discover=async()=>(await f.discover()).find(item=>item.id===f.child)!;
+  const child=await discover();
+  expect(child.previousTurn).toBe(true);
+  appendFileSync(f.session,wire([row(9,'event_msg',{type:'token_count'})]));
+  rememberCliRecent([child],f.project);
+  expect(child.skipped).toBeUndefined();
+  expect((await cliRecentSelection(1,f.project)).id).toBe(f.child);
+  expect(()=>assertSessionUnchanged(child)).toThrow('Session changed');
+  const original=readFileSync(f.session,'utf8');
+  writeFileSync(f.session,original.replace('Current suffix','Changed suffix')+wire([row(10,'event_msg',{type:'token_count'})]));
+  rememberCliRecent([child],f.project);
+  expect(child.skipped).toBe('changed during scan');
+  const fresh=await discover();
+  appendFileSync(f.parent,wire([row(6,'event_msg',{type:'token_count'})]));
+  appendFileSync(f.session,wire([row(11,'event_msg',{type:'token_count'})]));
+  rememberCliRecent([fresh],f.project);
+  expect(fresh.skipped).toBe('changed during scan');
+});
+
 test('a changed or missing parent blocks the listed child without exposing a path',async()=>{
   const f=fixture();
   process.env.CODEX_HOME=f.codex;

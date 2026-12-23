@@ -5,7 +5,7 @@ import {dirname,join,resolve} from 'node:path';
 import {worktreeRoots} from './worktree-roots.ts';
 import {singleLine} from './display-text.ts';
 import {progressTick} from './progress.ts';
-import {assertStamp,SessionChangedError,stamp,type SourceStamp} from './session-io.ts';
+import {assertStamp,prefixDigest,SessionChangedError,stamp,type SourceStamp} from './session-io.ts';
 import type {IndexedSession,SessionRecord} from './harnesses/types.ts';
 import {getHarnessAdapter} from './harnesses/registry.ts';
 import {harnessHomes,usesMultipleStateDirs,registeredHarnesses,type Harness} from './harnesses/catalog.ts';
@@ -39,13 +39,15 @@ interface DiscoveryOptions {
   env?: NodeJS.ProcessEnv;
   home?: string;
   includeSkipped?: boolean;
+  selectedPaths?: ReadonlySet<string>;
   onUnattributed?: (harness:Harness)=>void;
 }
 // Selected rows can cross separately bundled copies of the discovery module.
 // A non-enumerable symbol travels with the row and never enters JSON output.
 const fingerprint = Symbol.for('agent-capsule/discovered-session-stamp/v1');
+const listedDigest=Symbol.for('agent-capsule/discovered-session-digest/v1');
 export type SelectionStamp=SourceStamp|SessionRecord;
-type Selected = DiscoveredSession & {[fingerprint]?: SelectionStamp};
+type Selected = DiscoveredSession & {[fingerprint]?: SelectionStamp;[listedDigest]?:string};
 
 const dependencyFingerprint=Symbol.for('agent-capsule/session-dependencies/v1');
 export interface SessionSelectionProof {version:1;files:{path:string;stamp:SelectionStamp;prefixBytes?:number;prefixHash?:string}[]}
@@ -53,7 +55,9 @@ export function freezeSessionSelection(candidate:DiscoveredSession):SessionSelec
   const before=(candidate as Selected)[fingerprint];
   if(!before)throw new Error('Session was not selected by discovery');
   const dependencies=(candidate as DiscoveredSession & {[dependencyFingerprint]?:SessionSelectionProof['files']})[dependencyFingerprint]??[];
-  const files=[{path:candidate.session,stamp:before},...dependencies.filter(item=>item.path!==candidate.session)];
+  const digest=(candidate as Selected)[listedDigest];
+  const files=[{path:candidate.session,stamp:before,...(digest && 'size' in before?{prefixHash:digest,prefixBytes:Number(before.size)}:{})},
+    ...dependencies.filter(item=>item.path!==candidate.session)];
   return JSON.parse(JSON.stringify({version:1,files}));
 }
 export function assertSessionProofUnchanged(proof:SessionSelectionProof):void {
@@ -112,7 +116,13 @@ async function discoverSession(harness:Harness,source:string|IndexedSession,work
   const row=await getHarnessAdapter(harness).discover(session,workspace,roots,includeSkipped,indexed);
   if(row && indexed)Object.defineProperty(row,'record',{value:indexed.record});
   if(row && !row.skipped){
-    try{assertSelectionStamp(session,before);}
+    try{
+      // The host may keep appending while the rest of the workspace is
+      // scanned. Bind the observed bytes before moving to another file.
+      if(row.previousTurn && 'size' in before)
+        Object.defineProperty(row,listedDigest,{value:prefixDigest(session,Number(before.size))});
+      assertSelectionStamp(session,before);
+    }
     catch(error){
       if(!includeSkipped)throw error;
       markChangedDuringScan(row,error);
@@ -132,6 +142,9 @@ export async function discoverSessions(workspace: string, options: DiscoveryOpti
   const harnesses = options.harness ? [options.harness] : registeredHarnesses;
   for (const harness of harnesses) {
     for (const path of nativeSessionSources(harness, env, home,!!options.includeSkipped,root)) {
+      // Resolve list numbers only among files the host still enumerates.
+      // Mirrored stores need the usual cross-profile duplicate check.
+      if(options.selectedPaths && !usesMultipleStateDirs(harness) && !options.selectedPaths.has(typeof path==='string'?path:path.session))continue;
       try {
         const candidate = await discoverSession(harness, path, root, related, !!options.includeSkipped);
         if (candidate) result.push(candidate);
