@@ -163,7 +163,7 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
   try{
     if (harness==='claude') {
       const transcript=new ClaudeTranscript();
-      let title:string|undefined,customTitle:string|undefined;
+      let title:string|undefined,customTitle:string|undefined,lastCompletedMessage:string|undefined;
       let invalid:Error|undefined;
       for (const row of rowsFromFile(session)) {
         if(!entry && !row.isSidechain && row.uuid && row.cwd && !match(row.cwd,row.sessionId,row.version))return;
@@ -176,6 +176,7 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
           if(!includeSkipped)throw error;
           invalid??=error as Error;
         }
+        if(transcript.last===row && transcript.quota.closed(row))lastCompletedMessage=entry?.lastMessage;
         if(row.type==='ai-title')title=excerpt(row.aiTitle);
         if(row.type==='custom-title')customTitle=excerpt(row.customTitle);
         if(!entry || row.isSidechain)continue;
@@ -190,7 +191,12 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
         throw new Error('transcript path and session identity disagree');
       if(invalid)throw invalid;
       if(transcript.continuedIn){verifyContinuation(session,transcript);return;}
-      const {last,quota,queued}=transcript;
+      const {last,quota,queued,previousTurn}=transcript;
+      if(previousTurn){
+        entry.previousTurn=true;
+        entry.lastMessage=lastCompletedMessage;
+        return finish(milliseconds(previousTurn.row.timestamp));
+      }
       return finish(last && quota.closed(last) && !queued?milliseconds(last.timestamp):undefined);
     }
     let covered = false;

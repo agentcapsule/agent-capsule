@@ -1,3 +1,4 @@
+import {previousTurnNote} from './save-boundary.ts';
 import {stripVTControlCharacters} from 'node:util';
 import {closeSync,mkdtempSync,openSync,rmSync,writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -168,14 +169,22 @@ export class ClaudeTranscript {
   cwd?:string;
   continuedIn?:string;
   queued=false;
+  private rows=0;
+  private closed?:{row:RecordValue;rows:number;archiveDeclared:boolean};
+  private following=false;
   private tail?:RecordValue;
   private parent?:string;
   private local?:{prompt:string;step:'command'|'output'};
 
   get last(){return this.local?undefined:this.tail;}
+  get previousTurn(){
+    if(this.local||this.continuedIn||!this.closed)return;
+    if(this.following || this.queued && this.last===this.closed.row)return this.closed;
+  }
 
   observe(row:RecordValue){
     validateClaudeRow(row);
+    this.rows++;
     if(row.sessionId!==undefined){
       this.sessionId??=String(row.sessionId);
       if(row.sessionId!==this.sessionId)fail('mixed session identities');
@@ -194,6 +203,12 @@ export class ClaudeTranscript {
     if(!inside(this.cwd,String(row.cwd)))fail('message outside the original project');
     const linked=row.parentUuid===this.parent;
     this.parent=row.uuid;
+    // A branch switch, compaction or API rejection cannot authorize a
+    // different branch's answer. The 429 exception keeps its own verifier.
+    if(!linked || row.subtype==='compact_boundary' || row.isApiErrorMessage || row.rowSource==='local'){
+      this.closed=undefined;
+      this.following=false;
+    }
     if(row.type==='user' && record(row.message) && typeof row.message.content==='string' && linked && this.tail?.type==='assistant'){
       const text=row.message.content;
       if(!this.local && row.rowSource==='harness' && row.isMeta===true && identity(row.promptId) &&
@@ -216,6 +231,15 @@ export class ClaudeTranscript {
     if(row.type==='user'||row.type==='assistant'){
       this.local=undefined;
       this.tail=row;
+      if(this.quota.closed(row)){
+        this.closed=row.isApiErrorMessage?undefined:{row,rows:this.rows,archiveDeclared:this.quota.archiveDeclared};
+        this.following=false;
+      }else if(row.type==='user' && !row.isMeta && !row.isCompactSummary && this.closed){
+        this.following=true;
+      }else if(row.type==='assistant' && record(row.message) && row.message.stop_reason!=null && row.message.stop_reason!=='tool_use'){
+        this.closed=undefined;
+        this.following=false;
+      }
     }else if(!linked || row.subtype==='compact_boundary')this.tail=undefined;
   }
 }
@@ -483,15 +507,23 @@ export function captureClaudeSpool(session:string,directory:string,leafId?:strin
     }
     const {quota,queued,sessionId,cwd,continuedIn}=transcript;
     if(continuedIn)fail('session continued in '+continuedIn);
-    const last=transcript.last?.uuid as string|undefined;
+    const previous=leafId?undefined:transcript.previousTurn;
+    function* archivedRows(){
+      let count=0;
+      for(const row of rowsFromFile(session)){
+        yield row;
+        if(previous && ++count===previous.rows)return;
+      }
+    }
+    const last=(previous?.row??transcript.last)?.uuid as string|undefined;
     const leaf=leafId??last;
     if (leafId && leafId!==last) fail('selecting a non-current Claude leaf requires a native branch fork');
     const selected=leaf && db.prepare('SELECT row FROM nodes WHERE id=? AND side=0').get(leaf);
-    if (!selected || (queued && !leafId)) fail('no closed main branch');
+    if (!selected || (queued && !leafId && !previous)) fail('no closed main branch');
     const finalRow=JSON.parse(String(selected.row)) as RecordValue, final=finalRow.message;
     const denied=quota.accepted?.leaf===leaf ? quota.accepted : undefined;
-    if (!record(final) || !quota.closed(finalRow))fail('complete the assistant turn before capture');
-    const transcriptOnly=!quota.archiveDeclared;
+    if (!record(final) || !previous && !quota.closed(finalRow))fail('complete the assistant turn before capture');
+    const transcriptOnly=!(previous?.archiveDeclared??quota.archiveDeclared);
     // Walk the actual ancestry, including attachments, and reject a main leaf
     // referencing a sidechain. Request archives identify the exact visible prefix.
     const ancestry=db.prepare(`WITH RECURSIVE a(id,parent,side) AS
@@ -506,10 +538,10 @@ export function captureClaudeSpool(session:string,directory:string,leafId?:strin
     try {
       if(transcriptOnly){
         projectTranscriptOnly(claudePath(db,leaf!,false),row=>writeAll(fd,JSON.stringify(row)+'\n'));
-        writeJsonRows(nativePath,rewriteClaudeArchive(rowsFromFile(session),r=>r));
+        writeJsonRows(nativePath,rewriteClaudeArchive(archivedRows(),r=>r));
         model=final.model;
         observed=true;
-      }else writeJsonRows(nativePath,rewriteClaudeArchive(rowsFromFile(session),r=>r,{
+      }else writeJsonRows(nativePath,rewriteClaudeArchive(archivedRows(),r=>r,{
         requestId:denied?.requestId??String(finalRow.requestRef),accept(shape,params,messages) {
           const pending=new Map<string,string>();
           const emit=(r:RecordValue)=>writeAll(fd,JSON.stringify(r)+'\n');
@@ -553,7 +585,7 @@ export function captureClaudeSpool(session:string,directory:string,leafId?:strin
     assertStamp(session,sourceStamp);
     return {version:1,harness:'claude',harnessVersion:String(finalRow.version),directory,nativePath,messagesPath,
       ...(peripheral.present?{nativeExtensions:['ignorable-event']}:{}),
-      headerPath,modelPath,notes:[...peripheral.notes(),...(transcriptOnly?['Reconstructed the closed Claude transcript from its recorded branch. No HTTP request archive was recorded. The original provider request, system prompt and active tool registry cannot be verified.']:[]),...(denied?['Claude Code received HTTP 429 before running a tool in the new turn. The last verified request retains the unanswered user message.']:[])],sourceStamp,...(leafId?{leafId}:{}),
+      headerPath,modelPath,notes:[...(previous?[previousTurnNote]:[]),...peripheral.notes(),...(transcriptOnly?['Reconstructed the closed Claude transcript from its recorded branch. No HTTP request archive was recorded. The original provider request, system prompt and active tool registry cannot be verified.']:[]),...(denied?['Claude Code received HTTP 429 before running a tool in the new turn. The last verified request retains the unanswered user message.']:[])],sourceStamp,...(leafId?{leafId}:{}),
       memory:{payload:'bounded-records',recordLimitBytes:MAX_SESSION_RECORD_BYTES,index:'disk-backed',
         metadata:'surface positions, validator coordinates and v1 object identifiers'}};
   } finally {db.close();}

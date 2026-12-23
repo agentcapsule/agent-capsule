@@ -74,7 +74,7 @@ test('Claude checkpoint restores its rewritten archive, refuses broken history, 
     expect(JSON.stringify(verified)).toContain('opaque-test-only');
     for(const mutator of [
       (items:RecordValue[])=>{items.at(-1)!.parentUuid=randomUUID();},
-      (items:RecordValue[])=>{items.push({...items[1],parentUuid:items.at(-1)!.uuid,uuid:randomUUID()});},
+      (items:RecordValue[])=>{items.push({...items[1],parentUuid:randomUUID(),uuid:randomUUID()});},
       (items:RecordValue[])=>{items[4].requestDigest='0'.repeat(64);},
     ]) {
       const broken=structuredClone(rows);mutator(broken);put(broken);
@@ -562,3 +562,25 @@ test.skipIf(!process.env.CAPSULE_CODEX_BIN)('Codex lists the Claude name in a fr
     expect(JSON.parse(probe.stdout)).toEqual({indexed:true,name});
   }finally{rmSync(root,{recursive:true,force:true});}
 },60000);
+
+test('Claude saves a linked completed request before a queued, unanswered or streaming follow-up',async()=>{
+  const root=mkdtempSync(join(tmpdir(),'claude-previous-'));
+  try{
+    const cwd=join(root,'work'),cfg=join(root,'config'),dir=join(cfg,'projects',claudeProjectDirectory(cwd));
+    mkdirSync(cwd);mkdirSync(dir,{recursive:true});
+    const session=join(dir,uid+'.jsonl'),store=new Store(join(root,'store')),rows=checkpoint(cwd);
+    const pending={...rows[1],uuid:randomUUID(),parentUuid:rows.at(-1)!.uuid,message:{role:'user',content:'Next question'}};
+    const partial={...rows.at(-1)!,uuid:randomUUID(),parentUuid:pending.uuid,
+      message:{role:'assistant',id:'stream',content:[{type:'text',text:'Partial reply'}],stop_reason:null}};
+    const options={workspace:cwd,harness:'claude' as const,session,workspaceMode:'none' as const};
+    for(const tail of [[{type:'queue-operation',operation:'enqueue',sessionId:uid,content:'Next question'}],[pending],[pending,partial]]){
+      writeFileSync(session,[...rows,...tail].map(r=>JSON.stringify(r)+'\n').join(''));
+      const [found]=await discoverSessions(cwd,{harness:'claude',env:{CLAUDE_CONFIG_DIR:cfg}});
+      expect(found).toMatchObject({previousTurn:true,completedAtMs:Date.parse(String(rows.at(-1)!.timestamp))});
+      expect(found.lastMessage).toBe(found.firstMessage);
+      const saved=save(store,options),restore=load(store,saved.image,join(root,randomUUID()),'codex');
+      expect([...rowsFromFile(join(restore.directory,'source-native.jsonl'))]).toEqual(rows);
+      expect(readFileSync(restore.session,'utf8')).not.toMatch(/Next question|Partial reply/);
+    }
+  }finally{rmSync(root,{recursive:true,force:true});}
+});
