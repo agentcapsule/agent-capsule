@@ -509,7 +509,7 @@ async function withRemoteInstall(direction:'push'|'pull',installRemote:RemoteIns
   try{return await run(installRemote===true);}
   catch(error){
     if(!(error instanceof MissingRemote))throw error;
-    if(typeof installRemote!=='function')throw new Error(error.message+' For cap '+direction+', add --install-remote to allow npm installation and cap setup.');
+    if(typeof installRemote!=='function')throw new Error(error.message+' For cap '+direction+', add --install-remote to allow installation, private Node.js and npm if needed, and cap setup.');
     await installRemote();
     return run(true);
   }

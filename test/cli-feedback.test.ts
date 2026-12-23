@@ -249,6 +249,7 @@ exec "$SHELL_BIN" -c "$4"
 `,{mode:0o755});
   writeFileSync(join(bin,'npm'),'#!'+node+`
 const fs=require('node:fs'),args=process.argv.slice(2);
+if(args[0]==='--version')process.exit(0);
 fs.appendFileSync(process.env.HOME+'/npm.log',JSON.stringify(args)+'\\n');
 if(process.env.FAIL_NPM || fs.readFileSync(0).length)process.exit(2);
 console.log('installer output');
@@ -269,6 +270,7 @@ test('SSH pull asks before installing, defaults to no, and reuses the user insta
   expect(declined.status,declined.text).toBe(130);
   expect(declined.text).toContain('peer');
   expect(declined.text).toContain('agent-capsule@'+version);
+  expect(declined.text).toContain('private Node.js and npm');
   expect(declined.text).toContain('cap setup');
   expect(existsSync(f.log)).toBe(false);
   expect(existsSync(f.skill)).toBe(false);

@@ -65,7 +65,7 @@ export function terminalAnswer(question:string){
 export async function confirmRemoteInstall(address:string){
   const peer=address.slice('ssh://'.length).split('/')[0];
   const answer=await terminalAnswer('Capsule was not found on '+displayText(peer)+'. Install '+remotePackage+
-    ' with npm in ~/'+remotePrefix+' and run cap setup to configure skills and plugins on that host? [y/N] ');
+    ' in ~/'+remotePrefix+', download private Node.js and npm if needed, and run cap setup for skills and plugins? [y/N] ');
   if(!/^(y|yes)$/i.test(answer))throw new Cancelled();
 }
 
