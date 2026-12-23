@@ -50,6 +50,7 @@ export function beginIndex(root:string,run:string){
     db.exec('CREATE TABLE IF NOT EXISTS state (version INTEGER PRIMARY KEY,run TEXT,fts INTEGER);'+
       'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, harness TEXT, project TEXT, '+
       'agent INTEGER,path TEXT UNIQUE,sha TEXT,seen TEXT,gaps TEXT);'+
+      'CREATE INDEX IF NOT EXISTS content ON sessions(harness,sha);'+
       'CREATE TABLE IF NOT EXISTS messages (sid TEXT,line INTEGER,role TEXT,at INTEGER,start INTEGER,size INTEGER,'+
       'proof TEXT,identity TEXT,side INTEGER, UNIQUE(sid,line));'+
       'CREATE INDEX IF NOT EXISTS chronology ON messages(at DESC);');
@@ -90,16 +91,19 @@ export function beginIndex(root:string,run:string){
         start+=size;
       }
     };
-    return {add,close:()=>db.close(),finish(completeSources:string[]){
+    const same=db.prepare('SELECT 1 FROM sessions WHERE harness=? AND sha=? LIMIT 1');
+    return {add,has:(entry:Entry)=>!!same.get(entry.harness,entry.sha256),
+      existing:(entry:Entry)=>exists.get(digest(entry.path))?.sha,
+      close:()=>db.close(),finish(completeSources?:string[]){
       // Keep the last successful snapshot of offline or unselected hosts.
       // A successful rescan retires conversations no longer in that source.
-      for(const source of completeSources){
+      for(const source of completeSources??[]){
         for(const row of db.prepare('SELECT id FROM sessions WHERE source=? AND seen<>?').all(source,run)){
           clear(String(row.id));
           db.prepare('DELETE FROM sessions WHERE id=?').run(row.id);
         }
       }
-      db.prepare('INSERT OR REPLACE INTO state VALUES (1,?,?)').run(run,Number(fts));
+      db.prepare('INSERT OR REPLACE INTO state VALUES (1,?,?)').run(completeSources?run:previous?.run??run,Number(fts));
       db.exec('COMMIT');
     }};
   }catch(error){db.close();throw error;}

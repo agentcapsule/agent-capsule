@@ -47,5 +47,10 @@ try{
   assert(a.includes('lookup'));
   const lookup=await ctx.commands.execute(agent,'/cap history "HIDDEN_DETAIL" --role user',[],new AbortController().signal);
   assert(lookup.result.text.includes('HIDDEN_DETAIL'));
+  for(const args of ['export -o local.history.capsule','import local.history.capsule']){
+    const result=await ctx.commands.execute(agent,'/cap recall '+args,[],new AbortController().signal);
+    assert.equal(result.result.kind,'success',result.result.text);
+    assert(!result.result.text.includes('HIDDEN_DETAIL'));
+  }
   assert.equal(adapter.requests.length,2);
 }finally{await ctx.fiber.dispose();}

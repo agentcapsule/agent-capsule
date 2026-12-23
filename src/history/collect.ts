@@ -63,7 +63,7 @@ function atomic(path:string,body:string){
   }finally{if(lstatSync(temp,{throwIfNoEntry:false}))unlinkSync(temp);}
 }
 
-function saveSession(root:string,source:string,session:Session):Entry{
+export function prepareSession(root:string,source:string,session:Session){
   const {messages,...meta}=session;
   // Source names and native IDs never become path components.
   const machine=digest(source);
@@ -72,15 +72,21 @@ function saveSession(root:string,source:string,session:Session):Entry{
   const path=join(folder,filename);
   const body=messages.map(m=>JSON.stringify(m)+'\n').join('');
   const sha256=createHash('sha256').update(body).digest('hex');
+  const entry:Entry={...meta,source,path:['sessions',machine,session.harness,filename].join('/'),count:messages.length,sha256};
+  return {entry,path,body};
+}
+
+function saveSession(root:string,source:string,session:Session):Entry{
+  const {entry,path,body}=prepareSession(root,source,session);
   const state=lstatSync(path,{throwIfNoEntry:false});
   let unchanged=false;
   if(state?.isFile() && state.size===Buffer.byteLength(body) && !(state.mode&0o077)){
     const hash=createHash('sha256');
     for(const block of fileBuffers(path))hash.update(block);
-    unchanged=hash.digest('hex')===sha256;
+    unchanged=hash.digest('hex')===entry.sha256;
   }
   if(!unchanged)atomic(path,body);
-  return {...meta,source,path:['sessions',machine,session.harness,filename].join('/'),count:messages.length,sha256};
+  return entry;
 }
 
 // Never open a path supplied by a prior receipt. Reconstruct it from
@@ -133,7 +139,7 @@ function priorSuccess(path:string,reports:SourceReport[]){
   }catch{/* A missing or damaged previous manifest cannot block a new run. */}
 }
 
-export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),local?:Source,workspace=process.cwd()):Promise<Receipt>{
+export async function withHistory<T>(home:string,work:(root:string,folder:string,started:string,index:ReturnType<typeof beginIndex>)=>Promise<T>){
   mkdirSync(home,{mode:0o700,recursive:true});
   const root=directory(home,'history');
   // A zero-content SQLite lock releases automatically on process death.
@@ -147,10 +153,16 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
   try{
     try{lock.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');}
     catch{throw new Error('Could not lock history. Check for another running collection.');}
-    const sessions:Entry[]=[],failures:(Problem&{source:string})[]=[];
     const folder=directory(root,'sessions');
     const started=new Date().toISOString();
-    const current=index=beginIndex(root,started);
+    index=beginIndex(root,started);
+    return await work(root,folder,started,index);
+  }finally{try{index?.close();}finally{lock.close();}}
+}
+
+export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),local?:Source,workspace=process.cwd()):Promise<Receipt>{
+  return withHistory(home,async(root,folder,started,current)=>{
+    const sessions:Entry[]=[],failures:(Problem&{source:string})[]=[];
     const sources:SourceReport[]=[];
     const run=async (source:Source)=>{
       const report:SourceReport={source:source.name,status:'complete',complete:0,partial:0,issues:{},clients:{}};
@@ -201,7 +213,7 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     atomic(manifest,JSON.stringify({version:1,started,finished:new Date().toISOString(),
       status,complete,partial,sources,sessions,failures},null,2)+'\n');
     return {directory:root,machine:hostname(),status,complete,partial,sources};
-  }finally{try{index?.close();}finally{lock.close();}}
+  });
 }
 
 export function historyText(receipt:Receipt,command='cap'){

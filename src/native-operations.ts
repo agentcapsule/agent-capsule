@@ -13,6 +13,7 @@ import {transferImage} from './image-transfer.ts';
 import {collectHistory,historyText} from './history/collect.ts';
 import {searchHistory,searchText} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
+import {transferHistory,transferText} from './history/transfer.ts';
 import {grab} from './chat-pull.ts';
 import {isMainSession, querySessions, sessionsText, sessionTitle} from './cli-sessions.ts';
 import {listRemotes, updateRemote} from './remotes.ts';
@@ -69,6 +70,7 @@ async function archive(store:Store,image:string,options:Archive){
 export function operations(bridge:{verify():void; activate:Activate;registerDsh:NonNullable<HostGrabOptions['registerDsh']>}) {
   return {
     recent,
+    historyFile:async(args:string[],values:Record<string,unknown>,cwd:string)=>transferText(await transferHistory(args,values,cwd)),
     history:(args:string[],values:Record<string,unknown>)=>searchText(searchHistory(args,values),'/cap'),
     recall:async(cwd:string,local:boolean,host?:string)=>{
       const receipt=await collectHistory(local?[]:sshSources(host),undefined,undefined,cwd);

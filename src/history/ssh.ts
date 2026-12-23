@@ -24,11 +24,13 @@ const command=[
 
 const invalid=():never=>{throw new SourceError('invalid-stream');};
 
-export async function* receiveHistory(input:AsyncIterable<Uint8Array>):AsyncGenerator<SourceResult>{
+export async function* receiveHistory(input:AsyncIterable<Uint8Array>,origin?:(device:string)=>void):AsyncGenerator<SourceResult>{
   const reader=new FrameReader(input),decoder=new TextDecoder('utf8',{fatal:true});
   const seen=new Set<string>();
   let count=0;
-  if((await reader.frame('history')).version!==1)invalid();
+  const header=await reader.frame('history');
+  if(header.version!==1)invalid();
+  if(origin)origin(hashField(header.device));
   for(;;){
     const frame=await reader.frame();
     if(frame.op==='done'){
@@ -38,7 +40,7 @@ export async function* receiveHistory(input:AsyncIterable<Uint8Array>):AsyncGene
     }
     const harness=frame.harness;
     if(!isHarness(harness))return invalid();
-    count++;
+    if(++count>1000000)invalid();
     if(frame.op==='issue'){
       const reason=frame.reason as Problem['reason'];
       if(!problems.includes(reason))invalid();
@@ -65,7 +67,7 @@ export async function* receiveHistory(input:AsyncIterable<Uint8Array>):AsyncGene
       const bytes=Buffer.allocUnsafe(size);
       let offset=0;
       for await(const part of reader.body(size))offset+=part.copy(bytes,offset);
-      messages.push({id:hashField(row.id),role,time:timestamp(time),text:scrubText(decoder.decode(bytes)).text,
+      messages.push({id:hashField(row.id),role,text:scrubText(decoder.decode(bytes)).text,time:timestamp(time),
         ...(row.sidechain===true?{sidechain:true}:{})});
     }
     const project=projectLabel(frame.project);

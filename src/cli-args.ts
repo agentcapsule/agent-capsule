@@ -20,7 +20,7 @@ const flags:Record<string,string[]>={
   version:['version'],
   update:['latest','next','check','yes','expected'],
   setup:['skills','pi','antigravity','dsh-desktop','dsh-profile'],
-  recall:['local','host'],
+  recall:['local','host','output','on-conflict'],
   history:historyFlags,
   sessions:['all','limit','harness','dir','grep','include-internal','pick'],
   images:['store'],

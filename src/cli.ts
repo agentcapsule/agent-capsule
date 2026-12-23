@@ -25,6 +25,7 @@ import {renderMainHelp,commandHelp} from './cli-help.ts';
 import {collectHistory,historyText} from './history/collect.ts';
 import {searchHistory,searchText} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
+import {transferHistory,transferText} from './history/transfer.ts';
 import {validHost} from './history/hosts.ts';
 import {querySessions,sessionsText,selectedSessionsText} from './cli-sessions.ts';
 import {listStoredImages,imagesText} from './cli-images.ts';
@@ -133,6 +134,11 @@ try {
     process.exit(0);
   }
   if(command==='recall'){
+    if(argument!==undefined || values.output!==undefined || values['on-conflict']!==undefined){
+      const result=await transferHistory(positionals.slice(1),values,process.cwd());
+      await printOutput(values.json?JSON.stringify(result):transferText(result));
+      process.exit(0);
+    }
     const host=optional('host');
     if(argument!==undefined || host!==undefined && (values.local||!validHost(host)))
       throw new CliUsageError('Usage: cap recall [--local | --host <alias>] [--json]');

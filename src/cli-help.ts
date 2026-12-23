@@ -167,10 +167,13 @@ const helpSpecs: Record<string, CommandHelp> = {
   },
   recall: {
     summary: 'Collect non-archived conversations from this machine and explicit SSH aliases into private local JSONL files.',
-    usage: ['cap recall [--local | --host <alias>] [--json]'],
+    usage: ['cap recall [--local | --host <alias>] [--json]','cap recall export [-o chats.history.capsule] [--json]',
+      'cap recall import <file> [--on-conflict keep-both] [--json]'],
     options: [
       ['--local', 'Read only this machine, without contacting SSH hosts'],
       ['--host <alias>', 'Include only this SSH host alongside this machine'],
+      ['-o, --output <file>', 'Export local chats to a new, unencrypted .history.capsule file'],
+      ['--on-conflict keep-both','Save a separate copy of changed sessions. Default keeps existing records'],
       jsonOption,
     ],
     environment: [['CAPSULE_HOME', 'History lives under this directory (default ~/.capsule/history)']],
@@ -187,7 +190,7 @@ const helpSpecs: Record<string, CommandHelp> = {
       ['--until <YYYY-MM-DD>','Stop before this UTC date'],
       ['--role <role>','List messages by user or assistant'],
       ['--project <name>','Match part of a project folder name'],
-      ['--source <name>','Filter by local or an SSH alias'],
+      ['--source <name>','Filter by local, SSH alias or imported source ID'],
       ['--harness <id>','Filter by client'],
       ['--include-internal','Include delegated chats and sidechains'],
       ['-n, --limit <n>','Return 1–100 results (default 20)'],

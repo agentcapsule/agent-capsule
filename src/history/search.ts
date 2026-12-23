@@ -100,7 +100,7 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
     if(opts.project)where('instr(lower(s.project),lower(?))>0',String(opts.project));
     if(opts.source){
       const source=String(opts.source);
-      where('s.source=?',source==='local'||source.startsWith('ssh:')?source:'ssh:'+source);
+      where('s.source=?',source==='local'||source.startsWith('ssh:')||source.startsWith('import:')?source:'ssh:'+source);
     }
     if(since!==undefined)where('m.at>=?',since);
     if(until!==undefined)where('m.at<?',until);
@@ -130,7 +130,8 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
       const text=excerpt(message.text,match,opts.session?8192:240);
       items.push({id:row.id.slice(0,16),source:row.source,harness:row.harness,project:row.project,path:row.path,
         ...(row.agent?{subagent:true}:{}),...(message.sidechain?{sidechain:true}:{}),
-        ...(row.seen===state.run?{}:{retained:true,lastSeen:row.seen}),
+        ...(row.source.startsWith('import:')?{importedAt:row.seen}:{}),
+        ...(row.source.startsWith('import:')||row.seen===state.run?{}:{retained:true,lastSeen:row.seen}),
         ...(row.gaps==='[]'?{}:{gaps:JSON.parse(row.gaps)}),
         ...(mode==='sessions'?{first:iso(row.first),last:iso(row.last),count:row.count}:{}),
         line:row.line,time:iso(row.at),role:message.role,text,truncated:text!==message.text});
