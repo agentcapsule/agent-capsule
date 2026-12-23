@@ -32,6 +32,12 @@ const launcher = [
 const windowsGuard = readFileSync(join(root, 'scripts/check-platform.cjs'), 'utf8');
 const entry = "#!/bin/sh\n':' //; " + launcher + '\n' + windowsGuard + '\n';
 mkdirSync(lib, {recursive: true});
+// This entry runs over SSH without a package installation. Bundle its JS
+// dependencies, retaining only runtime builtins and optional SQLite support.
+const reader=await Bun.build({root,entrypoints:[join(root,'src/history/send.ts')],target:'node',format:'esm',
+  external:['libsql'],minify:true});
+if(!reader.success || reader.outputs.length!==1)throw new AggregateError(reader.logs,'Could not build the history reader');
+writeFileSync(join(lib,'history-reader.js'),await reader.outputs[0].text());
 const expected = new Set(entries.map(name => name + '.js'));
 for (const artifact of result.outputs) {
   const name = basename(artifact.path);

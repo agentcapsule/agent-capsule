@@ -22,6 +22,9 @@ import { defaultSaveRef, unusedRef, storeDirectory, storePath as resolveStorePat
 import * as render from './cli-render.ts';
 import {terminal,displayText,type Display} from './cli-ui.ts';
 import {renderMainHelp,commandHelp} from './cli-help.ts';
+import {collectHistory,historyText} from './history/collect.ts';
+import {sshSources} from './history/ssh.ts';
+import {validHost} from './history/hosts.ts';
 import {querySessions,sessionsText,selectedSessionsText} from './cli-sessions.ts';
 import {listStoredImages,imagesText} from './cli-images.ts';
 import {rememberCliRecent} from './cli-recent.ts';
@@ -123,6 +126,14 @@ try {
     if (value !== undefined && !isHarness(value)) throw new CliUsageError(`Invalid --${name}`);
     return value;
   };
+  if(command==='recall'){
+    const host=optional('host');
+    if(argument!==undefined || host!==undefined && (values.local||!validHost(host)))
+      throw new CliUsageError('Usage: cap recall [--local | --host <alias>] [--json]');
+    const receipt=await collectHistory(values.local?[]:sshSources(host));
+    await printOutput(values.json?JSON.stringify(receipt):historyText(receipt));
+    process.exit(receipt.status==='failed'?1:0);
+  }
   if(values.host!==undefined && command!=='serve' && command!=='move')
     throw new CliUsageError('--host requires move or serve');
   if(values.image!==undefined){

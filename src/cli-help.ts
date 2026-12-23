@@ -6,6 +6,7 @@ const groups: [string,Row[]][] = [
   ['Core workflow', [
     ['setup', 'Sync integrations to this Capsule version'],
     ['update', 'Check for a release and upgrade Capsule'],
+    ['recall', 'Collect local and configured SSH conversations into local history'],
     ['sessions [-a] [<harness>]', 'List project sessions (-a for all projects)'],
     ['rm <name>', 'Remove a local image name'],
     ['images', 'List saved session images'],
@@ -164,6 +165,19 @@ const helpSpecs: Record<string, CommandHelp> = {
     examples: ['cap setup', 'cap setup --skills --json'],
     notes: ['With no flags, setup checks detected harnesses, including DSH Desktop and Web independently.',
       'Setup upgrades older enabled DSH and Pi plugins to the CLI version. Disabled plugins stay disabled.'],
+  },
+  recall: {
+    summary: 'Collect non-archived conversations from this machine and explicit SSH aliases into private local JSONL files.',
+    usage: ['cap recall [--local | --host <alias>] [--json]'],
+    options: [
+      ['--local', 'Read only this machine, without contacting SSH hosts'],
+      ['--host <alias>', 'Include only this SSH host alongside this machine'],
+      jsonOption,
+    ],
+    environment: [['CAPSULE_HOME', 'History lives under this directory (default ~/.capsule/history)']],
+    examples: ['cap recall --local', 'cap recall --json'],
+    notes: ['Uses non-interactive SSH and runs a temporary reader through Node or Bun. No remote installation.',
+      'History is plaintext. The receipt reports unreadable sources and partial sessions without message text.'],
   },
   sessions: {
     summary: 'List recent main sessions at this workspace and linked worktree roots.',

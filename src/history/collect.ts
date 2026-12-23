@@ -11,6 +11,7 @@ import {readHistory,type SourceResult,type Session,type Problem} from './read.ts
 type Failure='unreachable'|'unknown-host-key'|'authentication'|'runtime-missing'|'timeout'|'interrupted'|'invalid-stream'|
   'ssh-unavailable'|'ssh-config'|'reader-unavailable';
 export class SourceError extends Error {
+  readonly name='HistorySourceError';
   constructor(readonly reason:Failure){super(reason);}
 }
 export interface Source {
@@ -109,8 +110,10 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
           }
         }
       }catch(error){
-        if(!(error instanceof SourceError))throw error;
-        report.issues[error.reason]=1;
+        // The standalone CLI bundler can emit separate class identities
+        // for the SSH and local modules. Only accept our typed source errors.
+        if(!(error instanceof Error) || error.name!=='HistorySourceError')throw error;
+        report.issues[(error as SourceError).reason]=1;
       }
       if(Object.keys(report.issues).length || report.partial)
         report.status=report.complete+report.partial?'partial':'failed';
