@@ -166,3 +166,45 @@ export function* verifiedObjectBuffers(path: string, id: string): Generator<Buff
   }
   if (hash.digest('hex') !== id) throw new Error(`Corrupt object ${id}`);
 }
+
+export function* reverseNativeRows(path: string, tolerant = false): Generator<{row:any;end:number}> {
+  const fd = openSync(path, 'r');
+  try {
+    let position = fstatSync(fd).size;
+    const size = position;
+    let nextEnd = size;
+    let parts: Buffer[] = [];
+    let length = 0;
+    while (position > 0) {
+      const amount = Math.min(64 * 1024, position);
+      const bytes = Buffer.allocUnsafe(amount);
+      const end = position;
+      position -= amount;
+      if (readSync(fd, bytes, 0, amount, position) !== amount) throw new Error('Session changed during discovery');
+      if (!tolerant && end === size && bytes[amount - 1] !== 10) throw new Error('Incomplete Pi session record');
+      for (let right = amount; right > 0;) {
+        const newline = bytes.lastIndexOf(10, right - 1);
+        const part = bytes.subarray(newline + 1, right);
+        length += part.length;
+        if (length > MAX_SESSION_RECORD_BYTES) throw new Error('Session record exceeds bound');
+        if (part.length) parts.push(part);
+        if (newline < 0) break;
+        const line = parts.length === 1 ? parts[0].toString('utf8') : Buffer.concat(parts.reverse(), length).toString('utf8');
+        parts = []; length = 0; right = newline;
+        const rowEnd=nextEnd;
+        nextEnd=position+newline+1;
+        if (line.trim()) {
+          let row;
+          try { row = JSON.parse(line); } catch (error) { if (!tolerant) throw error; continue; }
+          yield {row,end:rowEnd};
+        }
+      }
+    }
+    // Pi's remaining first line is its already admitted header. The title index
+    // also has a useful first row and may have a partially written final row.
+    if (tolerant && length) {
+      const line = parts.length === 1 ? parts[0].toString('utf8') : Buffer.concat(parts.reverse(), length).toString('utf8');
+      try { yield {row:JSON.parse(line),end:nextEnd}; } catch {}
+    }
+  } finally { closeSync(fd); }
+}

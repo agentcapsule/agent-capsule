@@ -1,3 +1,4 @@
+import {rowsFromFile} from '../src/session-io.ts';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from '../src/sqlite.ts';
@@ -148,10 +149,10 @@ test('latest closed native turn wins across all hosts, independent of mtime, wit
   expect(() => assertSessionUnchanged(all[2])).not.toThrow();
   appendFileSync(pi, JSON.stringify(piUser('u2', 'a')) + '\n');
   expect(() => assertSessionUnchanged(all[2])).toThrow('changed');
-  expect((await discoverSessions(f.project, f)).map(s => s.harness)).toEqual(['codex','dsh']);
+  expect((await discoverSessions(f.project, f)).at(-1)).toMatchObject({harness:'pi',previousTurn:true,completedAtMs:10});
 });
 
-test('Pi follows the physical leaf through branches and metadata and rejects incomplete last turns', async () => {
+test('Pi follows the physical leaf through branches and metadata and recovers the last finished ancestor', async () => {
   const f = fixture();
   const path = piPath(f, 'walk');
   const large = piAnswer('other', 'u2', 200);
@@ -160,10 +161,10 @@ test('Pi follows the physical leaf through branches and metadata and rejects inc
   const leaf = (parentId: string) => ({type: 'label', id: 'label', parentId, timestamp: iso(300)});
   put(path, [...head, leaf('a')]);
   expect((await discoverSessions(f.project, f))[0].completedAtMs).toBe(42);
-  for (const parent of ['u2','missing']) {
-    put(path,[...head,leaf(parent)]);
-    expect(await discoverSessions(f.project, f)).toEqual([]);
-  }
+  put(path,[...head,leaf('u2')]);
+  expect((await discoverSessions(f.project,f))[0]).toMatchObject({completedAtMs:42,previousTurn:true});
+  put(path,[...head,leaf('missing')]);
+  expect(await discoverSessions(f.project, f)).toEqual([]);
   put(path,[...head,leaf('other')]);
   appendFileSync(path, '{"partial":');
   expect(await discoverSessions(f.project, f)).toEqual([]);
@@ -464,4 +465,47 @@ test('Pi custom session directories follow environment and settings precedence a
   expect((await discover()).map(row=>row.session)).toEqual([paths[1],standard]);
   expect((await discover({...f.env,PI_CODING_AGENT_SESSION_DIR:'~/override'})).map(row=>row.session)).toEqual([paths[2],standard]);
   expect((await discover({...f.env,PI_CODING_AGENT_SESSION_DIR:dirname(standard)})).map(row=>row.session)).toEqual([standard]);
+});
+
+test('DSH recovers from open and aborted turns without staging the new request, even across frames',async()=>{
+  for(const compressed of [false,true]){
+    for(const kind of ['open','aborted','interrupted']){
+      const f=fixture(),id='dsh-previous';
+      const path=join(f.env.DSH_HOME,'sessions',piBucket(f.project),id,'session.v4.jsonl'+(compressed?'.zstd':''));
+      const event=(type:string,seq:number,data:object,surface=false)=>({type,seq,time:seq+1,data,...(surface?{surfaceOp:'append'}:{})});
+      const user=(seq:number,text:string)=>event('user/message',seq,{id:'u'+seq,role:'user',source:{kind:'user'},content:[{type:'text',text}]},true);
+      const complete=[dshRows(f.project,id,20)[0],event('turn/start',0,{turn:1}),event('step/start',1,{turn:1,step:1}),
+        user(2,'First question 🌱'),event('assistant/message',3,{turn:1,step:1,stream:[],message:{
+          id:'a',role:'assistant',source:{kind:'model',provider:'fixture',model:'fixture'},content:[{type:'text',text:'Answer'}]}},true),
+        event('step/end',4,{turn:1,step:1}),event('turn/end',5,{turn:1,reason:{kind:'completed'}})];
+      const tail=[event('turn/start',6,{turn:2}),event('step/start',7,{turn:2,step:1}),user(8,'Unfinished question')];
+      if(kind!=='open')tail.push(event('step/end',9,{turn:2,step:1}),event('turn/end',10,{turn:2,reason:{kind}}));
+      put(path,[...complete,...tail],compressed);
+      const before=readFileSync(path);
+      const [selected]=await discoverSessions(f.project,{...f,harness:'dsh'});
+      expect(selected).toMatchObject({completedAtMs:6,previousTurn:true,lastMessage:'First question 🌱'});
+      const spool=captureSessionSpool('dsh',undefined,path);
+      try{
+        expect([...rowsFromFile(spool.nativePath)]).toEqual(complete);
+        expect(readFileSync(spool.messagesPath,'utf8')).not.toContain('Unfinished');
+        expect(spool.notes.join(' ')).toContain('last completed turn');
+        expect(readFileSync(path)).toEqual(before);
+      }finally{rmSync(spool.directory,{recursive:true,force:true});}
+    }
+  }
+});
+
+test('Pi recovers a completed ancestor on the current branch, never a newer sibling',async()=>{
+  for(const branch of [true,false]){
+    const f=fixture(),id='pi-previous';
+    const complete=[piHeader(f.project,id),piUser('u',null),piAnswer('a','u',12)];
+    const tail=[piUser('pending','a'),{...piAnswer('abort','pending',20),message:{
+      role:'assistant',stopReason:'aborted',content:[],timestamp:20}}];
+    const path=put(piPath(f,id),[...complete,...(branch?[piUser('sibling','a'),piAnswer('other','sibling',15)]:[]),...tail]);
+    const [selected]=await discoverSessions(f.project,{...f,harness:'pi'});
+    expect(selected).toMatchObject({completedAtMs:12,previousTurn:true});
+    const spool=captureSessionSpool('pi',undefined,path);
+    try{expect([...rowsFromFile(spool.nativePath)]).toEqual(complete);}
+    finally{rmSync(spool.directory,{recursive:true,force:true});}
+  }
 });
