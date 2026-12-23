@@ -1,0 +1,138 @@
+import {chmodSync,lstatSync,mkdirSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
+import {createHash,randomUUID} from 'node:crypto';
+import {hostname} from 'node:os';
+import {join} from 'node:path';
+import {capsuleHome} from '../cli-paths.ts';
+import {DatabaseSync} from '../sqlite.ts';
+import {fileBuffers} from '../session-io.ts';
+import {digest} from './messages.ts';
+import {readHistory,type SourceResult,type Session,type Problem} from './read.ts';
+
+type Failure='unreachable'|'unknown-host-key'|'authentication'|'runtime-missing'|'timeout'|'interrupted'|'invalid-stream'|
+  'ssh-unavailable'|'ssh-config'|'reader-unavailable';
+export class SourceError extends Error {
+  constructor(readonly reason:Failure){super(reason);}
+}
+export interface Source {
+  name:string;
+  read:()=>Iterable<SourceResult>|AsyncIterable<SourceResult>;
+}
+type Status='complete'|'partial'|'failed';
+interface SourceReport {
+  source:string;
+  status:Status;
+  complete:number;
+  partial:number;
+  issues:Partial<Record<Failure|Problem['reason'],number>>;
+}
+interface Entry extends Omit<Session,'messages'> {
+  source:string;
+  path:string;
+  count:number;
+  sha256:string;
+}
+export interface Receipt {
+  directory:string;
+  machine:string;
+  status:Status;
+  complete:number;
+  partial:number;
+  sources:SourceReport[];
+}
+
+function directory(parent:string,name:string){
+  const path=join(parent,name);
+  if(!lstatSync(path,{throwIfNoEntry:false}))mkdirSync(path,{mode:0o700});
+  const state=lstatSync(path);
+  if(!state.isDirectory() || process.getuid && process.getuid()!==state.uid)throw new Error('Unsafe history directory');
+  if(state.mode&0o077)chmodSync(path,0o700);
+  return path;
+}
+
+function atomic(path:string,body:string){
+  const temp=path+'.'+randomUUID()+'.tmp';
+  try{
+    writeFileSync(temp,body,{flag:'wx',mode:0o600});
+    renameSync(temp,path);
+  }finally{if(lstatSync(temp,{throwIfNoEntry:false}))unlinkSync(temp);}
+}
+
+function saveSession(root:string,source:string,session:Session):Entry{
+  const {messages,...meta}=session;
+  // Source names and native IDs never become path components.
+  const machine=digest(source);
+  const folder=directory(directory(root,machine),session.harness);
+  const filename=digest(session.profile,session.id)+'.jsonl';
+  const path=join(folder,filename);
+  const body=messages.map(m=>JSON.stringify(m)+'\n').join('');
+  const sha256=createHash('sha256').update(body).digest('hex');
+  const state=lstatSync(path,{throwIfNoEntry:false});
+  let unchanged=false;
+  if(state?.isFile() && state.size===Buffer.byteLength(body) && !(state.mode&0o077)){
+    const hash=createHash('sha256');
+    for(const block of fileBuffers(path))hash.update(block);
+    unchanged=hash.digest('hex')===sha256;
+  }
+  if(!unchanged)atomic(path,body);
+  return {...meta,source,path:['sessions',machine,session.harness,filename].join('/'),count:messages.length,sha256};
+}
+
+export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),local:Source={name:'local',read:readHistory}):Promise<Receipt>{
+  mkdirSync(home,{mode:0o700,recursive:true});
+  const root=directory(home,'history');
+  // A zero-content SQLite lock releases automatically on process death.
+  // The marker also protects custom history locations in workspace snapshots.
+  const marker=join(root,'.capsule-history');
+  if(!lstatSync(marker,{throwIfNoEntry:false}))writeFileSync(marker,'',{flag:'wx',mode:0o600});
+  const state=lstatSync(marker);
+  if(!state.isFile() || state.nlink!==1)throw new Error('Unsafe history lock');
+  const lock=new DatabaseSync(marker);
+  try{
+    try{lock.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');}
+    catch{throw new Error('Could not lock history. Check for another running collection.');}
+    const sessions:Entry[]=[],failures:(Problem&{source:string})[]=[];
+    const folder=directory(root,'sessions');
+    const started=new Date().toISOString();
+    const sources:SourceReport[]=[];
+    const run=async (source:Source)=>{
+      const report:SourceReport={source:source.name,status:'complete',complete:0,partial:0,issues:{}};
+      sources.push(report);
+      try{
+        for await(const result of source.read()){
+          if('reason' in result){
+            failures.push({...result,source:source.name});
+            report.issues[result.reason]=(report.issues[result.reason]??0)+1;
+          }else{
+            sessions.push(saveSession(folder,source.name,result));
+            if(result.gaps.length)report.partial++;
+            else report.complete++;
+          }
+        }
+      }catch(error){
+        if(!(error instanceof SourceError))throw error;
+        report.issues[error.reason]=1;
+      }
+      if(Object.keys(report.issues).length || report.partial)
+        report.status=report.complete+report.partial?'partial':'failed';
+    };
+    await run(local);
+    // Bound open connections. A slow machine does not stall other readers.
+    let next=0;
+    const results=await Promise.allSettled(Array.from({length:Math.min(remotes.length,3)},async()=>{
+      while(next<remotes.length)await run(remotes[next++]);
+    }));
+    for(const result of results)if(result.status==='rejected')throw result.reason;
+    const complete=sources.reduce((sum,s)=>sum+s.complete,0),partial=sessions.length-complete;
+    const status=sources.every(s=>s.status==='complete')?'complete':sessions.length?'partial':'failed';
+    atomic(join(root,'manifest.json'),JSON.stringify({version:1,started,finished:new Date().toISOString(),
+      status,complete,partial,sources,sessions,failures},null,2)+'\n');
+    return {directory:root,machine:hostname(),status,complete,partial,sources};
+  }finally{lock.close();}
+}
+
+export function historyText(receipt:Receipt){
+  return ['History '+receipt.status+' on '+receipt.machine+' · '+receipt.directory,
+    receipt.complete+' complete, '+receipt.partial+' partial',
+    ...receipt.sources.map(row=>row.source+' · '+row.status+' · '+row.complete+' complete, '+row.partial+' partial'+
+      Object.entries(row.issues).map(([reason,n])=>' · '+reason+' ('+n+')').join(''))].join('\n');
+}
