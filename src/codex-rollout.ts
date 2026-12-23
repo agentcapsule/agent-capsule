@@ -1,5 +1,5 @@
-import {previousTurnNote} from './save-boundary.ts';
-import {desktopMessages,humanInput,humanPreview} from './desktop-text.ts';
+import {previousTurnNote,unansweredNote} from './save-boundary.ts';
+import {desktopMessages,humanInput,humanPreview,submittedText} from './desktop-text.ts';
 import {codexBuiltinName,codexBuiltinNames} from './codex-builtins.ts';
 import {groupCodexCalls} from './codex-calls.ts';
 import {codexBuffers} from './codex-io.ts';
@@ -384,28 +384,58 @@ export function replacementItems(p:RecordValue):RecordValue[] {
 // Pick a candidate cut only for an explicit new turn or cancellation. A
 // dangling tool, bad completion or arbitrary trailing row is not such a signal.
 // The retained prefix still has to pass the ordinary checkpoint validator.
+export interface CodexQuestion {text:string;timestamp:string}
 export class CodexSaveBoundary {
   completed?:number;
   private unfinished=false;
   private headerEnd?:number;
   private hasMessages=false;
+  private started=false;
+  private stopped=false;
+  private imported=false;
+  private response=false;
+  private submitted?:CodexQuestion;
+  private input?:CodexQuestion;
+  get question(){
+    // Unmarked legacy conversations can have responses but no turn events.
+    // Never replace those histories with their final user message.
+    if(this.imported || !this.stopped && (this.completed!==undefined || !this.started && this.response))return;
+    const question=this.submitted??this.input;
+    if(question?.text && Number.isFinite(Date.parse(question.timestamp)))return question;
+  }
   observe(row:RecordValue,position:number){
     if(!record(row?.payload))return;
     const p=row.payload;
     if(row.type==='session_meta'&&p.history_base!=null)this.headerEnd=position;
-    if(row.type==='response_item'&&p.type==='message'){
-      if(p.role==='user'&&p.capsuleCompactionContext!==true&&humanInput(p.content))this.unfinished=true;
-      this.hasMessages=true;
+    this.imported ||= p.capsuleImportedContext!=null || p.capsuleCompactionContext===true;
+    if(row.type==='response_item' || row.type==='compacted'){
+      if(row.type==='response_item' && p.type==='message' && p.role==='user' && !p.capsuleCompactionContext){
+        const text=submittedText(p.content);
+        if(text && !this.stopped && !text.startsWith('<turn_aborted>')){
+          this.unfinished=true;
+          this.input={text,timestamp:String(row.timestamp)};
+        }
+      }else if(p.role!=='developer')this.response=true;
+      if(p.type==='message')this.hasMessages=true;
     }
     if(row.type!=='event_msg')return;
     if(p.type==='task_complete'||p.type==='turn_complete'){
       this.completed=position;
       this.unfinished=false;
-    }else if(p.type==='task_started'||p.type==='turn_started'||p.type==='turn_aborted'){
-      this.unfinished=true;
-    }else if(this.hasMessages||this.headerEnd!==undefined){
+      this.started=this.stopped=false;
+      this.submitted=this.input=undefined;
+    }else if(p.type==='task_started'||p.type==='turn_started'){
+      this.unfinished=this.started=true;
+      this.stopped=false;
+      this.submitted=this.input=undefined;
+    }else if(p.type==='turn_aborted'){
+      this.unfinished=this.stopped=true;
+    }else{
       const user=codexSubmittedUser(p);
-      if(user&&(user.media||humanPreview(user.text)))this.unfinished=true;
+      if(user && (user.media || humanPreview(user.text))){
+        this.submitted={text:submittedText(user.text),timestamp:String(row.timestamp)};
+        if(this.hasMessages||this.headerEnd!==undefined)this.unfinished=true;
+      }
     }
   }
   get cutoff(){return this.unfinished?this.completed:undefined;}
@@ -427,7 +457,7 @@ export function completeCodexCompaction(p:RecordValue,historyMode:unknown):boole
   return true;
 }
 
-export function* codexProjectionRows(path:string,onPrevious?:(end:number)=>void):Generator<{row:any;covered:boolean}> {
+export function* codexProjectionRows(path:string,onPrevious?:(end:number)=>void,onQuestion?:(question:CodexQuestion)=>void):Generator<{row:any;covered:boolean}> {
   // Decide the turn boundary before selecting a compaction. A replacement
   // history in the omitted turn must never mask or replace the saved history.
   const turns=new CodexSaveBoundary();
@@ -453,15 +483,28 @@ export function* codexProjectionRows(path:string,onPrevious?:(end:number)=>void)
     }
     throw error;
   }
-  const cutoff=turns.cutoff;
+  const cutoff=turns.cutoff,question=onQuestion && turns.question;
   if(cutoff!==undefined){latest=atCompletion;onPrevious!(cutoff);}
   const boundary=latest&&record(latest.payload)&&completeCodexCompaction(latest.payload,historyMode)?latest.index:0;
   index=0;
   for(const row of jsonLines(codexBuffers(path))){
     if(cutoff!==undefined && index>cutoff)break;
-    if(index>0)yield {row,covered:index<boundary};
+    if(index>0){
+      if(question && cutoff===undefined){
+        // There is no previous checkpoint. Validate the input envelope even
+        // though none of the partial response will enter the saved history.
+        const payload=validateCodexRow(row,false);
+        if(row.type==='response_item')projectCodexItem(payload,new Map(),()=>{},true);
+      }else yield {row,covered:index<boundary};
+    }
     index++;
   }
+  if(question)onQuestion!(question);
+}
+
+function* codexQuestionRows({timestamp,text}:CodexQuestion):Generator<RecordValue>{
+  yield {timestamp,type:'response_item',payload:{type:'message',role:'user',content:[{type:'input_text',text}]}};
+  yield {timestamp,type:'event_msg',payload:{type:'user_message',message:text,local_images:[],text_elements:[]}};
 }
 
 function dynamicToolNames(value:unknown,prefix=''):string[] {
@@ -581,7 +624,8 @@ export function captureCodexSpool(session: string, directory: string, originalSe
   const pending:CodexPending=new Map();
   const extensions:{nativeExtensions?:NativeExtension[]}={};
   const notes:string[]=[];
-  let previousTurn=false,aborted=false;
+  let previousTurn=false,aborted=false,question:CodexQuestion|undefined;
+  let ordinal:number|undefined;
   const peripheral=new PeripheralEventLog();
   let sourceVersion:string=CODEX_VERSION;
   let header:RecordValue|undefined, model:RecordValue={}, openTurn=lineage?.openTurn??false;
@@ -591,8 +635,10 @@ export function captureCodexSpool(session: string, directory: string, originalSe
   const emitResponse=(row:RecordValue)=>{checkpoint?.response();emit(row);};
 
   try {
-    for(const {row,covered} of lineage?.rows??codexProjectionRows(session,lineage?undefined:()=>{previousTurn=true;})) {
+    for(const {row,covered} of lineage?.rows??codexProjectionRows(session,lineage?undefined:()=>{previousTurn=true;},
+        lineage || originalSession!==session?undefined:value=>{question=value;})) {
       const p=validateCodexRow(row,!header,!!lineage);
+      ordinal=Number.isSafeInteger(row.ordinal)?row.ordinal:undefined;
       checkpoint.observe(row,p);
       writeAll(native,JSON.stringify(row)+'\n');
       if(row.type==='session_meta') {
@@ -647,7 +693,14 @@ export function captureCodexSpool(session: string, directory: string, originalSe
     if(!header)reject('CODEX_INVALID_HEADER','empty rollout');
     if(openTurn||pending.size)reject('CODEX_UNFLUSHED_TURN','complete or cancel the active turn before saving');
     if(lineage||checkpoint.hasImportedContext||previousTurn||aborted)checkpoint.finish(pending);
-    if(previousTurn)notes.push(previousTurnNote);
+    if(question){
+      for(const row of codexQuestionRows(question)){
+        if(ordinal!==undefined)row.ordinal=++ordinal;
+        writeAll(native,JSON.stringify(row)+'\n');
+        if(row.type==='response_item')projectCodexItem(row.payload as RecordValue,pending,emit);
+      }
+      notes.push(unansweredNote);
+    }else if(previousTurn)notes.push(previousTurnNote);
     assertStamp(session,sourceStamp);
     writeFileSync(headerPath,JSON.stringify(header),{mode:0o600});
     writeFileSync(modelPath,JSON.stringify(model),{mode:0o600});

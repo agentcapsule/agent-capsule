@@ -201,9 +201,9 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
       return finish(last && quota.closed(last) && !queued?milliseconds(last.timestamp):undefined);
     }
     let covered = false;
-    let codexEnd:number|undefined;
+    let codexEnd:number|undefined,question:string|undefined;
     function* rollout(){
-      for(const item of codexProjectionRows(session,end=>{codexEnd=end;})){
+      for(const item of codexProjectionRows(session,end=>{codexEnd=end;},input=>{question=input.text;})){
         covered=item.covered;
         yield item.row;
       }
@@ -278,8 +278,11 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
           checkpoint.event(p,row.timestamp,pending);
         }
         if(!candidate.firstMessage)Object.assign(candidate,fallback);
-        completed=checkpoint.finish(pending);
-        if(codexEnd!==undefined)markPreviousTurn(candidate,codexEnd);
+        completed=question && codexEnd===undefined?0:checkpoint.finish(pending);
+        if(question){
+          candidate.unanswered=true;
+          human(candidate,question);
+        }else if(codexEnd!==undefined)markPreviousTurn(candidate,codexEnd);
         lineage?.verify();
       }
     } finally { await rows.return(undefined); }

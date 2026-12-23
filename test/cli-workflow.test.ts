@@ -1097,3 +1097,30 @@ test('deleted workspaces are found by recorded directory and save history withou
     expect(store.readRef('stale')).toBeNull();
   }finally{rmSync(f.work,{recursive:true,force:true});}
 },20000);
+
+test('first Codex questions survive active and stopped replies even after deleting the project',()=>{
+  const f=fixture();
+  try{
+    const user='A longer question than the preview limit, with the important part here.\nKeep this line too.';
+    const rows=codexRows({cwd:f.other,id:codexId('first'),user}).trimEnd().split('\n');
+    const run=(...args:string[])=>output(f.env,f.project,...args,'--json');
+    rmSync(f.other,{recursive:true});
+    for(const state of ['prompt','active','stopped']){
+      const input=rows.slice(0,state==='prompt'?4:5);
+      if(state==='stopped')input.push(JSON.stringify({timestamp,type:'event_msg',payload:{type:'turn_aborted'}}));
+      const file=writeSession(f.state,'rollout-first.jsonl',input.join('\n')+'\n',0);
+      const before=readFileSync(file);
+      const list=run('sessions','--dir',f.other);
+      expect(list.sessions[0]).toMatchObject({unanswered:true,completedAtMs:0,workspaceMissing:true,status:'ready'});
+      const saved=run('save','1','-t',state);
+      const store=new Store(join(f.env.CAPSULE_HOME,'store'));
+      const image=store.image(saved.image);
+      expect(image.view.messages.map(id=>store.json<any>(id).content[0].text)).toEqual([user]);
+      const restored=run('load',state,'codex','--isolated-state','--into',join(f.work,state));
+      const native=readFileSync(restored.session,'utf8');
+      expect(native).toContain('Keep this line too.');
+      expect(native).not.toMatch(/I will check|task_complete|turn_aborted/);
+      expect(readFileSync(file)).toEqual(before);
+    }
+  }finally{rmSync(f.work,{recursive:true,force:true});}
+},20000);

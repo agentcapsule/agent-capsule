@@ -47,11 +47,12 @@ export async function querySessions(options:{
     scanLimited=batches.some(batch=>batch.length===scanCap);
     // Files arrive newest first. A newer, unfinished copy must not
     // hide a ready checkpoint of the same thread in the same project.
+    const quality=(row:DiscoveredSession)=>row.skipped?0:row.unanswered && !row.completedAtMs?1:2;
     const threads=new Map<string,DiscoveredSession>();
     for(const batch of batches)for(const row of batch){
       const key=JSON.stringify([row.harness,row.workspace,row.id]);
       const current=threads.get(key);
-      if(!current || (current.skipped && !row.skipped))threads.set(key,row);
+      if(!current || quality(row)>quality(current))threads.set(key,row);
     }
     candidates=[...threads.values()].sort((a,b)=>(b.updatedAtMs??b.completedAtMs)-(a.updatedAtMs??a.completedAtMs));
   }

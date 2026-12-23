@@ -226,7 +226,12 @@ export function selectDiscovered(sessions: DiscoveredSession[], strictSingle = f
   sessions=sessions.filter(row=>!row.skipped);
   if (!sessions.length) throw new Error('No completed session for this workspace. Finish a turn or use --session and --harness.');
   if (strictSingle && sessions.length !== 1) throw new Error('Multiple completed sessions. Use --pick or specify --harness and --session.');
-  return sessions[0];
+  const first=sessions[0];
+  if(first.unanswered && !first.completedAtMs){
+    const ready=sessions.find(row=>row.harness===first.harness && row.id===first.id && row.workspace===first.workspace && !row.unanswered);
+    if(ready)return ready;
+  }
+  return first;
 }
 
 export function pickDiscovered(rows:DiscoveredSession[],selector:string):DiscoveredSession {
