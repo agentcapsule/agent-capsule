@@ -6,11 +6,10 @@ const groups: [string,Row[]][] = [
   ['Core workflow', [
     ['setup', 'Sync integrations to this Capsule version'],
     ['update', 'Check for a release and upgrade Capsule'],
-    ['recall', 'Collect local and configured SSH conversations into local history'],
+    ['recall', 'Collect local and SSH history on this machine'],
     ['sessions [-a] [<harness>]', 'List project sessions (-a for all projects)'],
     ['rm <name>', 'Remove a local image name'],
-    ['images', 'List saved session images'],
-    ['image ls|rm|rename', 'List, remove or rename local images'],
+    ['images, image ls|rm|rename', 'List, remove or rename local images'],
     ['save [1|id] [-t name]', 'Save a session or use --from <image> and --share'],
     ['load <name|file> [<harness>]', 'Open an image, archive or URL in a harness'],
     ['export <name> [file.capsule]', 'Write an image to a .capsule file'],
