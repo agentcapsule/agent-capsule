@@ -203,7 +203,9 @@ A range such as `cap save 1-3 -t review` also uses the last list. `cap load revi
 
 `cap push paper --to backup` can send the first image to an empty SSH host. `cap pull paper --from backup` fetches an existing image. If the remote host only has a session, save it there first with `cap save -t paper`.
 
-Both commands ask before installing a missing remote CLI. Scripts and `--json` can authorize installation with `cap push paper --to backup --install-remote` or `cap pull paper --from backup --install-remote`. Installation requires Node.js 22+ and npm on the remote SSH path. It installs the local CLI version under `~/.local/share/agent-capsule/ssh` without changing shell settings or configuring integrations. To run it on the host, use `~/.local/share/agent-capsule/ssh/bin/cap`.
+If the remote CLI is missing, both commands ask before installing the local CLI version and running `cap setup --json` to configure skills and plugins for detected clients. Scripts and `--json` can authorize both steps with `cap push paper --to backup --install-remote` or `cap pull paper --from backup --install-remote`. Existing installations skip both steps.
+
+The remote SSH shell needs Node.js 22+ and npm on its `PATH`. Installation leaves shell settings intact. To run the installed CLI on the host, use `~/.local/share/agent-capsule/ssh/bin/cap`.
 
 A pathless SSH URL selects the library shown by the remote user's `cap images`. An explicit URL path selects a different library. Targets can also be an SSH Host entry or an explicit local directory like `./shared`. Use `cap remote ls` to check global aliases and `cap remote rm backup` to remove one. See the [offline walkthrough](examples/quickstart/README.md).
 
