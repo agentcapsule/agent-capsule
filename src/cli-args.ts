@@ -29,7 +29,7 @@ const flags:Record<string,string[]>={
   rm:['store'],
   import:['input',...transfer,'force'],
   remote:[],
-  push:['to',...transfer],
+  push:['to','install-remote',...transfer],
   pull:['from','install-remote',...transfer],
   serve:['host','port','store'],
   inspect:['store'],
@@ -53,7 +53,7 @@ export function validateFlags(command:string,argument:string|undefined,tokens:Re
     if(command==='store' && maintenance.includes(token.name))continue;
     if(token.name==='tag' && allowed?.includes('ref'))continue;
     const misplacedVersion=token.name==='version' && command && command!=='version';
-    if(misplacedVersion || (token.name==='install-remote' && command!=='pull') || (allowed && !allowed.includes(token.name))){
+    if(misplacedVersion || (token.name==='install-remote' && !allowed) || (allowed && !allowed.includes(token.name))){
       throw new CliUsageError(`Unknown option ${token.rawName} for cap ${command}`);
     }
   }

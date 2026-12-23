@@ -45,7 +45,9 @@ while True:
         pending+=data
         if actions[0][0].encode() in pending:
             prompt,answer,*change=actions.pop(0)
-            if change:
+            if len(change)==2:
+                with open(change[0],'w') as f: f.write(change[1]+'\n')
+            elif change:
                 with open(change[0],'a') as f: f.write('\n')
             os.write(fd,answer.encode())
             pending=b""
@@ -222,11 +224,12 @@ test('SSH preflight chooses the scope before asking, without copying a cancelled
 
 // The remote shell has its own HOME and PATH. Only the installer is a stub.
 // Run the packaged transport over the same pipes npm would inherit.
-function sshPullFixture(){
+function sshTransferFixture(direction:'push'|'pull'='pull'){
   const f=fixture(),home=join(f.root,'remote home'),bin=join(home,'bin'),log=join(home,'npm.log');
-  const sh=Bun.which('sh')!,store=join(home,'.capsule','store');
+  const sh=Bun.which('sh')!,peer=new Store(join(home,'.capsule','store'));
+  const source=direction==='push'?f.store:peer;
   mkdirSync(bin,{recursive:true});
-  const seed=f.tty(['save','-t','demo','-y','--store',store]);
+  const seed=f.tty(['save','-t','demo','-y','--store',source.root]);
   expect(seed.status,seed.text).toBe(0);
   symlinkSync(node,join(bin,'node'));
   writeFileSync(join(bin,'ssh'),'#!'+sh+`
@@ -252,14 +255,14 @@ fs.mkdirSync(bin,{recursive:true});
 fs.symlinkSync(process.env.CAP_CLI,bin+'/capsule');
 `,{mode:0o755});
   const env={...f.env,PATH:bin,PEER:home,SHELL_BIN:sh,CAP_CLI:cli};
-  const args=['pull','demo','--from','ssh://peer'];
+  const args=[direction,'demo',direction==='push'?'--to':'--from','ssh://peer'];
   const run=(args:string[],extra:Record<string,string>={})=>spawnSync(node,[cli,...args],{
     cwd:f.project,env:{...env,...extra},encoding:'utf8',timeout:8000});
-  return {...f,home,bin,env,log,args,run,image:new Store(store).readRef('demo')};
+  return {...f,home,bin,env,log,args,run,peer,image:source.readRef('demo')};
 }
 
 test('SSH pull asks before installing, defaults to no, and reuses the user installation',()=>{
-  const f=sshPullFixture();
+  const f=sshTransferFixture();
   const declined=f.tty(f.args,[['[y/N]','\r']],f.env);
   expect(declined.status,declined.text).toBe(130);
   expect(declined.text).toContain('peer');
@@ -276,7 +279,7 @@ test('SSH pull asks before installing, defaults to no, and reuses the user insta
 },15000);
 
 test('scripted SSH pull requires explicit installation and keeps npm output out of the protocol',()=>{
-  const f=sshPullFixture();
+  const f=sshTransferFixture();
   const piped=f.run(f.args,{LATE_EXIT:Bun.which('sleep')!});
   expect(piped.status,piped.stderr).toBe(1);
   expect(JSON.parse(piped.stderr).error).toContain('--install-remote');
@@ -296,9 +299,56 @@ test('scripted SSH pull requires explicit installation and keeps npm output out 
   expect(readFileSync(f.log,'utf8').trim().split('\n')).toHaveLength(1);
 },15000);
 
+test('SSH push asks before installing on an empty host and keeps the selected image across confirmation',()=>{
+  const f=sshTransferFixture('push');
+  const declined=f.tty(f.args,[['[y/N]','n\r']],f.env);
+  expect(declined.status,declined.text).toBe(130);
+  expect(existsSync(f.log)).toBe(false);
+  expect(existsSync(f.peer.root)).toBe(false);
+
+  const saved=f.tty(['save','-t','other','-w','none','-y']);
+  expect(saved.status,saved.text).toBe(0);
+  const other=f.store.readRef('other')!;
+  expect(other).not.toBe(f.image);
+  const accepted=f.tty(f.args,[['[y/N]','yes\r',join(f.store.root,'refs','demo'),other]],f.env);
+  expect(accepted.status,accepted.text).toBe(0);
+  expect(f.store.readRef('demo')).toBe(other);
+  expect(f.peer.readRef('demo')).toBe(f.image);
+  const pulled=f.run(['pull','demo','ssh://peer','--ref','copy','--json']);
+  expect(pulled.status,pulled.stderr).toBe(0);
+  expect(f.store.readRef('copy')).toBe(f.image);
+  expect(readFileSync(f.log,'utf8').trim().split('\n')).toHaveLength(1);
+},15000);
+
+test('scripted SSH push installs only for a valid local image and explicit consent',()=>{
+  const f=sshTransferFixture('push');
+  for(const missing of ['absent','0'.repeat(64)]){
+    const run=f.run(['push',missing,'ssh://peer','--install-remote','--json']);
+    expect(run.status,run.stderr).toBe(1);
+    expect(run.stderr).not.toContain('--install-remote');
+  }
+  const args=[...f.args,'--ref','backup','--json'];
+  const blocked=f.run(args);
+  expect(blocked.status).toBe(1);
+  expect(JSON.parse(blocked.stderr).error).toContain('cap push, add --install-remote');
+  expect(existsSync(f.log)).toBe(false);
+  expect(existsSync(f.peer.root)).toBe(false);
+  const pushed=f.run([...args,'--install-remote','--expected','absent']);
+  expect(pushed.status,pushed.stderr).toBe(0);
+  expect(JSON.parse(pushed.stdout).image).toBe(f.image);
+  expect(pushed.stderr).toBe('');
+  expect(f.peer.readRef('backup')).toBe(f.image);
+  expect(f.peer.readRef('demo')).toBeNull();
+  const again=f.run([...args,'--install-remote']);
+  expect(again.status,again.stderr).toBe(0);
+  expect(JSON.parse(again.stdout).transferredObjects).toBe(0);
+  expect(readFileSync(f.log,'utf8').trim().split('\n')).toHaveLength(1);
+},15000);
+
 test('SSH installation respects existing launchers, explicit overrides and failures',()=>{
-  const f=sshPullFixture(),install=[...f.args,'--install-remote'];
-  for(const args of [['push','demo','ssh://peer'],['pull','demo','./shared'],['pull','demo','https://example.invalid']]){
+  const f=sshTransferFixture(),install=[...f.args,'--install-remote'];
+  for(const args of [['move','demo','--host','peer'],['sync','demo','--to','ssh://peer'],
+    ...['push','pull'].flatMap(verb=>[[verb,'demo','./shared'],[verb,'demo','https://example.invalid']])]){
     const run=f.run([...args,'--install-remote']);
     expect(run.status).toBe(1);
     expect(run.stderr).toContain('--install-remote');

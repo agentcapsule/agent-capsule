@@ -125,6 +125,8 @@ const restoreOptions: Row[] = [
 const exportOptions: Row[] = [
   ['--base <image>', 'Write only the changes with -o. The recipient needs the base image.'],
 ];
+const installRemoteOption: Row = ['--install-remote', 'Allow npm to install a missing Capsule CLI on the SSH host without prompting'];
+const installRemoteNote = 'SSH transfers ask before installing a missing CLI. Installation requires Node.js 22+ and npm on the host. Scripts and --json must opt in with --install-remote.';
 const expectedOption: Row = ['--expected <sha|absent>', 'Require the current digest to match. Use absent to create a new name only.'];
 
 const helpSpecs: Record<string, CommandHelp> = {
@@ -341,12 +343,13 @@ const helpSpecs: Record<string, CommandHelp> = {
   },
   push: {
     summary: 'Copy a local image to another library or registry.',
-    usage: ['cap push <name> <target> [options]'],
+    usage: ['cap push <name> <target> [options]', 'cap push <name> --to <target> [options]'],
     arguments: [['name', 'Local image name or digest from cap images']],
     options: [
       ['ssh://host[/path]', 'Default remote library or explicit library path. Use cap load to restore a project.'],
       ['--to <target>', 'Alias, SSH Host, user@host, URL or explicit path'],
       ['--ref <name>', 'Set a different image name at the destination'],
+      installRemoteOption,
     ],
     advanced: [
       expectedOption,
@@ -355,7 +358,7 @@ const helpSpecs: Record<string, CommandHelp> = {
     environment: [...libraryEnv, ['CAPSULE_REGISTRY_TOKEN', 'Bearer token for HTTP registry access']],
     exampleSetup: 'cap save -t fix-login',
     examples: ['cap push fix-login --to ../shared'],
-    notes: ['Use an explicit path such as ./shared for a local directory.'],
+    notes: [installRemoteNote, 'Use an explicit path such as ./shared for a local directory.'],
   },
   pull: {
     summary: 'Copy an image into the local library. Use cap load to open it.',
@@ -365,16 +368,13 @@ const helpSpecs: Record<string, CommandHelp> = {
       ['ssh://host[/path]', 'Default remote library or explicit library path. Use cap load to restore a project.'],
       ['--from <source>', 'Alias, SSH Host, user@host, URL or explicit path'],
       ['--ref <name>', 'Set a different local image name'],
-      ['--install-remote', 'Allow npm to install missing Capsule on the SSH host without prompting'],
+      installRemoteOption,
     ],
     advanced: [expectedOption, storeOption, jsonOption],
     environment: [...libraryEnv, ['CAPSULE_REGISTRY_TOKEN', 'Bearer token for HTTP registry access']],
     exampleSetup: 'cap push fix-login --to ../shared',
     examples: ['cap pull fix-login --from ../shared --ref copy'],
-    notes: [
-      'SSH pulls ask before installing a missing CLI. Scripts and --json require --install-remote to install.',
-      'Installation needs Node.js 22+ and npm on the SSH host. Save the source image with cap save first.',
-    ],
+    notes: [installRemoteNote, 'Save the source image with cap save first.'],
   },
   serve: {
     summary: 'Serve the local image library over HTTP until Ctrl+C.',
