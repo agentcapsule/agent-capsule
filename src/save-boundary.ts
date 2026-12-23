@@ -1,4 +1,5 @@
 // These notices travel with the image so a later restore can explain omissions.
+export const missingWorkspaceNote='The original project directory is missing. Saved the conversation without workspace files, skills or Git history.';
 export const previousTurnNote='Saved through the last completed turn. Later unfinished or aborted work was omitted.';
 export const questionsOnlyNote='Saved completed Antigravity Q&A only. Tool activity, attachments and the full native transcript were omitted.';
 

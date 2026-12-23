@@ -1061,3 +1061,39 @@ test('save owns content selection while audit and archive transfers preserve the
     }
   }finally{rmSync(f.work,{recursive:true,force:true});}
 },20000);
+
+test('deleted workspaces are found by recorded directory and save history without borrowing the current project',()=>{
+  const f=fixture();
+  try{
+    const id=codexId('removed');
+    writeSession(f.state,'rollout-old.jsonl',codexRows({cwd:f.other,id}),1000);
+    writeSession(f.state,'rollout-child.jsonl',codexRows({cwd:join(f.other,'child'),id:codexId('child')}),2000);
+    const archived=join(f.env.CODEX_HOME,'archived_sessions');
+    mkdirSync(archived);
+    writeSession(archived,'rollout-archive.jsonl',codexRows({cwd:f.other,id:codexId('archived')}),0);
+    rmSync(f.other,{recursive:true});
+    const run=(...args:string[])=>output(f.env,f.project,...args,'--json');
+    expect(run('sessions').total).toBe(0);
+    expect(run('sessions','--all').total).toBe(2);
+    const list=run('sessions','--dir',f.other);
+    expect(list.sessions).toHaveLength(1);
+    expect(list.sessions[0]).toMatchObject({id,workspace:f.other,workspaceMissing:true,status:'ready'});
+    const saved=run('save','1','-t','removed');
+    const store=new Store(join(f.env.CAPSULE_HOME,'store'));
+    const image=store.image(saved.image);
+    expect(image).toMatchObject({cwd:f.other,workspaceMode:'none',content:{skills:'none'}});
+    expect(image.notes.join(' ')).toContain('original project directory');
+    expect(image.resources).toBeUndefined();
+    expect(image.git).toBeUndefined();
+    expect([...treePaths(store,image.workspace)]).toEqual([]);
+    expect(run('save',id,'--dir',f.other,'-t','by-id').image).toBe(saved.image);
+    const restored=run('load','removed','codex','--isolated-state','--into',join(f.work,'restored'));
+    expect(readFileSync(restored.session,'utf8')).toContain('I will check the evidence');
+    expect(invoke(f.env,f.project,'save','1','-w','all').status).not.toBe(0);
+    expect(existsSync(f.other)).toBe(false);
+    mkdirSync(f.other);
+    writeFileSync(join(f.other,'AGENTS.md'),'unrelated project');
+    expect(invoke(f.env,f.project,'save','1','-t','stale').status).not.toBe(0);
+    expect(store.readRef('stale')).toBeNull();
+  }finally{rmSync(f.work,{recursive:true,force:true});}
+},20000);

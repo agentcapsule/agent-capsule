@@ -12,6 +12,7 @@ interface Selection {
   workspace:string;
   session:string;
   fingerprint:SelectionStamp;
+  workspaceMissing?:boolean;
   previous?:{end:number;digest:string};
   ancestors?:SessionSelectionProof['files'];
 }
@@ -52,7 +53,7 @@ export function rememberCliRecent(rows:DiscoveredSession[],cwd=process.cwd()) {
       markChangedDuringScan(row,error);
       return null;
     }
-    return {id,harness,workspace,session,fingerprint,previous,...(ancestors.length?{ancestors}:{})};
+    return {id,harness,workspace,session,fingerprint,workspaceMissing:row.workspaceMissing,previous,...(ancestors.length?{ancestors}:{})};
   });
   const {file,directory}=listPath(cwd);
   mkdirSync(directory,{recursive:true,mode:0o700});
@@ -99,6 +100,7 @@ export async function cliRecentSelections(numbers:Iterable<number>,cwd=process.c
     const ready=batch.find(candidate=>candidate.session===row.session && candidate.id===row.id && candidate.workspace===row.workspace);
     if(!ready)throw new Error('This conversation is no longer available. Run cap sessions again.');
     const [source,...ancestors]=freezeSessionSelection(ready).files;
+    if(!!row.workspaceMissing!==!!ready.workspaceMissing)throw new SessionChangedError();
     if(row.previous && previousTurnEnd(ready)!==row.previous.end)throw new SessionChangedError();
     const expected=row.previous?listedStamp(ready.session,row.fingerprint,source.stamp,row.previous.digest):row.fingerprint;
     if(JSON.stringify(source.stamp)!==JSON.stringify(expected))throw new SessionChangedError();

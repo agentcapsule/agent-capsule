@@ -8,7 +8,7 @@ import type {DiscoveredSession} from '../../session-discovery.ts';
 import {assertStamp,fileBuffers,jsonLines,MAX_SESSION_RECORD_BYTES,stamp,writeAll} from '../../session-io.ts';
 import {openMessageOutput,type CaptureSpool} from '../../session-spool.ts';
 import type {RecordValue} from '../../types.ts';
-import {canonicalDirectory} from '../../worktree-roots.ts';
+import {sessionDirectory,workspaceMissing} from '../../worktree-roots.ts';
 import {markPreviousTurn,previousTurnNote,questionsOnlyNote} from '../../save-boundary.ts';
 import {recoverQuestions} from './questions.ts';
 import {IncompleteMirror,antigravityHumanBody,isResultType,peripheralSystemStep,orderedAntigravitySteps} from './steps.ts';
@@ -238,10 +238,11 @@ export async function discoverAntigravity(session:string,workspace:string|undefi
       throw new Error('Invalid partial Antigravity transcript path');
     return {id:basename(conversation),root:dirname(brain)};
   })():nativePath(session);
-  const indexed=readSummary(root,id),project=canonicalDirectory(indexed.workspace);
-  if(!project || !statSync(project).isDirectory() || workspace && !roots.has(project))return;
+  const indexed=readSummary(root,id),project=sessionDirectory(indexed.workspace);
+  if(!project || workspace && !roots.has(project))return;
   const before=stamp(session);
   const candidate:DiscoveredSession={harness:'antigravity',id,session,workspace:project,nativeCwd:indexed.workspace,
+    ...(workspaceMissing(project)?{workspaceMissing:true}:{}),
     ...(indexed.title?{title:indexed.title}:{}),
     updatedAtMs:Number(BigInt(before.mtimeNs)/1000000n),completedAtMs:0,version:antigravityMirrorVersion,
     association:workspace && workspace!==project?'worktree':'cwd'};

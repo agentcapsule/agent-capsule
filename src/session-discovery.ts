@@ -2,7 +2,7 @@
 import {existsSync,realpathSync,statSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
-import {worktreeRoots} from './worktree-roots.ts';
+import {sessionDirectory,worktreeRoots,workspaceMissing} from './worktree-roots.ts';
 import {singleLine} from './display-text.ts';
 import {progressTick} from './progress.ts';
 import {assertStamp,prefixDigest,SessionChangedError,stamp,type SourceStamp} from './session-io.ts';
@@ -26,6 +26,7 @@ export interface DiscoveredSession {
   /** An imported summary is useful context, never a submitted user prompt. */
   hasCompactionContext?: boolean;
   skipped?: string;
+  workspaceMissing?: boolean;
   previousTurn?: boolean;
   questionsOnly?: boolean;
   updatedAtMs?: number;
@@ -73,6 +74,7 @@ function assertSelectionStamp(path:string,before:SelectionStamp){
 }
 
 export function assertSessionUnchanged(candidate: DiscoveredSession): void {
+  if(!!candidate.workspaceMissing!==workspaceMissing(candidate.workspace))throw new SessionChangedError();
   assertSessionProofUnchanged(freezeSessionSelection(candidate));
   if(!candidate.record)getHarnessAdapter(candidate.harness).assertSourceCurrent?.(candidate.session,candidate.id);
 }
@@ -83,6 +85,12 @@ export function markChangedDuringScan(row:DiscoveredSession,error:unknown) {
   if(!(error instanceof SessionChangedError) &&
     !['ENOENT','ENOTDIR','ESTALE'].includes((error as NodeJS.ErrnoException)?.code??''))throw error;
   row.skipped='changed during scan';
+}
+
+export function sessionSearchRoot(dir:string){
+  const root=sessionDirectory(resolve(dir));
+  if(!root)throw new Error('Session directory must identify a project directory');
+  return root;
 }
 
 export function resolveWorkspace(explicit?: string, cwd = process.cwd()): {workspace: string; ascended: boolean} {
@@ -136,7 +144,7 @@ async function discoverSession(harness:Harness,source:string|IndexedSession,work
 export async function discoverSessions(workspace: string, options: DiscoveryOptions = {}): Promise<DiscoveredSession[]> {
   const env = options.env ?? process.env;
   const home = options.home ?? env.HOME ?? homedir();
-  const root = realpathSync(workspace);
+  const root = sessionSearchRoot(workspace);
   const related=worktreeRoots(root);
   const result: DiscoveredSession[] = [];
   const harnesses = options.harness ? [options.harness] : registeredHarnesses;

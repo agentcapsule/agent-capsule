@@ -3,9 +3,9 @@ import {markPreviousTurn} from '../save-boundary.ts';
 import {completeFrames} from '../zstd-frames.ts';
 // Discover persisted, completed checkpoints without loading a host or executing its configuration.
 import {
-  createReadStream, existsSync, lstatSync, statSync,
+  createReadStream, existsSync, lstatSync,
 } from 'node:fs';
-import {canonicalDirectory} from '../worktree-roots.ts';
+import {sessionDirectory,workspaceMissing} from '../worktree-roots.ts';
 import {basename,dirname,join} from 'node:path';
 import { createZstdDecompress } from '../zstd.ts';
 import {ClaudeTranscript} from '../claude-checkpoint.ts';
@@ -141,17 +141,17 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
   const updatedAtMs=indexed?.modified??Number(BigInt(before!.mtimeNs)/1000000n);
   let entry:DiscoveredSession|undefined;
   function match(cwd:unknown,id:unknown,version:unknown,runtimeRoots:unknown=[]) {
-    const native=canonicalDirectory(cwd);
+    const native=sessionDirectory(cwd);
     function related(path:string|undefined):boolean {
       if(!path)return false;
-      if(workspace===undefined)return statSync(path).isDirectory();
+      if(workspace===undefined)return true;
       return roots.has(path);
     }
-    const declared=Array.isArray(runtimeRoots)?runtimeRoots.map(canonicalDirectory).filter(related):[];
+    const declared=Array.isArray(runtimeRoots)?runtimeRoots.map(sessionDirectory).filter(related):[];
     const chosen=related(native)?native:workspace && declared.includes(workspace)?workspace:declared[0];
     if(!chosen)return;
     entry={harness,session,id:typeof id==='string'?id:basename(session),workspace:chosen,nativeCwd:typeof cwd==='string'?cwd:chosen,
-      completedAtMs:0,updatedAtMs,version:typeof version==='string'||typeof version==='number'?String(version):undefined,
+      completedAtMs:0,updatedAtMs,...(workspaceMissing(chosen)?{workspaceMissing:true}:{}),version:typeof version==='string'||typeof version==='number'?String(version):undefined,
       association:chosen!==native?'runtime_workspace_roots':chosen===workspace?'cwd':'worktree'};
     return entry;
   }
