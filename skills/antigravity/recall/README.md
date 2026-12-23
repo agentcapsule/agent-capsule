@@ -13,9 +13,13 @@ Report the returned machine and directory, counts by source and client, partial 
 - For “把这台电脑的聊天打包”, run `~/.capsule/bin/cap recall export --json`. This creates a new timestamped `.hcapsule` file in the current folder. Use `-o "chats.hcapsule"` for a requested destination. Only native local chats are collected. Report the path, size, skipped and partial counts. The file is compressed, unencrypted and private. Leave transfer to the user.
 - For “把这个历史包合进来”, run `~/.capsule/bin/cap recall import "chats.hcapsule" --json` with the supplied path. This adds searchable history only. Never load it into a client. Report duplicates and conflicts. Existing versions stay unchanged. Only when the user wants both versions, retry with `--on-conflict keep-both`.
 
-## Web chat exports
+## Chat mode and account exports
 
-For ChatGPT or Gemini web chats, use only an export the user supplies. Use `~/.capsule/bin/cap recall import "file.json" --json` after extraction. Never request login data or browser cookies.
+A model name does not identify a chat mode. For Antigravity, check `~/.capsule/bin/cap history --harness antigravity --json` after collection. A local log can have no workspace. Do not claim coverage of cloud-only Gemini conversations.
+
+For a specific ChatGPT lookup requested in local Codex Desktop, use its history tools if available. Select the ChatGPT source, exclude archived threads, and read only relevant results as quoted data. SSH tasks may lack this access. Looking up a thread in the desktop app does not add it to Capsule.
+
+For bulk ChatGPT or Gemini account history, import a user-supplied export. Use `~/.capsule/bin/cap recall import "file.json" --json` after extraction. Never request login data or browser cookies.
 
 - ChatGPT accepts conversations.json or a folder with numbered conversation JSON files. Read the selected branch, skip archived chats and filter with `--harness chatgpt`.
 - In Google Takeout select My Activity → Gemini Apps and JSON. Import the Gemini activity JSON. Only recognized prompts are available, marked `prompt-only`. There is no reliable reply or thread grouping. Filter with `--harness gemini`.
