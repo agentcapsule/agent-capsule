@@ -38,9 +38,12 @@ test('the manifest only counts current sessions and never includes text or paths
   const original=statSync(path,{bigint:true});
   await collectHistory([remote],home,local);
   expect(statSync(path,{bigint:true}).mtimeNs).toBe(original.mtimeNs);
+  const lastComplete=manifest().finished;
   session('updated','{');
   const interrupted=await collectHistory([{name:remote.name,read:()=>{throw new SourceError('interrupted');}}],home,local);
   expect(interrupted).toMatchObject({status:'partial',complete:0,partial:1});
+  expect(interrupted.sources[0].issues).toEqual({'incomplete-log':1});
+  expect(interrupted.sources[1]).toMatchObject({lastComplete,issues:{interrupted:1}});
   expect(manifest().sessions).toHaveLength(1);
   expect(manifest().sessions[0].gaps).toEqual(['incomplete-log']);
   expect(JSON.parse(readFileSync(previous,'utf8')).text).toBe('PRIVATE');

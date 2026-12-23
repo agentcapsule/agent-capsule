@@ -3,13 +3,15 @@ import {createHash,randomUUID} from 'node:crypto';
 import {hostname} from 'node:os';
 import {join} from 'node:path';
 import {capsuleHome} from '../cli-paths.ts';
+import {readObservation} from '../observation-file.ts';
 import {DatabaseSync} from '../sqlite.ts';
 import {fileBuffers} from '../session-io.ts';
-import {digest} from './messages.ts';
+import {digest,type Gap} from './messages.ts';
 import {readHistory,type SourceResult,type Session,type Problem} from './read.ts';
 
-type Failure='unreachable'|'unknown-host-key'|'authentication'|'runtime-missing'|'timeout'|'interrupted'|'invalid-stream'|
-  'ssh-unavailable'|'ssh-config'|'reader-unavailable';
+const sourceFailures=['unreachable','unknown-host-key','authentication','runtime-missing','timeout','interrupted',
+  'invalid-stream','ssh-unavailable','ssh-config','reader-unavailable'] as const;
+type Failure=typeof sourceFailures[number];
 export class SourceError extends Error {
   readonly name='HistorySourceError';
   constructor(readonly reason:Failure){super(reason);}
@@ -24,7 +26,8 @@ interface SourceReport {
   status:Status;
   complete:number;
   partial:number;
-  issues:Partial<Record<Failure|Problem['reason'],number>>;
+  issues:Partial<Record<Failure|Problem['reason']|Gap,number>>;
+  lastComplete?:string;
 }
 interface Entry extends Omit<Session,'messages'> {
   source:string;
@@ -78,6 +81,26 @@ function saveSession(root:string,source:string,session:Session):Entry{
   return {...meta,source,path:['sessions',machine,session.harness,filename].join('/'),count:messages.length,sha256};
 }
 
+// A previous receipt is only a time hint for a failed source. Never reuse
+// session entries, counts or paths from an old manifest.
+function priorSuccess(path:string,reports:SourceReport[]){
+  const missing=new Map(reports.filter(s=>s.status!=='complete').map(s=>[s.source,s]));
+  if(!missing.size)return;
+  try{
+    const bytes=readObservation(path,32*1024*1024);
+    if(!bytes)return;
+    const manifest=JSON.parse(bytes.toString('utf8'));
+    if(manifest.version!==1 || !Array.isArray(manifest.sources))return;
+    for(const source of manifest.sources){
+      const report=missing.get(source?.source);
+      if(!report)continue;
+      const time=source.status==='complete'?manifest.finished:source.lastComplete;
+      if(typeof time==='string' && time.length===24 && Number.isFinite(Date.parse(time)) &&
+         new Date(time).toISOString()===time)report.lastComplete=time;
+    }
+  }catch{/* A missing or damaged previous manifest cannot block a new run. */}
+}
+
 export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),local:Source={name:'local',read:readHistory}):Promise<Receipt>{
   mkdirSync(home,{mode:0o700,recursive:true});
   const root=directory(home,'history');
@@ -105,6 +128,7 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
             report.issues[result.reason]=(report.issues[result.reason]??0)+1;
           }else{
             sessions.push(saveSession(folder,source.name,result));
+            for(const gap of result.gaps)report.issues[gap]=(report.issues[gap]??0)+1;
             if(result.gaps.length)report.partial++;
             else report.complete++;
           }
@@ -112,7 +136,8 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
       }catch(error){
         // The standalone CLI bundler can emit separate class identities
         // for the SSH and local modules. Only accept our typed source errors.
-        if(!(error instanceof Error) || error.name!=='HistorySourceError')throw error;
+        if(!(error instanceof Error) || error.name!=='HistorySourceError' ||
+           !sourceFailures.includes((error as SourceError).reason))throw error;
         report.issues[(error as SourceError).reason]=1;
       }
       if(Object.keys(report.issues).length || report.partial)
@@ -127,7 +152,9 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     for(const result of results)if(result.status==='rejected')throw result.reason;
     const complete=sources.reduce((sum,s)=>sum+s.complete,0),partial=sessions.length-complete;
     const status=sources.every(s=>s.status==='complete')?'complete':sessions.length?'partial':'failed';
-    atomic(join(root,'manifest.json'),JSON.stringify({version:1,started,finished:new Date().toISOString(),
+    const manifest=join(root,'manifest.json');
+    priorSuccess(manifest,sources);
+    atomic(manifest,JSON.stringify({version:1,started,finished:new Date().toISOString(),
       status,complete,partial,sources,sessions,failures},null,2)+'\n');
     return {directory:root,machine:hostname(),status,complete,partial,sources};
   }finally{lock.close();}
@@ -137,5 +164,6 @@ export function historyText(receipt:Receipt){
   return ['History '+receipt.status+' on '+receipt.machine+' · '+receipt.directory,
     receipt.complete+' complete, '+receipt.partial+' partial',
     ...receipt.sources.map(row=>row.source+' · '+row.status+' · '+row.complete+' complete, '+row.partial+' partial'+
-      Object.entries(row.issues).map(([reason,n])=>' · '+reason+' ('+n+')').join(''))].join('\n');
+      Object.entries(row.issues).map(([reason,n])=>' · '+reason+' ('+n+')').join('')+
+      (row.lastComplete?' · last complete '+row.lastComplete:''))].join('\n');
 }

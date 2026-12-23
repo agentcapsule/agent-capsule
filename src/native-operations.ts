@@ -71,9 +71,9 @@ export function operations(bridge:{verify():void; activate:Activate;registerDsh:
     recall:async(cwd:string,local:boolean,host?:string)=>{
       const receipt=await collectHistory(local?[]:sshSources(host),undefined,
         {name:'local',read:()=>readHistory(process.env,cwd)});
-      const {directory,status,complete,partial}=receipt;
+      const {directory,machine,status,complete,partial}=receipt;
       const issues=receipt.sources.filter(s=>s.status!=='complete').length;
-      return {text:historyText(receipt),notice:JSON.stringify({directory,status,complete,partial,sourcesWithGaps:issues})};
+      return {text:historyText(receipt),notice:JSON.stringify({directory,machine,status,complete,partial,sourcesWithGaps:issues})};
     },
     sessions:async(options:Parameters<typeof querySessions>[0])=>{
       const {shown,candidates,total,truncated,scanLimited}=await querySessions(options);
