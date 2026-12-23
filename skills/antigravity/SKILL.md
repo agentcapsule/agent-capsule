@@ -1,6 +1,6 @@
 ---
 name: cap
-description: Collect or search conversation history (汇总、检索历史会话), list Antigravity sessions in this project, save or export the current or earlier conversations (single or multiple sessions), move a session to DSH/Codex/Pi/Claude, sync images across machines via SSH/remotes, attach a .capsule file's rules and skills, or update Agent Capsule. 支持“把这个项目接过去”“保存当前对话”“把会话存到桌面”“打包多个会话”“推到远程机器”“挂载胶囊”“更新 cap”。
+description: Collect, search or transfer chat history (汇总、检索、导入导出历史会话), list Antigravity sessions in this project, save or export the current or earlier conversations (single or multiple sessions), move a session to DSH/Codex/Pi/Claude, sync images across machines via SSH/remotes, attach a .capsule file's rules and skills, or update Agent Capsule. 支持“把这个项目接过去”“保存当前对话”“把会话存到桌面”“打包多个会话”“推到远程机器”“挂载胶囊”“更新 cap”。
 ---
 
 # Capsule
@@ -9,7 +9,7 @@ Launcher: `~/.capsule/bin/cap`
 
 Run the matching `~/.capsule/bin/cap` command directly in the current project with `--json`.
 
-When the user asks to collect conversations or look back through past chats (汇总或检索历史会话), follow [the recall instructions](recall/README.md) relative to this file.
+When the user wants to collect, browse or transfer chat history (汇总、检索、导出或导入历史会话), including a .history.capsule file, follow [the recall instructions](recall/README.md) relative to this file.
 
 ## Rules
 

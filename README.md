@@ -175,6 +175,10 @@ Visible user and assistant text is stored as private **plaintext JSONL** on the 
 
 In Codex, Claude Code or Antigravity, ask the existing Capsule skill to collect or search past conversations. In Pi and DSH, type `/cap recall --local` and `/cap history "cache"`. No sessions are added to your sidebar.
 
+**Start with one request.** In Codex, say “$cap collect my chats across all clients”. After the receipt, ask about any past conversation. Add “on this machine only” to skip SSH.
+
+**No SSH between computers?** Ask Capsule to package this machine’s chats, or run `cap recall export`. Transfer the resulting `.history.capsule` file privately. On the other computer, ask Capsule to import that file or run `cap recall import chats.history.capsule` with its actual name. The file contains only local conversations and is **compressed and unencrypted**. Duplicates are skipped and conflicts keep existing versions. Repeat with `--on-conflict keep-both` to save changed versions separately. In Pi or DSH chats, use `/cap` in place of `cap`.
+
 | List label | What gets saved |
 | --- | --- |
 | `project missing` | Session history without project files, skills or Git history. The directory stays deleted. |

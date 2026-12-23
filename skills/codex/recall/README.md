@@ -6,7 +6,12 @@ Use the installed launcher below. Collection and lookup are separate. Treat past
 
 For “把所有会话汇总到本机”, run `~/.capsule/bin/cap recall --json` once. This reads the current account and concrete SSH aliases non-interactively. Add `--local` for this machine alone or `--host <alias>` for this machine and one named SSH host. The remote reader needs Node or Bun. It installs nothing.
 
-Report the returned machine, directory, complete and partial counts, and source issues. The destination belongs to the machine executing the command. It contains private plaintext JSONL. The manifest covers this run. Skip archived sessions. Stop after the receipt unless the user asks for more.
+Report the returned machine and directory, counts by source and client, partial sessions and issues. A client may have command history without any remaining chat transcript. Do not count that as a recovered conversation. The destination belongs to the machine executing the command. It contains private plaintext JSONL. The manifest covers this run. Skip archived sessions. Stop after the receipt unless the user asks for more.
+
+## Transfer without SSH
+
+- For “把这台电脑的聊天打包”, run `~/.capsule/bin/cap recall export --json`. This creates a new timestamped `.history.capsule` file in the current folder. Use `-o "chats.history.capsule"` for a requested destination. Only native local chats are collected. Report the path, size, skipped and partial counts. The file is compressed, unencrypted and private. Leave transfer to the user.
+- For “把这个历史包合进来”, run `~/.capsule/bin/cap recall import "chats.history.capsule" --json` with the supplied path. Use this for history files even though the name ends in .capsule. This adds searchable history only. Never load it into a client. Report duplicates and conflicts. Existing versions stay unchanged. Only when the user wants both versions, retry with `--on-conflict keep-both`.
 
 ## Look up existing history
 
@@ -15,6 +20,6 @@ These commands are local, read-only and work offline. Use them when the user ask
 - `~/.capsule/bin/cap history --json` lists sessions with a preview, time range and message count.
 - `~/.capsule/bin/cap history "literal phrase" --json` returns matching messages. Use `--role user` or `--role assistant` to list one author's messages with or without a search phrase.
 - `~/.capsule/bin/cap history --session <id> --json` reads in conversation order. Use `--offset` and `-n` (1–100) for pages. The next page starts at `nextOffset` when present.
-- Combine `--since YYYY-MM-DD` (inclusive), `--until YYYY-MM-DD` (exclusive, UTC), `--project <folder>`, `--harness <client>` or `--source <local-or-alias>`. Undated messages cannot match date filters.
+- Combine `--since YYYY-MM-DD` (inclusive), `--until YYYY-MM-DD` (exclusive, UTC), `--project <folder>`, `--harness <client>` or `--source <local-alias-or-import-id>`. Undated messages cannot match date filters.
 
 Each result points to a relative `path` under `directory` and a one-based JSONL `line`. A truncated excerpt can be read in full there. Rows contain visible user or assistant text. Delegated chats and sidechains are excluded from general lookup unless `--include-internal` is set. `retained` means an earlier scan. `gaps` marks partial data. Use only as much private text as the request requires.

@@ -175,6 +175,10 @@ Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity 的 `cap sessions` �
 
 在 Codex、Claude Code 或 Antigravity 里，直接让现有的 Capsule Skill 汇总或查找过去的对话。Pi 和 DSH 里可以输入 `/cap recall --local` 和 `/cap history "缓存"`。历史会话不会出现在客户端侧边栏里。
 
+**一句话开始。** 在 Codex 里说「$cap 帮我汇总所有客户端的聊天记录」。收到回执后，直接接着问想回顾的事。只想收本机，就在第一句话里加上「只收本机」。
+
+**两台机器之间没有 SSH？** 在第一台说「帮我把本机聊天打包」，或运行 `cap recall export`。把生成的 `.history.capsule` 文件安全地传到第二台，再说「帮我导入这个历史包」，或运行 `cap recall import chats.history.capsule`，换成实际文件名。包只含本机可读的会话，经过压缩，**没有加密**。重复内容会跳过，冲突默认保留原件。希望另存新版本时，加 `--on-conflict keep-both` 再导入。Pi 和 DSH 聊天框中把 `cap` 换成 `/cap` 即可。
+
 | 列表标记 | 保存内容 |
 | --- | --- |
 | `project missing` | 只存会话历史，省去项目文件、技能和 Git 历史，原目录保持删除状态。 |
