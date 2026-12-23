@@ -7,15 +7,17 @@ import {MAX_SESSION_RECORD_BYTES} from '../session-io.ts';
 import {remotePrefix} from '../ssh-login.ts';
 import {SourceError,type Source} from './collect.ts';
 import {configuredHosts,validHost} from './hosts.ts';
-import {gaps,timestamp,type Message} from './messages.ts';
+import {gaps,projectLabel,timestamp,type Message} from './messages.ts';
 import {problems,type Problem,type SourceResult} from './read.ts';
 
 // Use the exact reader shipped with the initiating CLI, even when a remote
 // installation is stale. No remote file, shell profile or plugin is changed.
 const command=[
-  'for runtime in "$HOME/'+remotePrefix+'/runtime/bin/node" node "$HOME/.bun/bin/bun" bun; do',
-  '  "$runtime" -e \'process.exit(process.versions.bun || parseInt(process.versions.node)>=22 ? 0 : 1)\' </dev/null >/dev/null 2>&1 || continue',
-  '  case "$runtime" in *bun) exec "$runtime" run - ;; *) exec "$runtime" --input-type=module - ;; esac',
+  'for minimum in 22 20; do',
+  '  for runtime in "$HOME/'+remotePrefix+'/runtime/bin/node" node "$HOME/.bun/bin/bun" bun "$HOME/.local/bin/node" "$HOME"/.nvm/versions/node/*/bin/node; do',
+  '    "$runtime" -e \'process.exit(process.versions.bun || parseInt(process.versions.node)>=Number(process.argv[1]) ? 0 : 1)\' "$minimum" </dev/null >/dev/null 2>&1 || continue',
+  '    case "$runtime" in *bun) exec "$runtime" run - ;; *) exec "$runtime" --input-type=module - ;; esac',
+  '  done',
   'done',
   'exit 127',
 ].join('\n');
@@ -66,7 +68,9 @@ export async function* receiveHistory(input:AsyncIterable<Uint8Array>):AsyncGene
       messages.push({id:hashField(row.id),role,time:timestamp(time),text:scrubText(decoder.decode(bytes)).text,
         ...(row.sidechain===true?{sidechain:true}:{})});
     }
-    yield {harness,id,profile,gaps:frame.gaps,messages};
+    const project=projectLabel(frame.project);
+    yield {harness,id,profile,gaps:frame.gaps,messages,...(project?{project}:{}),
+      ...(frame.subagent===true?{subagent:true}:{})};
   }
 }
 

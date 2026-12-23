@@ -6,6 +6,14 @@ import {createHash} from 'node:crypto';
 
 export const digest=(...values:string[])=>createHash('sha256').update(JSON.stringify(values)).digest('hex');
 export type Message={id:string;role:'user'|'assistant';time:string|number|null;text:string;sidechain?:true};
+// Keep just the final directory component. A workspace is a search label,
+// never an instruction to traverse another directory.
+export function projectLabel(cwd:unknown){
+  if(typeof cwd!=='string')return;
+  const name=cwd.split(/[\\/]/).filter(Boolean).at(-1);
+  if(!name || name==='.' || name==='..' || name.length>200 || /[\p{Cc}\p{Cf}]/u.test(name))return;
+  try{return scrubText(name).text;}catch{return;}
+}
 export const gaps=['incomplete-log','missing-parent','missing-steps','unsupported','redaction','unreadable-index'] as const;
 export type Gap=typeof gaps[number];
 export function timestamp(value:unknown){
@@ -19,6 +27,8 @@ export class Transcript {
   readonly gaps=new Set<Gap>();
   readonly messages=new Map<string,Message>();
   id='';
+  project?:string;
+  subagent=false;
   archived=false;
   continued=false;
   rows=0;
@@ -56,6 +66,8 @@ export function codexMessages(rows:Iterable<Row>,out:Transcript){
     const p=row.payload,key=String(++out.rows);
     if(row.type==='session_meta'){
       out.id=p?.id;
+      out.project=projectLabel(p?.cwd);
+      out.subagent=!!p?.source?.subagent || p?.source==='subagent';
       out.archived=!!p?.archived;
       continue;
     }
@@ -92,6 +104,7 @@ export function claudeMessages(rows:Iterable<Row>,out:Transcript){
     if(role!=='assistant' && role!=='user' || row.isMeta || row.isCompactSummary || row.isApiErrorMessage ||
        row.isVisibleInTranscriptOnly || row.capsuleCompactionContext || row.message?.role!==role)continue;
     if(!out.id && typeof row.sessionId==='string')out.id=row.sessionId;
+    out.project??=projectLabel(row.cwd);
     const content=row.message.content;
     if(role==='user' && typeof content==='string' &&
        /^\s*<(?:local-command-(?:caveat|stdout|stderr)|command-(?:name|message)|bash-(?:input|stdout|stderr)|task-notification)>/.test(content))continue;
@@ -105,7 +118,7 @@ export function piMessages(rows:Iterable<Row>,out:Transcript){
     out.rows++;
     if(out.rows===1){
       if(row.type!=='session'||row.version>3)throw new Error('Unsupported Pi header');
-      out.id=row.id;out.archived=!!row.archived;
+      out.id=row.id;out.archived=!!row.archived;out.project=projectLabel(row.cwd);
     }else if(row.type==='message'){
       const m=row.message;
       if((m?.role==='user'||m?.role==='assistant') && !m.isMeta){
@@ -136,7 +149,7 @@ export function dshMessages(rows:Iterable<Row>,out:Transcript){
     out.rows++;
     if(out.rows===1){
       if(row.type!=='session'||row.version!==4)throw new Error('Unsupported DSH header');
-      out.id=row.id;out.archived=!!row.archived;continue;
+      out.id=row.id;out.archived=!!row.archived;out.project=projectLabel(row.cwd);continue;
     }
     let position=surface.length;
     if(row.surfaceOp && row.surfaceOp!=='append'){

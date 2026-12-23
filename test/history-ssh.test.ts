@@ -45,14 +45,19 @@ test('packaged CLI sends its reader to Node and Bun, keeps partial results and n
     mkdirSync(dir);
     symlinkSync(runtime,join(dir,name==='peer'?'node':'bun'));
   }
+  const nvm=join(root,'nvm-user','.nvm','versions','node','v20.0.0','bin');
+  mkdirSync(nvm,{recursive:true});
+  log(join(root,'nvm-user'),'nvm');
+  symlinkSync(node,join(nvm,'node'));
   writeFileSync(join(home,'.ssh','config'),'Include parts/*.conf\nHost peer laptop denied offline missing\nHost *\n');
   writeFileSync(join(home,'.ssh','parts','hosts.conf'),'Host peer\n');
   writeFileSync(join(bin,'ssh'),'#!'+shell+'\n'+[
     'set -eu',
     'case "$*" in *-oBatchMode=yes*-oStrictHostKeyChecking=yes*) ;; *) exit 91 ;; esac',
     'while [ "$1" != -- ]; do shift; done',
-    'case "$2" in denied) echo "Permission denied HIDDEN" >&2; exit 255 ;; offline) exit 255 ;; peer|laptop|missing) ;; *) exit 92 ;; esac',
+    'case "$2" in denied) echo "Permission denied HIDDEN" >&2; exit 255 ;; offline) exit 255 ;; peer|laptop|missing|nvm) ;; *) exit 92 ;; esac',
     'export HOME="$ROOT/remote" PATH="$ROOT/$2"',
+    'if [ "$2" = nvm ]; then export HOME="$ROOT/nvm-user"; fi',
     'cd "$HOME"',
     'exec "$SHELL" -c "$3"',
   ].join('\n'),{mode:0o700});
@@ -80,6 +85,7 @@ test('packaged CLI sends its reader to Node and Bun, keeps partial results and n
   expect(run('--host','-oBad').status).not.toBe(0);
   expect(run('--local','--host','peer').status).not.toBe(0);
   expect(JSON.parse(run('--host','laptop').stdout)).toMatchObject({complete:2,status:'complete'});
+  expect(JSON.parse(run('--host','nvm').stdout)).toMatchObject({complete:2,status:'complete'});
 },30000);
 
 test('standalone Node without built-in SQLite still streams file sessions and reports unsupported databases',async()=>{

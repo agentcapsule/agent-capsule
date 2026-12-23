@@ -13,11 +13,13 @@ import {sqliteRows} from '../harnesses/dsh/sqlite.ts';
 import {assertDshJsonlCurrent} from '../harnesses/dsh/storage.ts';
 import {readSummary} from '../harnesses/antigravity/index-db.ts';
 import type {IndexedSession} from '../harnesses/types.ts';
-import {antigravityMessages,claudeMessages,codexMessages,digest,dshMessages,piMessages,Transcript,type Message,type Gap} from './messages.ts';
+import {antigravityMessages,claudeMessages,codexMessages,digest,dshMessages,piMessages,projectLabel,Transcript,type Message,type Gap} from './messages.ts';
 
 export interface Session {
   harness:Harness;
   profile:string;
+  project?:string;
+  subagent?:true;
   id:string;
   messages:Message[];
   gaps:Gap[];
@@ -95,7 +97,12 @@ function antigravity(root:string,path:string,out:Transcript){
   function* steps(){for(const file of paths)yield* logRows(file,out);}
   antigravityMessages(steps(),out);
   if(lstatSync(join(root,'conversation_summaries.db'),{throwIfNoEntry:false})){
-    try{if(readSummary(root,out.id).count!==out.rows)out.gaps.add('missing-steps');}
+    try{
+      const summary=readSummary(root,out.id);
+      if(summary.count!==out.rows)out.gaps.add('missing-steps');
+      out.project=projectLabel(summary.workspace);
+      out.subagent=!!summary.parent_conversation_id || Number(summary.nesting_depth)>0;
+    }
     catch{out.gaps.add('unreadable-index');}
   }
 }
@@ -174,7 +181,8 @@ export function* readHistory(env:NodeJS.ProcessEnv=process.env,workspace=process
                 yield {harness,id,reason:out.gaps.size?'unreadable-session':'no-visible-text'};
                 continue;
               }
-              versions.push({session:{harness,profile,id,messages:[...out.messages.values()],gaps:[...out.gaps]},name});
+              versions.push({session:{harness,profile,id,messages:[...out.messages.values()],gaps:[...out.gaps],
+                ...(out.project?{project:out.project}:{}),...(out.subagent?{subagent:true}:{})},name});
             }catch(error){yield {harness,id,reason:failure(error,'unreadable-session')};}
           }
           versions.sort((a,b)=>a.session.gaps.length-b.session.gaps.length);

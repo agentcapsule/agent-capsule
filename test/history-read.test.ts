@@ -62,6 +62,16 @@ test('all profiles return only visible authored text with source time and no arc
   }
 });
 
+test('history labels delegated threads without retaining an absolute workspace',()=>{
+  const cwd=join(home,'private-parent','demo-project');
+  file('.codex/sessions/2026/01/02/rollout-branch.jsonl',[
+    {type:'session_meta',payload:{id:'branch',source:{subagent:{thread_spawn:{}}},cwd}},
+    {type:'event_msg',payload:{type:'user_message',message:'delegated task'}}]);
+  const result=scan();
+  expect(result).toMatchObject([{project:'demo-project',subagent:true}]);
+  expect(JSON.stringify(result)).not.toContain('private-parent');
+});
+
 test('508 sessions include deleted projects, first questions and the readable prefix of a broken tail',()=>{
   for(let i=0;i<507;i++)file('.pi/agent/sessions/--demo--/'+i+'.jsonl',pi('pi-'+i).slice(0,i===505?2:3));
   file('.pi/agent/sessions/--demo--/broken.jsonl',pi('tail'),'{"id":');
