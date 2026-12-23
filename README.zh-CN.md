@@ -165,7 +165,7 @@ cap move --to dsh
 
 Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity 的 `cap sessions` 默认统一仅匹配解析后的工作区及其关联 worktree 根目录，不递归匹配子目录。需要查看某个子目录时，显式使用 `cap sessions --dir ./subproject`；跨项目查找则使用 `cap sessions --all`。
 
-原项目已删除时，用 `cap sessions --dir <原项目路径>` 精确查找。忘了路径可以用 `cap sessions --all`。Capsule 只查各客户端的会话目录和索引，每个查询范围最多检查最近 500 条候选。归档会话不参与搜索。找到后按列表编号保存，例如第一行用 `cap save 1`。
+原项目已删除时，用 `cap sessions --dir ./old-project` 精确查找。忘了路径可以用 `cap sessions --all`。Capsule 只查各客户端的会话目录和索引，每个查询范围最多检查最近 500 条候选。归档会话不参与搜索。找到后按列表编号保存，例如第一行用 `cap save 1`。
 
 | 列表标记 | 保存内容 |
 | --- | --- |

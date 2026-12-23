@@ -384,7 +384,7 @@ export function replacementItems(p:RecordValue):RecordValue[] {
 // Pick a candidate cut only for an explicit new turn or cancellation. A
 // dangling tool, bad completion or arbitrary trailing row is not such a signal.
 // The retained prefix still has to pass the ordinary checkpoint validator.
-export interface CodexQuestion {text:string;timestamp:string;position?:number}
+export interface CodexQuestion {text:string;timestamp:string;position?:number;preserveNative?:boolean}
 export class CodexSaveBoundary {
   completed?:number;
   private unfinished=false;
@@ -401,7 +401,11 @@ export class CodexSaveBoundary {
     // Never replace those histories with their final user message.
     if(this.imported || !this.stopped && (this.completed!==undefined || !this.started && this.response))return;
     const question=this.submitted??this.input;
-    if(question?.text && Number.isFinite(Date.parse(question.timestamp)))return question;
+    if(question?.text && Number.isFinite(Date.parse(question.timestamp))){
+      // Legacy input-only logs are already usable. Preserve their native
+      // declarations and peripheral metadata without synthesizing events.
+      return !this.started && !this.stopped && !this.submitted?{...question,preserveNative:true}:question;
+    }
   }
   observe(row:RecordValue,position:number){
     if(!record(row?.payload))return;
@@ -491,7 +495,7 @@ export function* codexProjectionRows(path:string,onPrevious?:(end:number)=>void,
   for(const row of jsonLines(codexBuffers(path))){
     if(cutoff!==undefined && index>cutoff)break;
     if(index>0){
-      if(question && cutoff===undefined){
+      if(question && !question.preserveNative && cutoff===undefined){
         // There is no previous checkpoint. Validate the input envelope even
         // though none of the partial response will enter the saved history.
         const payload=validateCodexRow(row,false);
@@ -695,7 +699,7 @@ export function captureCodexSpool(session: string, directory: string, originalSe
     if(openTurn||pending.size)reject('CODEX_UNFLUSHED_TURN','complete or cancel the active turn before saving');
     if(lineage||checkpoint.hasImportedContext||previousTurn||aborted)checkpoint.finish(pending);
     if(question){
-      for(const row of codexQuestionRows(question)){
+      if(!question.preserveNative)for(const row of codexQuestionRows(question)){
         if(ordinal!==undefined)row.ordinal=++ordinal;
         writeAll(native,JSON.stringify(row)+'\n');
         if(row.type==='response_item')projectCodexItem(row.payload as RecordValue,pending,emit);

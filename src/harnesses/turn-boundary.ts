@@ -1,4 +1,5 @@
 import {appendFileSync,truncateSync} from 'node:fs';
+import {inspectPiEntry} from '../pi-view.ts';
 import {submittedText} from '../desktop-text.ts';
 import {boundedJson,fileBuffers,positionedRows,reverseNativeRows} from '../session-io.ts';
 import {previousTurnNote,unansweredNote} from '../save-boundary.ts';
@@ -73,7 +74,8 @@ export function piBoundary(path:string,visit?:(row:any,retained:boolean)=>void){
     if(!row||typeof row.id!=='string')return;
     if(ancestor!==undefined&&row.id!==ancestor)continue;
     if(completedAtMs===undefined && ['context_edit','compaction','branch_summary'].includes(row.type))edited=true;
-    if(completedAtMs===undefined&&row.type==='message'){
+    if(completedAtMs===undefined && row.type==='message'){
+      inspectPiEntry(row,{});
       const message=row.message;
       if(message?.role==='assistant'){
         if(!Array.isArray(message.content))return;

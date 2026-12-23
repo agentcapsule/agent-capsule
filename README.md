@@ -165,7 +165,7 @@ cap move --to dsh
 
 For Codex, Claude Code, DeepSeek Harness, Pi and Antigravity, `cap sessions` matches only the resolved workspace and its linked worktree roots by default. It does not search subdirectories. Use `cap sessions --dir ./subproject` to select a subdirectory explicitly, or `cap sessions --all` to search across projects.
 
-If the project was deleted, pass its recorded path to `cap sessions --dir <old-project>` or find it with `cap sessions --all`. Capsule searches client session stores and indexes. It excludes archived conversations and checks up to 500 recent candidates per search scope. Save the displayed number with `cap save 1` for the first row.
+If the project was deleted, pass its recorded path to `cap sessions --dir ./old-project` or find it with `cap sessions --all`. Capsule searches client session stores and indexes. It excludes archived conversations and checks up to 500 recent candidates per search scope. Save the displayed number with `cap save 1` for the first row.
 
 | List label | What gets saved |
 | --- | --- |

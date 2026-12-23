@@ -171,7 +171,7 @@ const helpSpecs: Record<string, CommandHelp> = {
       sourceOption,
       ['--grep <text>', 'Search title, first/last message, project, harness or ID'],
       ['-n, --limit <count>', 'Show at most this many rows (default 10, or 20 with -a)'],
-      ['--dir <dir>', 'Match a project or its recorded path after deletion (repeatable, excludes -a)'],
+      ['--dir <dir>', 'Match project paths, even after deletion (repeatable)'],
       ['-i, --pick', 'Interactively filter and select sessions in a terminal'],
     ],
     advanced: [
@@ -227,7 +227,7 @@ const helpSpecs: Record<string, CommandHelp> = {
       ['-p, --paths <mode>', 'keep (default), remap project and home, mask personal'],
       ['--turns <list>', 'One-based turns and ranges such as 1,3-5'],
       ['-I, --include <path>', 'Add files even with -w none. Use -X to exclude.'],
-      ['--dir <dir>', 'Search this project or save history from a deleted project'],
+      ['--dir <dir>', 'Match a current or deleted project'],
     ],
     advanced: [
       ['--from <image>', 'Derive from saved content only, by local name or digest'],
