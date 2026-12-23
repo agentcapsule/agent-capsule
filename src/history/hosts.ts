@@ -27,7 +27,8 @@ function words(line:string){
 // Only enumerate concrete Host names. Leave all connection options, jump
 // hosts and pattern matching to ssh itself. Never execute Match commands.
 export function configuredHosts(home=process.env.HOME||homedir(),
-    system=join(parse(home).root,'etc','ssh','ssh_config')){
+    system=process.platform==='win32' && process.env.ProgramData?
+      join(process.env.ProgramData,'ssh','ssh_config'):join(parse(home).root,'etc','ssh','ssh_config')){
   const hosts=new Map<string,string>();
   let incomplete=false,files=0;
   const visiting=new Set<string>();

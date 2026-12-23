@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { capsuleHome, shellWord } from './cli-paths.ts';
 import type {SkillFile} from './harnesses/integration-types.ts';
 import { DatabaseSync } from './sqlite.ts';
+import {cmdLauncher,skillLauncher} from './history/windows.ts';
 
 type Entry = {path:string; text:string; mode:number};
 type Previous = {text:string; mode:number};
@@ -50,21 +51,22 @@ function publish(entry:Entry,replace:boolean):void {
 export function setupCapsuleSkills(files:readonly SkillFile[],mode:'install'|'refresh'='install'){
   const refresh=mode==='refresh';
   const root=capsuleHome();
-  const command=join(root,'bin','cap');
+  const command=join(root,'bin',skillLauncher());
   const installed:string[]=[],existing:string[]=[];
   const result={command,installed,existing};
   const index=join(root,'skill-install.sqlite');
   const stat=lstatSync(index,{throwIfNoEntry:false});
   if(refresh && !stat?.isFile())return result;
   if(stat && !stat.isFile())throw new Error('Unexpected Capsule setup index: '+index);
-  if(!target(root,['bin'],'cap',refresh))return result;
+  if(!target(root,['bin'],skillLauncher(),refresh))return result;
   const cli=fileURLToPath(new URL('../lib/cli.js',import.meta.url));
   accessSync(cli,constants.X_OK);
   // DSH Desktop launches its host as Electron in Node mode. Its installed
   // engine also works from Codex/Claude shells with a minimal PATH.
   const nodeMode=process.versions.electron?'export ELECTRON_RUN_AS_NODE=1\n':'';
-  const invocation=' '+shellWord(cli)+' "$@"\n';
-  const launcher='#!/bin/sh\n'+nodeMode+'exec '+shellWord(process.execPath)+invocation;
+  const posix=' '+shellWord(cli)+' "$@"\n';
+  const {invocation,launcher}=process.platform==='win32'?cmdLauncher(command,process.execPath,cli,!!process.versions.electron):
+    {invocation:posix,launcher:'#!/bin/sh\n'+nodeMode+'exec '+shellWord(process.execPath)+posix};
   const entries:Entry[]=refresh?[]:[{path:command,text:launcher,mode:0o700}];
   const db=new DatabaseSync(index);
   const changed:{entry:Entry;old?:Previous}[]=[];
@@ -117,7 +119,7 @@ export function setupCapsuleSkills(files:readonly SkillFile[],mode:'install'|'re
     });
     for(const item of plan){
       const {entry,old}=item;
-      if(old?.text===entry.text && (entry.path!==command || (old.mode & 0o100)!==0)){
+      if(old?.text===entry.text && (process.platform==='win32' || entry.path!==command || (old.mode & 0o100)!==0)){
         existing.push(entry.path);
       }else{
         if(previous(entry.path)?.text!==old?.text)throw new Error('Setup destination changed: '+entry.path);

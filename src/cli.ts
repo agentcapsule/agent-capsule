@@ -26,6 +26,7 @@ import {collectHistory,historyText} from './history/collect.ts';
 import {searchHistory,searchText} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
 import {transferHistory,transferText} from './history/transfer.ts';
+import {windowsHelp} from './history/windows.ts';
 import {validHost} from './history/hosts.ts';
 import {querySessions,sessionsText,selectedSessionsText} from './cli-sessions.ts';
 import {listStoredImages,imagesText} from './cli-images.ts';
@@ -93,6 +94,15 @@ try {
     out.columns?format(value,out):JSON.stringify(value,null,2);
   const [verb, argument] = positionals;
   const command = activeCommand = commandVerb(verb);
+  if(process.platform==='win32'){
+    if(!command && !values.version || values.help && !['recall','history'].includes(command)){
+      await printOutput(windowsHelp);
+      process.exit(0);
+    }
+    if(command && !['version','recall','history','setup'].includes(command) ||
+       command==='setup' && (values.pi||values['dsh-desktop']||values['dsh-profile']))
+      throw new CliUsageError(windowsHelp);
+  }
   if(!['update','setup','history','recall'].includes(command))startUpdateNotifier({version});
   if (values.help && !verb)validateFlags(command,argument,tokens.filter(t=>t.kind!=='option'||!['help','all'].includes(t.name)));
   if (values.help) {
@@ -219,7 +229,7 @@ try {
     const setup=setupCapsule({antigravity:!!values.antigravity,skills:!!values.skills,pi:!!values.pi,
       dshProfile:values['dsh-desktop']?'desktop':requestedDshProfile});
     await printOutput(values.json?JSON.stringify(setup):setupText(setup,out));
-    if(interactive && integrationsCurrent(setup)){
+    if(process.platform!=='win32' && interactive && integrationsCurrent(setup)){
       const result=await checkUpdate({automatic:true});
       if(result.updateAvailable){
         await printOutput(setupUpdateNotice);

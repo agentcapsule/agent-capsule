@@ -68,7 +68,7 @@ That is why we built **Agent Capsule**. If `SKILL.md` is a `Dockerfile`, a **`.c
 
 ## Installation
 
-Use macOS or Linux. On Windows, install Capsule and your CLI harnesses inside the same WSL2 distribution. Desktop profiles on the Windows side require a separate handoff. WSL2 has no dedicated test receipt yet.
+Use macOS or Linux. Native Windows supports history with Node.js 22.13 or newer (Node 24 recommended). In PowerShell run `cap setup --skills`, then `cap recall --local` and `cap history`. Collect from Unix SSH hosts or exchange `.hcapsule` files between Windows PCs. Keep the default user profile directory `.capsule\history` private. Windows inherits permissions from the parent directory. Native Windows skips Pi and DSH plugin installation. Run other workflows inside WSL2.
 
 ### Option 1: Ask your Agent to install it (Recommended)
 

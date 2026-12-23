@@ -84,7 +84,7 @@ test('a refresh skips edited, missing and redirected files while updating intact
 test('rebuilding a linked checkout refreshes skills even without a version bump',()=>{
   const f=fixture();
   f.setup('--skills');
-  for(const name of ['src','integrations','runtime-pins.json','scripts/build-cli.ts','scripts/check-platform.cjs'])f.copy(name);
+  for(const name of ['src','integrations','runtime-pins.json','scripts/build-cli.ts','scripts/bin.cjs'])f.copy(name);
   f.update('Local revision');
   f.run(process.execPath,['scripts/build-cli.ts']);
   expect(read(join(f.codex,'skills','cap','SKILL.md'))).toContain('Local revision');

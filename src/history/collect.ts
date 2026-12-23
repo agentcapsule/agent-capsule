@@ -51,7 +51,7 @@ function directory(parent:string,name:string){
   if(!lstatSync(path,{throwIfNoEntry:false}))mkdirSync(path,{mode:0o700});
   const state=lstatSync(path);
   if(!state.isDirectory() || process.getuid && process.getuid()!==state.uid)throw new Error('Unsafe history directory');
-  if(state.mode&0o077)chmodSync(path,0o700);
+  if(process.platform!=='win32' && state.mode&0o077)chmodSync(path,0o700);
   return path;
 }
 
@@ -80,7 +80,7 @@ function saveSession(root:string,source:string,session:Session):Entry{
   const {entry,path,body}=prepareSession(root,source,session);
   const state=lstatSync(path,{throwIfNoEntry:false});
   let unchanged=false;
-  if(state?.isFile() && state.size===Buffer.byteLength(body) && !(state.mode&0o077)){
+  if(state?.isFile() && state.size===Buffer.byteLength(body) && (process.platform==='win32' || !(state.mode&0o077))){
     const hash=createHash('sha256');
     for(const block of fileBuffers(path))hash.update(block);
     unchanged=hash.digest('hex')===entry.sha256;

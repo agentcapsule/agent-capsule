@@ -39,7 +39,7 @@ export function checkedIndex(root:string,create=false){
   if(!stat)throw new Error('No history index yet. Run cap recall --local for this device, or cap recall to include SSH hosts.');
   if(!stat.isFile() || stat.nlink!==1 || (process.getuid && stat.uid!==process.getuid()))
     throw new Error('Unsafe history index');
-  if(create && stat.mode&0o077)chmodSync(file,0o600);
+  if(create && process.platform!=='win32' && stat.mode&0o077)chmodSync(file,0o600);
   return file;
 }
 

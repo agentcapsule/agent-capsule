@@ -68,7 +68,7 @@ https://github.com/user-attachments/assets/6635ae79-0a4d-490d-9d07-9dd327295ec6
 
 ## 安装
 
-支持 macOS 与 Linux。Windows 用户请在同一个 WSL2 发行版中安装 Capsule 和命令行客户端；Windows 桌面应用里的会话需要单独交接。WSL2 尚无专项实测记录。
+支持 macOS 与 Linux。原生 Windows 的历史功能需要 Node.js 22.13 或更新版本，推荐 Node 24。在 PowerShell 中运行 `cap setup --skills`，再用 `cap recall --local` 和 `cap history`。支持从这台电脑读取 Unix SSH 远端，也能在两台 Windows 电脑之间用 `.hcapsule` 交换历史。默认存放在当前用户的 `.capsule\history` 目录，访问权限继承自父目录。请选用私有目录。原生 Windows 暂不安装 Pi 和 DSH 插件，其他工作流请在 WSL2 中运行。
 
 ### 方式一：直接让你的 Agent 帮你装（推荐）
 

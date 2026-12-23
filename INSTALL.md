@@ -2,7 +2,7 @@
 
 Read this guide when a user asks you to install, configure, or update **Agent Capsule**. Follow the route that matches the client you are running in.
 
-Install in macOS or Linux. On Windows use a WSL2 Linux terminal, with Capsule and the target CLI installed in that distribution. Native Windows Desktop session pools are outside this installation.
+Install in macOS or Linux for all workflows. Native Windows supports history on Node.js 22.13 or newer. In PowerShell install the package with npm and run `cap setup --skills`. Open a fresh chat and ask Capsule to collect local history. For other workflows install Capsule and the target client in the same WSL2 distribution.
 
 ## Route by Host
 
