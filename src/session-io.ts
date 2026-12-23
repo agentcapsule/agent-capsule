@@ -107,6 +107,19 @@ export function* jsonLines(chunks: Iterable<Uint8Array>, maxRecordBytes = MAX_SE
   if (parts.join('').trim()) throw new Error('Session has an incomplete trailing record, flush before capture');
 }
 
+// Physical offsets include whitespace and multibyte UTF-8. Use these only on
+// uncompressed bytes, never on reserialized rows or compressed frame offsets.
+export function* positionedRows(source:Iterable<Uint8Array>){
+  let end=0;
+  function* chunks(){
+    for(const bytes of source)for(let start=0;start<bytes.length;){
+      const newline=bytes.indexOf(10,start),stop=newline<0?bytes.length:newline+1;
+      end+=stop-start;yield bytes.subarray(start,stop);start=stop;
+    }
+  }
+  for(const row of jsonLines(chunks()))yield {row,end};
+}
+
 export function boundedJson(value: unknown, subject: string): string {
   const text = JSON.stringify(value);
   if (text === undefined) throw new Error(`${subject} must be JSON`);

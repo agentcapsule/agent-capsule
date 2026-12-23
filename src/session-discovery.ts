@@ -26,6 +26,8 @@ export interface DiscoveredSession {
   /** An imported summary is useful context, never a submitted user prompt. */
   hasCompactionContext?: boolean;
   skipped?: string;
+  previousTurn?: boolean;
+  questionsOnly?: boolean;
   updatedAtMs?: number;
   association?: 'cwd' | 'worktree' | 'runtime_workspace_roots';
   /** Sessions a host explicitly marks as a subagent or sidebar helper. */

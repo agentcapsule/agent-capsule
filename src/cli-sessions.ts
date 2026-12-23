@@ -71,7 +71,8 @@ export function ageText(ms: number): string {
 
 export function sessionTitle(row:DiscoveredSession){
   const text=row.title??row.firstMessage??(row.hasCompactionContext?'Imported context':'');
-  return displayText(text).replace(/\s+/gu,' ').trim()||'—';
+  const title=displayText(text).replace(/\s+/gu,' ').trim()||'—';
+  return [row.questionsOnly?'Q&A only':'',row.previousTurn?'last completed turn':'',title].filter(Boolean).join(' · ');
 }
 
 export interface SessionListOptions {

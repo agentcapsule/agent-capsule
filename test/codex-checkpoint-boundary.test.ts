@@ -323,3 +323,19 @@ test('legacy redacted Codex ciphertext is omitted from receiver rows while archi
     expect(image.native.some(id=>store.get(id).toString().includes(damaged.encrypted_content))).toBe(true);
   }
 });
+
+test('save the last completed turn before an open or aborted Codex turn',async()=>{
+  const complete=[event('task_started'),response(text('Question')),response({
+    type:'message',role:'assistant',content:[{type:'output_text',text:'Answer'}],
+  }),event('task_complete')];
+  for(const tail of [[],[event('turn_aborted')]]){
+    const f=source([...complete,event('task_started'),response(text('Not yet answered')),call,checkpoint(),...tail]);
+    const found=await f.discover();
+    expect(found?.skipped).toBeUndefined();
+    expect(found).toMatchObject({previousTurn:true,lastMessage:'Question'});
+    const data=f.capture();
+    expect(data.notes.join(' ')).toContain('last completed turn');
+    expect([...rowsFromFile(data.nativePath)]).toEqual(f.rows.slice(0,1+complete.length));
+    expect([...rowsFromFile(data.messagesPath)].map(row=>row.content[0].text)).toEqual(['Question','Answer']);
+  }
+});

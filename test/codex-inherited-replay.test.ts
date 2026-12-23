@@ -101,3 +101,21 @@ test('inherited explicit save rejects aborted turns and conversation leaves with
     expect((await f.discover()).find(row=>row.id===f.childId)?.skipped).toBeDefined();
   }
 });
+
+test('an open inherited turn cannot replace the frozen answer with its new compaction',async()=>{
+  const f=fixture(true),end=f.rows.length;
+  f.rows.push(event('task_started'),response(text('user','Unfinished question')),codexRecord('compacted',{
+    window_number:2,replacement_history:[text('user','Unfinished summary')],resume_metadata:{},
+  }));
+  f.write();
+  const candidate=(await f.discover()).find(row=>row.id===f.childId);
+  expect(candidate?.previousTurn).toBe(true);
+  expect(candidate?.skipped).toBeUndefined();
+  const saved=f.capture(),image=f.store.image(saved.image);
+  expect(validateDistributionGraph(f.store,saved.image).size).toBeGreaterThan(0);
+  const restored=load(f.store,saved.image,join(f.root,'previous'),'codex');
+  const native=readFileSync(restored.session,'utf8');
+  expect(native.trim().split('\n')).toHaveLength(end);
+  expect(native).not.toContain('Unfinished');
+  expect(f.store.json<any>(image.view.messages.at(-1)!).content[0].text).toBe('Child answer');
+});

@@ -253,7 +253,7 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
     }
     let covered = false;
     const rows = indexed?sqliteRows(session,indexed.record):harness === 'codex'
-      ? (function*(){for(const item of codexProjectionRows(session)){covered=item.covered;yield item.row;}})()
+      ? (function*(){for(const item of codexProjectionRows(session,()=>{entry!.previousTurn=true;})){covered=item.covered;yield item.row;}})()
       : session.endsWith('.zstd') ? compressedRows(session) : rowsFromFile(session);
     let completed: number | undefined;
     let lineage: ReturnType<typeof resolveCodexLineage> | undefined;
@@ -274,7 +274,8 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
       if (harness === 'codex') {
         candidate.title=codexTitle(session,candidate.id);
         if(header.history_base!=null){
-          lineage=resolveCodexLineage(session);
+          lineage=resolveCodexLineage(session,true);
+          if(lineage.previousTurn)candidate.previousTurn=true;
           Object.defineProperty(candidate,Symbol.for('agent-capsule/session-dependencies/v1'),{value:lineage.dependencies});
         }
         validateCodexRow(first, true,!!lineage);
