@@ -1,6 +1,6 @@
 ---
 name: cap
-description: Collect conversation history locally (汇总历史会话到本机), save this Claude Code conversation, package multiple sessions, move sessions between Claude Code and DSH/Pi/Codex, sync images across machines via SSH/remotes, attach a .capsule file, save selected turns to share, or update Agent Capsule. 支持“保存当前对话”“保存到桌面”“打包多个会话”“推到远程机器”“转去 DSH”“接过 DSH/Codex 对话”“挂载胶囊”“更新 cap”。
+description: Collect or search conversation history (汇总、检索历史会话), save this Claude Code conversation, package multiple sessions, move sessions between Claude Code and DSH/Pi/Codex, sync images across machines via SSH/remotes, attach a .capsule file, save selected turns to share, or update Agent Capsule. 支持“保存当前对话”“保存到桌面”“打包多个会话”“推到远程机器”“转去 DSH”“接过 DSH/Codex 对话”“挂载胶囊”“更新 cap”。
 ---
 
 # Capsule
@@ -9,7 +9,7 @@ Launcher: `~/.capsule/bin/cap`
 
 Run the matching `~/.capsule/bin/cap` command directly in the current project with `--json`.
 
-When the user asks to collect conversation history locally (汇总历史会话到本机), follow [the recall instructions](../skills/capsule/recall/README.md) relative to this file.
+When the user asks to collect conversations or look back through past chats (汇总或检索历史会话), follow [the recall instructions](../skills/capsule/recall/README.md) relative to this file.
 
 ## Rules
 

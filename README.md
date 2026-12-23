@@ -171,6 +171,10 @@ If the project was deleted, pass its recorded path to `cap sessions --dir ./old-
 
 Visible user and assistant text is stored as private **plaintext JSONL** on the machine running the command, normally under `~/.capsule/history/`. This scan has no 500-session limit and creates no images. Check `manifest.json` for the current results and any gaps. Older files can remain when a host is offline. Use `--json` for a receipt without message text.
 
+**Find a past conversation.** Try `cap recall --local` once, then `cap history` to browse or `cap history "cache" --role user` to search your messages. Open a result with `cap history --session SESSION_ID`. Filter by project, client, SSH alias or UTC date range with `--project`, `--harness`, `--source`, `--since` and `--until` (exclusive). Results link to the original JSONL line. The private SQLite index works offline. It retains earlier results for unselected or unavailable hosts and marks them as such. Delegated chats are hidden by default.
+
+In Codex, Claude Code or Antigravity, ask the existing Capsule skill to collect or search past conversations. In Pi and DSH, type `/cap recall --local` and `/cap history "cache"`. No sessions are added to your sidebar.
+
 | List label | What gets saved |
 | --- | --- |
 | `project missing` | Session history without project files, skills or Git history. The directory stays deleted. |

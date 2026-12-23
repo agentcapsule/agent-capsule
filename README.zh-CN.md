@@ -171,6 +171,10 @@ Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity 的 `cap sessions` �
 
 用户和助手的可见正文以**明文 JSONL** 保存在执行命令的机器上，通常位于 `~/.capsule/history/`。汇总没有 500 条的限制，也不生成镜像。请妥善保管该目录。远端离线时旧文件可能仍在，本次结果与缺口以 `manifest.json` 为准。加 `--json` 可获取不含正文的回执。
 
+**查找过去的对话。** 第一次可以先用 `cap recall --local` 收集本机记录。运行 `cap history` 浏览，或用 `cap history "缓存" --role user` 查自己说过的话。拿到结果后用 `cap history --session SESSION_ID` 按原顺序阅读。可按项目名、客户端、来源和日期筛选，分别用 `--project`、`--harness`、`--source`、`--since` 和 `--until`（UTC，不含结束日）。结果可定位到 JSONL 行号。私有 SQLite 索引可离线检索，未选中或离线来源的旧记录会标明来自上次采集，默认隐藏子 Agent 任务。
+
+在 Codex、Claude Code 或 Antigravity 里，直接让现有的 Capsule Skill 汇总或查找过去的对话。Pi 和 DSH 里可以输入 `/cap recall --local` 和 `/cap history "缓存"`。历史会话不会出现在客户端侧边栏里。
+
 | 列表标记 | 保存内容 |
 | --- | --- |
 | `project missing` | 只存会话历史，省去项目文件、技能和 Git 历史，原目录保持删除状态。 |
