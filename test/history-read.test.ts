@@ -7,6 +7,11 @@ import {zstdCompressSync} from 'node:zlib';
 import {readHistory,type Session} from '../src/history/read.ts';
 import {progressChannel} from '../src/progress.ts';
 import {randomUUID} from 'node:crypto';
+import {DatabaseSync} from '../src/sqlite.ts';
+import {collectHistory} from '../src/history/collect.ts';
+import {searchHistory} from '../src/history/search.ts';
+import {exportHistory,importHistory} from '../src/history/transfer.ts';
+import {readSummary} from '../src/harnesses/antigravity/index-db.ts';
 
 let home:string;
 beforeEach(()=>{home=mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'history-fixture-'));});
@@ -59,6 +64,35 @@ test('all profiles return only visible authored text with source time and no arc
     expect(messages.map(m=>m.text)).toEqual(harness==='codex'?['question','answer','question']:['question','answer']);
     expect(messages[0].time).toBe(harness==='pi'?123:harness==='dsh'?3:time);
     expect(session.gaps).toEqual([]);
+  }
+});
+
+test('workspace-free Antigravity chats and linked prefixes remain readable without relaxing native capture',async()=>{
+  const root=join(home,'.gemini','antigravity'),base=randomUUID(),child=randomUUID(),hole=randomUUID();
+  function chat(id:string,indices:number[]){
+    file(join(root.slice(home.length+1),'brain',id,'.system_generated','logs','transcript_full.jsonl'),
+      indices.map((step_index,i)=>({step_index,source:'USER_EXPLICIT',type:'USER_INPUT',
+        content:'<USER_REQUEST>'+id+' '+i+'</USER_REQUEST>',created_at:time})));
+  }
+  chat(base,[0]);chat(child,[8,9]);chat(hole,[10,12]);
+  const db=new DatabaseSync(join(root,'conversation_summaries.db'));
+  try{
+    db.exec('CREATE TABLE conversation_summaries(conversation_id TEXT,step_count INTEGER,workspace_uris TEXT);'+
+      'CREATE TABLE conversation_parents(conversation_id TEXT,parent_id TEXT);');
+    db.prepare("INSERT INTO conversation_summaries VALUES(?,1,'[]')").run(base);
+    for(const id of [child,hole])db.prepare('INSERT INTO conversation_parents VALUES(?,?)').run(id,base);
+  }finally{db.close();}
+  expect(()=>readSummary(root,base)).toThrow();
+  const result=await collectHistory([],home,{name:'local',read:scan});
+  expect(result).toMatchObject({complete:1,partial:2});
+  expect(result.sources[0].issues).toEqual({'linked-prefix':2,'missing-steps':1});
+  const packed=await exportHistory('transfer.hcapsule',home,home,{HOME:home});
+  const target=join(home,'receiver');
+  await importHistory(packed.file,false,target);
+  for(const dir of [home,target]){
+    const parentId=searchHistory([base],{},dir).items[0].id;
+    expect(searchHistory([child],{},dir).items[0]).toMatchObject({parentId,gaps:['linked-prefix']});
+    expect(searchHistory([hole],{},dir).items[0].gaps).toContain('missing-steps');
   }
 });
 

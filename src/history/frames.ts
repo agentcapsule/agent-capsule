@@ -10,8 +10,8 @@ export function* historyFrames(results:Iterable<SourceResult>,device?:string){
   for(const result of results){
     if('reason' in result)yield frameBytes({op:'issue',...result});
     else {
-      const {messages,id,harness,profile,project,gaps,subagent}=result;
-      yield frameBytes({op:'begin',id,harness,profile,project,gaps,subagent});
+      const {messages,id,harness,profile,project,gaps,subagent,linkedParent}=result;
+      yield frameBytes({op:'begin',id,harness,profile,project,gaps,subagent,linkedParent});
       let total=0;
       for(const [index,{text,...message}] of messages.entries()){
         const bytes=Buffer.from(text);

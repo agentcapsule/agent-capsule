@@ -14,7 +14,7 @@ export function projectLabel(cwd:unknown){
   if(!name || name==='.' || name==='..' || name.length>200 || /[\p{Cc}\p{Cf}]/u.test(name))return;
   try{return scrubText(name).text;}catch{return;}
 }
-export const gaps=['incomplete-log','missing-parent','missing-steps','unsupported','redaction','unreadable-index'] as const;
+export const gaps=['incomplete-log','missing-parent','missing-steps','unsupported','redaction','unreadable-index','linked-prefix'] as const;
 export type Gap=typeof gaps[number];
 export function timestamp(value:unknown){
   if(typeof value==='string' && value.length<=64 && Number.isFinite(Date.parse(value)))return value;
@@ -32,6 +32,7 @@ export class Transcript {
   archived=false;
   continued=false;
   parents:string[]=[];
+  linkedParent?:string;
   rows=0;
   add(key:string,role:Message['role'],content:unknown,time:unknown,sidechain=false){
     let text='';
@@ -181,17 +182,22 @@ export function dshMessages(rows:Iterable<Row>,out:Transcript){
 
 export function antigravityMessages(rows:Iterable<Row>,out:Transcript){
   const seen=new Set<number>();
+  let first=Infinity;
   for(const row of rows){
     const n=row.step_index;
     if(!Number.isSafeInteger(n)||n<0||seen.has(n)){out.gaps.add('missing-steps');continue;}
     seen.add(n);
+    first=Math.min(first,n);
     if(row.source==='USER_EXPLICIT' && row.type==='USER_INPUT' && typeof row.content==='string')
       out.add(String(n),'user',antigravityHumanBody(row.content),row.created_at);
     if(row.source==='MODEL' && row.type==='PLANNER_RESPONSE' && typeof row.content==='string')
       out.add(String(n),'assistant',row.content,row.created_at);
   }
   out.rows=seen.size;
-  for(const n of seen)if(n>=seen.size)out.gaps.add('missing-steps');
+  // Linked logs use the parent's step numbering. Keep their local turns
+  // separate, point readers at the parent, and still flag interior holes.
+  if(out.linkedParent && first>0)out.gaps.add('linked-prefix');
+  for(const n of seen)if(n-(out.linkedParent?first:0)>=seen.size)out.gaps.add('missing-steps');
   const sorted=[...out.messages].sort(([a],[b])=>+a-+b);
   out.messages.clear();
   for(const [key,message] of sorted)out.messages.set(key,message);

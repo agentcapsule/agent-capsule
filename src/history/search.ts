@@ -116,6 +116,8 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
       'SELECT s.*,m.*,p.first,p.last,p.count FROM picks p JOIN sessions s ON p.sid=s.id '+
       'JOIN messages m ON m.sid=p.sid AND m.line=p.pick ORDER BY p.last DESC,s.id':
       'SELECT s.*,m.*'+from+(opts.session?' ORDER BY m.line':' ORDER BY m.at DESC,s.id,m.line');
+    const parent=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='history_links'").get()?
+      db.prepare('SELECT s.id FROM history_links l JOIN sessions s ON s.id=l.parent WHERE l.child=? AND s.source=?'):undefined;
     const seen=new Map<string,string>(),items=[];
     let skipped=0,more=false;
     for(const row of db.prepare(sql).iterate(...params) as unknown as Iterable<Row>){
@@ -128,7 +130,9 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
       if(skipped<offset){skipped++;continue;}
       if(items.length===limit){more=true;break;}
       const text=excerpt(message.text,match,opts.session?8192:240);
+      const parentId=row.harness==='antigravity'?parent?.get(row.id,row.source)?.id:undefined;
       items.push({id:row.id.slice(0,16),source:row.source,harness:row.harness,project:row.project,path:row.path,
+        ...(typeof parentId==='string'?{parentId:parentId.slice(0,16)}:{}),
         ...(row.agent?{subagent:true}:{}),...(message.sidechain?{sidechain:true}:{}),
         ...(row.source.startsWith('import:')?{importedAt:row.seen}:{}),
         ...(row.source.startsWith('import:')||row.seen===state.run?{}:{retained:true,lastSeen:row.seen}),
@@ -144,7 +148,8 @@ export function searchText(result:ReturnType<typeof searchHistory>,command='cap'
   const lines=['Local history · '+result.mode+' · '+result.directory];
   for(const item of result.items){
     lines.push([item.id,item.source,item.harness,item.project,item.last??item.time??'undated',
-      item.retained?'previous scan':'',item.subagent?'subagent':'',item.gaps?'partial':''].filter(Boolean).map(v=>displayText(String(v))).join(' · '),
+      item.retained?'previous scan':'',item.subagent?'subagent':'',item.gaps?'partial':'',
+      item.parentId?'parent '+item.parentId:''].filter(Boolean).map(v=>displayText(String(v))).join(' · '),
       '  '+item.line+'  '+item.role+'  '+displayText(item.text));
   }
   if(!result.items.length)lines.push('No matches in this local index. Check the filters or run '+command+' recall to refresh.');

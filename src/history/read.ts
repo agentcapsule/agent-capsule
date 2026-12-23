@@ -11,7 +11,7 @@ import {harnessHomes,registeredHarnesses,type Harness} from '../harnesses/catalo
 import {getHarnessAdapter} from '../harnesses/registry.ts';
 import {sqliteRows} from '../harnesses/dsh/sqlite.ts';
 import {assertDshJsonlCurrent} from '../harnesses/dsh/storage.ts';
-import {readSummary} from '../harnesses/antigravity/index-db.ts';
+import {readHistorySummary} from '../harnesses/antigravity/index-db.ts';
 import type {IndexedSession} from '../harnesses/types.ts';
 import {antigravityMessages,claudeMessages,codexMessages,digest,dshMessages,piMessages,projectLabel,Transcript,type Message,type Gap} from './messages.ts';
 
@@ -22,6 +22,7 @@ export interface Session {
   subagent?:true;
   localVersion?:string;
   localOwner?:string;
+  linkedParent?:string;
   localParents?:{key:string;version:string}[];
   id:string;
   messages:Message[];
@@ -99,16 +100,19 @@ function antigravity(root:string,path:string,out:Transcript){
   const dir=dirname(path);
   const paths=chunk?readdirSync(dir).filter(f=>/^\d+\.jsonl$/.test(f)).sort((a,b)=>parseInt(a)-parseInt(b)).map(f=>join(dir,f)):[path];
   function* steps(){for(const file of paths)yield* logRows(file,out);}
-  antigravityMessages(steps(),out);
+  let count:number|undefined;
   if(lstatSync(join(root,'conversation_summaries.db'),{throwIfNoEntry:false})){
     try{
-      const summary=readSummary(root,out.id);
-      if(summary.count!==out.rows)out.gaps.add('missing-steps');
+      const summary=readHistorySummary(root,out.id);
+      count=summary.count;
+      out.linkedParent=summary.parent;
       out.project=projectLabel(summary.workspace);
-      out.subagent=!!summary.parent_conversation_id || Number(summary.nesting_depth)>0;
+      out.subagent=!!summary.subagent;
     }
     catch{out.gaps.add('unreadable-index');}
   }
+  antigravityMessages(steps(),out);
+  if(count!==undefined && count!==out.rows)out.gaps.add('missing-steps');
 }
 
 function project(harness:Harness,root:string,source:string|IndexedSession){
@@ -236,6 +240,7 @@ export function* readHistory(env:NodeJS.ProcessEnv=process.env,workspace=process
               if(out.gaps.size || parents.some(p=>!p.version))localVersion=undefined;
               versions.push({session:{harness,profile,id,messages:[...out.messages.values()],gaps:[...out.gaps],
                 ...(localVersion?{localVersion,...(parents.length?{localParents:parents}:{})}:{}),
+                ...(out.linkedParent?{linkedParent:digest(profile,out.linkedParent)}:{}),
                 ...(out.project?{project:out.project}:{}),...(out.subagent?{subagent:true}:{})},name});
             }catch(error){yield {harness,id,reason:failure(error,'unreadable-session')};}
           }

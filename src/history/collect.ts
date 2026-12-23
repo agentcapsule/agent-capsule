@@ -7,7 +7,7 @@ import {readObservation} from '../observation-file.ts';
 import {DatabaseSync} from '../sqlite.ts';
 import {fileBuffers} from '../session-io.ts';
 import {digest,gaps,projectLabel,type Gap} from './messages.ts';
-import {beginIndex} from './index.ts';
+import {beginIndex,sessionPath} from './index.ts';
 import {readHistory,type SourceResult,type Session,type Problem,type Reuse} from './read.ts';
 
 const sourceFailures=['unreachable','unknown-host-key','authentication','runtime-missing','timeout','interrupted',
@@ -66,13 +66,13 @@ function atomic(path:string,body:string){
 export function prepareSession(root:string,source:string,session:Session){
   const {messages,...meta}=session;
   // Source names and native IDs never become path components.
-  const machine=digest(source);
+  const relative=sessionPath(source,session.harness,session.profile,session.id);
+  const [_,machine,,filename]=relative.split('/');
   const folder=directory(directory(root,machine),session.harness);
-  const filename=digest(session.profile,session.id)+'.jsonl';
   const path=join(folder,filename);
   const body=messages.map(m=>JSON.stringify(m)+'\n').join('');
   const sha256=createHash('sha256').update(body).digest('hex');
-  const entry:Entry={...meta,source,path:['sessions',machine,session.harness,filename].join('/'),count:messages.length,sha256};
+  const entry:Entry={...meta,source,path:relative,count:messages.length,sha256};
   return {entry,path,body};
 }
 

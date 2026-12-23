@@ -6,6 +6,8 @@ import type {Entry} from './collect.ts';
 import {digest,type Message} from './messages.ts';
 
 export const indexName='index.sqlite';
+export const sessionPath=(source:string,harness:string,profile:string,id:string)=>
+  ['sessions',digest(source),harness,digest(profile,id)+'.jsonl'].join('/');
 export const normalize=(value:string)=>value.normalize('NFKC').toLowerCase().replace(/ς/g,'σ');
 
 // Overlapping pairs cover two-character Chinese queries and substrings of
@@ -48,6 +50,7 @@ export function beginIndex(root:string,run:string){
   try{
     db.exec('PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA busy_timeout=5000; BEGIN IMMEDIATE');
     db.exec('CREATE TABLE IF NOT EXISTS state (version INTEGER PRIMARY KEY,run TEXT,fts INTEGER);'+
+      'CREATE TABLE IF NOT EXISTS history_links (child TEXT PRIMARY KEY,parent TEXT);'+
       'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, harness TEXT, project TEXT, '+
       'agent INTEGER,path TEXT UNIQUE,sha TEXT,seen TEXT,gaps TEXT);'+
       'CREATE INDEX IF NOT EXISTS content ON sessions(harness,sha);'+
@@ -70,10 +73,14 @@ export function beginIndex(root:string,run:string){
     const exists=db.prepare('SELECT sha FROM sessions WHERE id=?');
     const dropPairs=fts?db.prepare('DELETE FROM pairs WHERE rowid IN (SELECT rowid FROM messages WHERE sid=?)'):undefined;
     const dropRows=db.prepare('DELETE FROM messages WHERE sid=?');
+    const link=db.prepare('INSERT OR REPLACE INTO history_links VALUES(?,?)');
+    const unlink=db.prepare('DELETE FROM history_links WHERE child=?');
     const clear=(id:string)=>{dropPairs?.run(id);dropRows.run(id);};
     const add=(entry:Entry,messages:Message[])=>{
       const id=digest(entry.path);
       const old=exists.get(id);
+      if(entry.linkedParent)link.run(id,digest(sessionPath(entry.source,entry.harness,entry.profile,entry.linkedParent)));
+      else if(old)unlink.run(id);
       insertSession.run(id,entry.source,entry.harness,entry.project??null,Number(!!entry.subagent),entry.path,
         entry.sha256,run,JSON.stringify(entry.gaps));
       if(old?.sha===entry.sha256)return;
@@ -100,6 +107,7 @@ export function beginIndex(root:string,run:string){
       for(const source of completeSources??[]){
         for(const row of db.prepare('SELECT id FROM sessions WHERE source=? AND seen<>?').all(source,run)){
           clear(String(row.id));
+          unlink.run(row.id);
           db.prepare('DELETE FROM sessions WHERE id=?').run(row.id);
         }
       }

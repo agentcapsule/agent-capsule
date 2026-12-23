@@ -72,6 +72,7 @@ export async function* receiveHistory(input:AsyncIterable<Uint8Array>,origin?:(d
     }
     const project=projectLabel(frame.project);
     yield {harness,id,profile,gaps:frame.gaps,messages,...(project?{project}:{}),
+      ...(harness==='antigravity' && frame.linkedParent!==undefined?{linkedParent:hashField(frame.linkedParent)}:{}),
       ...(frame.subagent===true?{subagent:true}:{})};
   }
 }
