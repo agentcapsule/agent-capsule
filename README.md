@@ -201,7 +201,9 @@ In both `cap save` and `/cap save`, the optional positional argument selects ses
 
 A range such as `cap save 1-3 -t review` also uses the last list. `cap load review` restores all members, preferring each original harness when installed and available to receive. `cap export review` writes `./review.capsule`. `cap import review.capsule` adds a suffix like `-2` if the name is taken. Use `-f` to replace the existing archive or name.
 
-`cap pull paper --from backup` fetches an image already saved on the SSH host. If the remote CLI is missing, an interactive pull asks before installing it. Scripts and `--json` can opt in with `cap pull paper --from backup --install-remote`. This requires Node.js 22+ and npm on the remote SSH path. It installs the local CLI version under `~/.local/share/agent-capsule/ssh` without changing the shell or configuring integrations. If the host only has a session, first run `cap save -t paper` there. The private installation's launcher is `~/.local/share/agent-capsule/ssh/bin/cap`.
+`cap push paper --to backup` can send the first image to an empty SSH host. `cap pull paper --from backup` fetches an existing image. If the remote host only has a session, save it there first with `cap save -t paper`.
+
+Both commands ask before installing a missing remote CLI. Scripts and `--json` can authorize installation with `cap push paper --to backup --install-remote` or `cap pull paper --from backup --install-remote`. Installation requires Node.js 22+ and npm on the remote SSH path. It installs the local CLI version under `~/.local/share/agent-capsule/ssh` without changing shell settings or configuring integrations. To run it on the host, use `~/.local/share/agent-capsule/ssh/bin/cap`.
 
 A pathless SSH URL selects the library shown by the remote user's `cap images`. An explicit URL path selects a different library. Targets can also be an SSH Host entry or an explicit local directory like `./shared`. Use `cap remote ls` to check global aliases and `cap remote rm backup` to remove one. See the [offline walkthrough](examples/quickstart/README.md).
 
