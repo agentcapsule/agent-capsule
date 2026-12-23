@@ -27,6 +27,7 @@ test('the manifest only counts current sessions and never includes text or paths
   const remote={...local,name:'ssh:demo'};
   const receipt=await collectHistory([remote],home,local);
   expect(receipt).toMatchObject({directory:folder,status:'complete',complete:2,partial:0});
+  expect(receipt.sources.map(r=>r.clients.pi)).toEqual(Array(2).fill({sessions:1,messages:1,skipped:0}));
   expect(JSON.stringify(receipt)).not.toContain('PRIVATE');
   expect(JSON.stringify(manifest())).not.toContain('PRIVATE');
   expect(JSON.stringify(manifest())).not.toContain(home);

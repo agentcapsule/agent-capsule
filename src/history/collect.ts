@@ -24,6 +24,7 @@ export interface Source {
 type Status='complete'|'partial'|'failed';
 interface SourceReport {
   source:string;
+  clients:Partial<Record<Session['harness'],{sessions:number;messages:number;skipped:number}>>;
   status:Status;
   complete:number;
   partial:number;
@@ -152,15 +153,19 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     const current=index=beginIndex(root,started);
     const sources:SourceReport[]=[];
     const run=async (source:Source)=>{
-      const report:SourceReport={source:source.name,status:'complete',complete:0,partial:0,issues:{}};
+      const report:SourceReport={source:source.name,status:'complete',complete:0,partial:0,issues:{},clients:{}};
       sources.push(report);
       try{
         for await(const result of source.read()){
+          const client=report.clients[result.harness]??={sessions:0,messages:0,skipped:0};
           if('reason' in result){
+            client.skipped++;
             failures.push({...result,source:source.name});
             report.issues[result.reason]=(report.issues[result.reason]??0)+1;
           }else{
             const entry=saveSession(folder,source.name,result);
+            client.sessions++;
+            client.messages+=entry.count;
             current.add(entry,result.messages);
             sessions.push(entry);
             for(const gap of result.gaps)report.issues[gap]=(report.issues[gap]??0)+1;
@@ -204,6 +209,8 @@ export function historyText(receipt:Receipt,command='cap'){
     receipt.complete+' complete, '+receipt.partial+' partial',
     ...receipt.sources.map(row=>row.source+' · '+row.status+' · '+row.complete+' complete, '+row.partial+' partial'+
       Object.entries(row.issues).map(([reason,n])=>' · '+reason+' ('+n+')').join('')+
-      (row.lastComplete?' · last complete '+row.lastComplete:'')),
+      (row.lastComplete?' · last complete '+row.lastComplete:'')+
+      Object.entries(row.clients).map(([name,c])=>'\n  '+name+' · '+c.sessions+' sessions · '+c.messages+
+        ' messages'+(c.skipped?' · '+c.skipped+' skipped':'')).join('')),
     ...(receipt.complete+receipt.partial?['Browse with '+command+' history, or search with '+command+' history "words".']:[])].join('\n');
 }
