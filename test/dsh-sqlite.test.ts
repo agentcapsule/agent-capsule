@@ -119,7 +119,35 @@ test('DSH SQLite pins one session through WAL commits, numbered selection and ca
     workspaceMode:'none',ref:'stale'})).toThrow('Session changed');
   expect(store.readRef('stale')).toBeNull();
   f.add(2,6,'turn/start',{turn:3});
-  expect((await f.discover(true)).find(row=>row.id==='second')?.skipped).toContain('open turn');
+  expect((await f.discover()).find(row=>row.id==='second')).toMatchObject({
+    previousTurn:true,lastMessage:'the selected session advanced',completedAtMs:205,
+  });
+});
+
+test('numbered DSH SQLite saves restore only the completed prefix of an open or canceled session',()=>{
+  const f=fixture();
+  f.session(1,'other');f.turn(1,0,'unrelated');
+  f.session(2,'active');f.turn(2,0,'retained',1);
+  f.add(2,3,'turn/start',{turn:2});
+  f.add(2,4,'user/message',{id:'u2',role:'user',source:{kind:'user'},content:[{type:'text',text:'pending'}]});
+  for(const state of ['open','aborted']){
+    if(state==='aborted')f.add(2,5,'turn/end',{turn:2,reason:{kind:state}});
+    const list=f.cli('sessions');
+    expect(list.status,list.stderr).toBe(0);
+    expect(JSON.parse(list.stdout).sessions[0]).toMatchObject({
+      id:'active',status:'ready',previousTurn:true,lastMessage:'retained',
+    });
+    const saved=f.cli('save','1','-w','none','-t',state);
+    expect(saved.status,saved.stderr).toBe(0);
+    expect(JSON.parse(saved.stdout).notes.join(' ')).toContain('last completed turn');
+    const loaded=f.run('load',state,'dsh','--isolated-state','--into',join(f.root,state));
+    expect(loaded.status,loaded.stderr).toBe(0);
+    const native=readFileSync(JSON.parse(loaded.stdout).session,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+    expect(native.map(row=>row.type)).toEqual(['session','turn/start','user/message','turn/end']);
+    expect(native[2].data.content[0].text).toBe('retained');
+    expect(native[3].data.reason.kind).toBe('completed');
+    expect(f.db.prepare('SELECT count(*) AS n FROM events WHERE segment_id=2').get()?.n).toBe(state==='open'?5:6);
+  }
 });
 
 test('DSH SQLite fork includes the inherited prefix and excludes later parent events',async()=>{

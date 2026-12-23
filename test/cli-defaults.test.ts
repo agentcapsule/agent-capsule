@@ -138,7 +138,7 @@ test('numbered saves follow an appending open turn only while the same completed
     const saved=invoke('save','1','-t','previous','-w','none','--json');
     expect(saved.status,saved.stderr).toBe(0);
     expect(JSON.parse(saved.stdout).notes.join(' ')).toContain('last completed turn');
-    const loaded=invoke('load','previous','--to','codex','--json');
+    const loaded=invoke('load','previous','--to','codex','--isolated-state','--into',join(root,'copy'),'--json');
     expect(loaded.status,loaded.stderr).toBe(0);
     expect(readFileSync(JSON.parse(loaded.stdout).session,'utf8')).not.toContain('Unanswered question');
     writeFileSync(file,open.replace('evidence','contents')+event('token_count'));
