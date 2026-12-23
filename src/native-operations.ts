@@ -1,6 +1,7 @@
 // Plain data is the boundary between a desktop host and its filesystem worker.
 import {randomUUID} from 'node:crypto';
 import {homedir} from 'node:os';
+import {fileURLToPath} from 'node:url';
 import {join,resolve} from 'node:path';
 import {existsSync,readdirSync} from 'node:fs';
 import {fork, load, save, saveCollection, type LoadOptions, type SaveOptions} from './image.ts';
@@ -10,6 +11,7 @@ import {assertDistributionRef} from './distribution.ts';
 import {createBundle,unbundle} from './bundle.ts';
 import {transferImage} from './image-transfer.ts';
 import {collectHistory,historyText} from './history/collect.ts';
+import {searchHistory,searchText} from './history/search.ts';
 import {readHistory} from './history/read.ts';
 import {sshSources} from './history/ssh.ts';
 import {grab} from './chat-pull.ts';
@@ -68,12 +70,16 @@ async function archive(store:Store,image:string,options:Archive){
 export function operations(bridge:{verify():void; activate:Activate;registerDsh:NonNullable<HostGrabOptions['registerDsh']>}) {
   return {
     recent,
+    history:(args:string[],values:Record<string,unknown>)=>searchText(searchHistory(args,values),'/cap'),
     recall:async(cwd:string,local:boolean,host?:string)=>{
       const receipt=await collectHistory(local?[]:sshSources(host),undefined,
         {name:'local',read:()=>readHistory(process.env,cwd)});
       const {directory,machine,status,complete,partial}=receipt;
       const issues=receipt.sources.filter(s=>s.status!=='complete').length;
-      return {text:historyText(receipt),notice:JSON.stringify({directory,machine,status,complete,partial,sourcesWithGaps:issues})};
+      const cli=fileURLToPath(new URL('../lib/cli.js',import.meta.url));
+      const lookup={cli,args:['history','--json'],help:['history','--help'],read:['history','--session','<id>','--json']};
+      return {text:historyText(receipt,'/cap'),notice:JSON.stringify({directory,machine,status,complete,partial,
+        sourcesWithGaps:issues,lookup})};
     },
     sessions:async(options:Parameters<typeof querySessions>[0])=>{
       const {shown,candidates,total,truncated,scanLimited}=await querySessions(options);

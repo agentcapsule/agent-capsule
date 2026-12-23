@@ -14,6 +14,7 @@ import type {RegisterDsh} from '../src/desktop-restore.ts';
 import {harnessId,isHarness,requireReceiver,restorableHarnesses,type Harness} from '../src/harnesses/catalog.ts';
 import type {CaptureRecords,load} from '../src/image.ts';
 import {validHost} from '../src/history/hosts.ts';
+import {historyFlags,lookupStrings} from '../src/history/options.ts';
 import {resolveTarget} from '../src/remotes.ts';
 import {resolveWorkspace,type DiscoveredSession} from '../src/session-discovery.ts';
 import {assertHash,Store} from '../src/store.ts';
@@ -38,8 +39,8 @@ interface ChatHost {
 }
 
 export const chatCommandDescription='Save, move, share, load or collect Capsule sessions';
-export const chatPrimaryCommands=['sessions','recall','images','image','save','load','move','export','import','rm','remote','audit','update','help'] as const;
-export const chatCommands=['sessions','recall','images','image','save','load','move','export','import','rm','remote','push','pull','setup','update',
+export const chatPrimaryCommands=['sessions','recall','history','images','image','save','load','move','export','import','rm','remote','audit','update','help'] as const;
+export const chatCommands=['sessions','recall','history','images','image','save','load','move','export','import','rm','remote','push','pull','setup','update',
   'plan','fork','inspect','diff','audit','store','status','help'];
 
 export function chatHelp(harness:'pi'|'dsh',all=false):string{
@@ -47,6 +48,8 @@ export function chatHelp(harness:'pi'|'dsh',all=false):string{
     'Capsule — save, move, share, or load sessions (zero model tokens).',
     'Core workflow:',
     '  /cap recall [--local | --host <alias>] · Collect local and SSH conversations here',
+    '  /cap history [text] [--role user|assistant] [--since YYYY-MM-DD] · Search offline',
+    '  /cap history --session <id> [-n <limit>] [--offset <n>] · Read in order',
     '  /cap sessions [-a] [--harness <id>] [--grep <text>]',
     '  /cap images · /cap image ls|rm|rename <old> <new> [-f]',
     workflowHelp.split('\n').slice(0,6).join('\n'),
@@ -113,6 +116,8 @@ function parse(text:string){
   const argv=words(text).map(token=>token==='-rn'?'--recent':token);
   const {positionals:[raw='',...args],values,tokens}=parseArgs({args:argv,allowPositionals:true,tokens:true,options:{
     tag:{type:'string',short:'t'},local:{type:'boolean'},
+    since:{type:'string'},until:{type:'string'},offset:{type:'string'},source:{type:'string'},
+    project:{type:'string'},role:{type:'string'},session:{type:'string'},
     ...workflowFlags,store:{type:'string'},resources:{type:'string'},target:{type:'string'},to:{type:'string'},
     from:{type:'string'},host:{type:'string'},image:{type:'string'},harness:{type:'string'},ref:{type:'string'},expected:{type:'string'},
     dir:{type:'string',multiple:true},grep:{type:'string'},limit:{type:'string',short:'n'},recent:{type:'string'},
@@ -136,11 +141,12 @@ function parse(text:string){
     if(typeof value==='string')values[flag]=harnessId(value)??value;
   }
   const allowed:Record<string,string[]>={
+    ...Object.fromEntries([...lookupStrings,'session'].map(key=>[key,['history']])),
     resources:['plan','save','fork','move'],target:['load','move','migrate'],to:['load','move','migrate','push','sync'],
-    from:['save','move','pull','sync'],host:['move','recall'],local:['recall'],image:['move'],harness:['sessions','save','move'],dir:['sessions','save','move','plan','load'],
+    from:['save','move','pull','sync'],host:['move','recall'],local:['recall'],image:['move'],harness:['sessions','save','move','history'],dir:['sessions','save','move','plan','load'],
     expected:['push','pull','import','sync'],ref:['sync','save','import','move','push','pull','load','fork'],input:['import'],
-    ...Object.fromEntries(['grep','include-internal'].map(key=>[key,['sessions']])),
-    limit:['sessions','save'],recent:['save'],force:['save','export','import','image'],all:['sessions','help'],
+    grep:['sessions'],'include-internal':['sessions','history'],
+    limit:['sessions','save','history'],recent:['save'],force:['save','export','import','image'],all:['sessions','help'],
     ...Object.fromEntries(['estimate-cas','large-file-bytes'].map(key=>[key,['plan']])),
     ...Object.fromEntries(['output','out','base'].map(key=>[key,['save','export']])),
     ...Object.fromEntries(['here','in-place','isolated-state'].map(key=>[key,['load','move']])),
@@ -165,6 +171,10 @@ export async function chatCommand(text:string,host:ChatHost):Promise<string>{
   activeRunLog()?.identify(verb);
   const {cwd,id,harness,selections,registerDsh}=host;
   const path=(value:string)=>value==='~'?homedir():resolve(cwd,value.startsWith('~/')?join(homedir(),value.slice(2)):value);
+  if(action==='history'){
+    if(Object.keys(values).some(key=>!historyFlags.includes(key)))throw new Error('Usage: /cap history [text] [--session <id>]');
+    return hostRequest('history',[args,values]);
+  }
   if(action==='recall'){
     if(args.length || Object.keys(values).some(key=>key!=='host' && key!=='local') ||
        values.host!==undefined && (values.local || !validHost(values.host)))

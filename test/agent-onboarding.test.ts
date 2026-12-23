@@ -213,6 +213,9 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
         expect(receipt).not.toContain('Fix login redirect');
         expect(JSON.parse(notices.at(-1)!)).toMatchObject({directory,complete:1,partial:0,status:'complete'});
         expect(JSON.parse(readFileSync(join(directory,'manifest.json'),'utf8')).sessions).toHaveLength(1);
+        expect(JSON.parse(notices.at(-1)!).lookup.args).toEqual(['history','--json']);
+        expect(await run('history "login redirect" --role user',host)).toContain('Fix login redirect');
+        await expect(run('history --host other',host)).rejects.toThrow();
         await expect(run('recall --local --host other',host)).rejects.toThrow('Usage');
       }
       expect(notices).toHaveLength(2);

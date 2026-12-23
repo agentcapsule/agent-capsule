@@ -44,4 +44,8 @@ try{
   assert.equal(adapter.requests.length,2);
   assert(!b.includes(dir));
   assert(a.includes(dir));assert(!a.includes('HIDDEN_DETAIL'));
+  assert(a.includes('lookup'));
+  const lookup=await ctx.commands.execute(agent,'/cap history "HIDDEN_DETAIL" --role user',[],new AbortController().signal);
+  assert(lookup.result.text.includes('HIDDEN_DETAIL'));
+  assert.equal(adapter.requests.length,2);
 }finally{await ctx.fiber.dispose();}

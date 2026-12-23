@@ -65,6 +65,8 @@ export async function chatPiCases(root: string, host: PiHost, notifications: Not
   const next=JSON.stringify(payloads.at(-1));
   assert(next.includes(join(process.env.CAPSULE_HOME!,'history')));
   assert(!next.includes('Review the paper'));
+  assert(next.includes('lookup'));
+  assert((await command('/cap history "review the paper" --role user')).includes('Review the paper'));
   const scope=await command('/cap sessions --harness codex');
   assert(!scope.includes('Review the paper'),scope);
   const listing=await command('/cap sessions -a --grep "review the paper" --harness codex -n 1');

@@ -23,6 +23,7 @@ import * as render from './cli-render.ts';
 import {terminal,displayText,type Display} from './cli-ui.ts';
 import {renderMainHelp,commandHelp} from './cli-help.ts';
 import {collectHistory,historyText} from './history/collect.ts';
+import {searchHistory,searchText} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
 import {validHost} from './history/hosts.ts';
 import {querySessions,sessionsText,selectedSessionsText} from './cli-sessions.ts';
@@ -91,7 +92,7 @@ try {
     out.columns?format(value,out):JSON.stringify(value,null,2);
   const [verb, argument] = positionals;
   const command = activeCommand = commandVerb(verb);
-  if(command!=='update' && command!=='setup')startUpdateNotifier({version});
+  if(!['update','setup','history','recall'].includes(command))startUpdateNotifier({version});
   if (values.help && !verb)validateFlags(command,argument,tokens.filter(t=>t.kind!=='option'||!['help','all'].includes(t.name)));
   if (values.help) {
     await printOutput((verb === undefined ? renderMainHelp({...out,all:!!values.all}) : commandHelp(command,!!values.all,out.columns,out.color)).trimEnd());
@@ -126,6 +127,11 @@ try {
     if (value !== undefined && !isHarness(value)) throw new CliUsageError(`Invalid --${name}`);
     return value;
   };
+  if(command==='history'){
+    const result=searchHistory(positionals.slice(1),values);
+    await printOutput(values.json?JSON.stringify(result):searchText(result));
+    process.exit(0);
+  }
   if(command==='recall'){
     const host=optional('host');
     if(argument!==undefined || host!==undefined && (values.local||!validHost(host)))

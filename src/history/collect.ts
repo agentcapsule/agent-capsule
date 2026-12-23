@@ -6,7 +6,8 @@ import {capsuleHome} from '../cli-paths.ts';
 import {readObservation} from '../observation-file.ts';
 import {DatabaseSync} from '../sqlite.ts';
 import {fileBuffers} from '../session-io.ts';
-import {digest,type Gap} from './messages.ts';
+import {digest,gaps,type Gap} from './messages.ts';
+import {beginIndex} from './index.ts';
 import {readHistory,type SourceResult,type Session,type Problem} from './read.ts';
 
 const sourceFailures=['unreachable','unknown-host-key','authentication','runtime-missing','timeout','interrupted',
@@ -29,7 +30,7 @@ interface SourceReport {
   issues:Partial<Record<Failure|Problem['reason']|Gap,number>>;
   lastComplete?:string;
 }
-interface Entry extends Omit<Session,'messages'> {
+export interface Entry extends Omit<Session,'messages'> {
   source:string;
   path:string;
   count:number;
@@ -111,12 +112,14 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
   const state=lstatSync(marker);
   if(!state.isFile() || state.nlink!==1)throw new Error('Unsafe history lock');
   const lock=new DatabaseSync(marker);
+  let index:ReturnType<typeof beginIndex>|undefined;
   try{
     try{lock.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');}
     catch{throw new Error('Could not lock history. Check for another running collection.');}
     const sessions:Entry[]=[],failures:(Problem&{source:string})[]=[];
     const folder=directory(root,'sessions');
     const started=new Date().toISOString();
+    const current=index=beginIndex(root,started);
     const sources:SourceReport[]=[];
     const run=async (source:Source)=>{
       const report:SourceReport={source:source.name,status:'complete',complete:0,partial:0,issues:{}};
@@ -127,7 +130,9 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
             failures.push({...result,source:source.name});
             report.issues[result.reason]=(report.issues[result.reason]??0)+1;
           }else{
-            sessions.push(saveSession(folder,source.name,result));
+            const entry=saveSession(folder,source.name,result);
+            current.add(entry,result.messages);
+            sessions.push(entry);
             for(const gap of result.gaps)report.issues[gap]=(report.issues[gap]??0)+1;
             if(result.gaps.length)report.partial++;
             else report.complete++;
@@ -154,16 +159,21 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     const status=sources.every(s=>s.status==='complete')?'complete':sessions.length?'partial':'failed';
     const manifest=join(root,'manifest.json');
     priorSuccess(manifest,sources);
+    // A damaged tail is a partial conversation, not an incomplete directory
+    // walk. An enumerated source can retire obsolete paths in this case too.
+    current.finish(sources.filter(s=>!Object.keys(s.issues).some(reason=>
+      reason!=='no-visible-text' && !gaps.includes(reason as Gap))).map(s=>s.source));
     atomic(manifest,JSON.stringify({version:1,started,finished:new Date().toISOString(),
       status,complete,partial,sources,sessions,failures},null,2)+'\n');
     return {directory:root,machine:hostname(),status,complete,partial,sources};
-  }finally{lock.close();}
+  }finally{try{index?.close();}finally{lock.close();}}
 }
 
-export function historyText(receipt:Receipt){
+export function historyText(receipt:Receipt,command='cap'){
   return ['History '+receipt.status+' on '+receipt.machine+' · '+receipt.directory,
     receipt.complete+' complete, '+receipt.partial+' partial',
     ...receipt.sources.map(row=>row.source+' · '+row.status+' · '+row.complete+' complete, '+row.partial+' partial'+
       Object.entries(row.issues).map(([reason,n])=>' · '+reason+' ('+n+')').join('')+
-      (row.lastComplete?' · last complete '+row.lastComplete:''))].join('\n');
+      (row.lastComplete?' · last complete '+row.lastComplete:'')),
+    ...(receipt.complete+receipt.partial?['Browse with '+command+' history, or search with '+command+' history "words".']:[])].join('\n');
 }
