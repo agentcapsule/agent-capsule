@@ -630,7 +630,7 @@ export function captureCodexSpool(session: string, directory: string, originalSe
   const extensions:{nativeExtensions?:NativeExtension[]}={};
   const notes:string[]=[];
   let previousTurn=false,aborted=false,question=lineage?.question;
-  let ordinal:number|undefined;
+  let ordinal:number|undefined,metadata:RecordValue|undefined;
   const peripheral=new PeripheralEventLog();
   let sourceVersion:string=CODEX_VERSION;
   let header:RecordValue|undefined, model:RecordValue={}, openTurn=lineage?.openTurn??false;
@@ -645,7 +645,12 @@ export function captureCodexSpool(session: string, directory: string, originalSe
       const p=validateCodexRow(row,!header,!!lineage);
       ordinal=Number.isSafeInteger(row.ordinal)?row.ordinal:undefined;
       checkpoint.observe(row,p);
-      writeAll(native,JSON.stringify(row)+'\n');
+      // Delay the header until we know whether a native prefix survived.
+      // A first-turn text rescue needs identity, not the original tool
+      // declarations and model instructions embedded in session_meta.
+      if(metadata){writeAll(native,JSON.stringify(metadata)+'\n');metadata=undefined;}
+      if(row.type==='session_meta')metadata=row;
+      else writeAll(native,JSON.stringify(row)+'\n');
       if(row.type==='session_meta') {
         sourceVersion=field(p,'cli_version');
         notes.push('Official Codex '+sourceVersion+' rollout. Receiver supplies executable tools and authorization.');
@@ -698,6 +703,17 @@ export function captureCodexSpool(session: string, directory: string, originalSe
     if(!header)reject('CODEX_INVALID_HEADER','empty rollout');
     if(openTurn||pending.size)reject('CODEX_UNFLUSHED_TURN','complete or cancel the active turn before saving');
     if(lineage||checkpoint.hasImportedContext||previousTurn||aborted)checkpoint.finish(pending);
+    if(metadata){
+      if(question && !question.preserveNative && !lineage && !previousTurn){
+        const {id,cwd,originator,timestamp,cli_version}=metadata.payload as RecordValue;
+        metadata={type:'session_meta',timestamp:metadata.timestamp,payload:{id,cwd,originator,timestamp,cli_version},
+          ...(ordinal!==undefined?{ordinal}:{})};
+        header={systemPrompt:''};
+        model={};
+        delete extensions.nativeExtensions;
+      }
+      writeAll(native,JSON.stringify(metadata)+'\n');
+    }
     if(question){
       if(!question.preserveNative)for(const row of codexQuestionRows(question)){
         if(ordinal!==undefined)row.ordinal=++ordinal;
