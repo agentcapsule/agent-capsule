@@ -13,6 +13,14 @@ Report the returned machine and directory, counts by source and client, partial 
 - For “把这台电脑的聊天打包”, run `~/.capsule/bin/cap recall export --json`. This creates a new timestamped `.hcapsule` file in the current folder. Use `-o "chats.hcapsule"` for a requested destination. Only native local chats are collected. Report the path, size, skipped and partial counts. The file is compressed, unencrypted and private. Leave transfer to the user.
 - For “把这个历史包合进来”, run `~/.capsule/bin/cap recall import "chats.hcapsule" --json` with the supplied path. This adds searchable history only. Never load it into a client. Report duplicates and conflicts. Existing versions stay unchanged. Only when the user wants both versions, retry with `--on-conflict keep-both`.
 
+## Web chat exports
+
+For ChatGPT or Gemini web chats, use only an export the user supplies. Use `~/.capsule/bin/cap recall import "file.json" --json` after extraction. Never request login data or browser cookies.
+
+- ChatGPT accepts conversations.json or a folder with numbered conversation JSON files. Read the selected branch, skip archived chats and filter with `--harness chatgpt`.
+- In Google Takeout select My Activity → Gemini Apps and JSON. Import the Gemini activity JSON. Only recognized prompts are available, marked `prompt-only`. There is no reliable reply or thread grouping. Filter with `--harness gemini`.
+- Tell the user how many records were skipped. Web imports stay local and are excluded from device exports.
+
 ## Look up existing history
 
 These commands are local, read-only and work offline. Use them when the user asks about previous chats. If no index exists, explain how to collect the requested scope. Only start collection when requested.

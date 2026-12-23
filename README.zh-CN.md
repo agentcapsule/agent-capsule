@@ -179,6 +179,8 @@ Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity 的 `cap sessions` �
 
 **两台机器之间没有 SSH？** 在第一台说「帮我把本机聊天打包」，或运行 `cap recall export`。把生成的 `.hcapsule` 文件安全地传到第二台，再说「帮我导入这个历史包」，或运行 `cap recall import chats.hcapsule`，换成实际文件名。包只含本机可读的会话，经过压缩，**没有加密**。重复内容会跳过，冲突默认保留原件。希望另存新版本时，加 `--on-conflict keep-both` 再导入。Pi 和 DSH 聊天框中把 `cap` 换成 `/cap` 即可。
 
+**网页版聊天。** 从 [ChatGPT 官方导出](https://help.openai.com/en/articles/7260999-how-do-i-export-my-chatgpt-history-and-data)解压出 `conversations.json`，用 `cap recall import conversations.json` 导入。多个编号文件可以传入所在目录。只读取当前分支，跳过已标记归档的对话。[Google Takeout](https://support.google.com/gemini/answer/16920332?hl=en) 请选择「我的活动」下的 Gemini Apps 和 JSON 格式。用 `cap recall import MyActivity.json` 导入对应文件。Gemini 目前仅收录可识别的提问，标为 `prompt-only`，没有可靠的回复和会话分组。分别用 `cap history --harness chatgpt` 或 `cap history --harness gemini` 查找。两者都只读用户提供的文件。
+
 | 列表标记 | 保存内容 |
 | --- | --- |
 | `project missing` | 只存会话历史，省去项目文件、技能和 Git 历史，原目录保持删除状态。 |

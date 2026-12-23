@@ -179,6 +179,8 @@ In Codex, Claude Code or Antigravity, ask the existing Capsule skill to collect 
 
 **No SSH between computers?** Ask Capsule to package this machine’s chats, or run `cap recall export`. Transfer the resulting `.hcapsule` file privately. On the other computer, ask Capsule to import that file or run `cap recall import chats.hcapsule` with its actual name. The file contains only local conversations and is **compressed and unencrypted**. Duplicates are skipped and conflicts keep existing versions. Repeat with `--on-conflict keep-both` to save changed versions separately. In Pi or DSH chats, use `/cap` in place of `cap`.
 
+**Web chats.** Extract [your ChatGPT export](https://help.openai.com/en/articles/7260999-how-do-i-export-my-chatgpt-history-and-data) and run `cap recall import conversations.json` or supply the folder of numbered files. Only the selected branch is read. Archived chats are skipped. In [Google Takeout](https://support.google.com/gemini/answer/16920332?hl=en), select My Activity → Gemini Apps and JSON. Run `cap recall import MyActivity.json` with the extracted file. Gemini support covers recognized prompts only, marked `prompt-only`, without inferring replies or conversation boundaries. Browse with `cap history --harness chatgpt` or `cap history --harness gemini`. Both imports read only supplied files.
+
 | List label | What gets saved |
 | --- | --- |
 | `project missing` | Session history without project files, skills or Git history. The directory stays deleted. |
