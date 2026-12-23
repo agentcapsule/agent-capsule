@@ -38,6 +38,8 @@ Resolve the released format with `releasedV4SessionFormatCodec`, then apply `Sur
 
 ## 3. Turn lifecycle and serialization
 
+For an open, aborted or interrupted turn, use the most recent matched `turn/end` with reason `completed`. Trim the private, decompressed snapshot at that event before decoding the request and projecting messages. A mismatched end, a torn compressed frame or a missing completion still blocks discovery.
+
 An imported turn encloses numbered steps. `assistant/message` can declare several calls. Each `tool/call` and `tool/result` must refer to the same pending ID. End the step when the pending set drains, then end the turn. A new user message cannot interrupt a pending call. Native admission and DeepSeek request encoding check different invariants.
 
 The pinned encoder queues changes to the historical system prompt. At `flushSystemUpdates`, the last emitted wire role must be `user` (also used for tool results). A foreign prompt revision between two assistant messages violates this condition when the next assistant flushes updates. Capsule reserves the head system slot for DSH and archives subsequent foreign revisions. The receiving model/provider comes from the receiving environment. [Encoder at line 87](https://github.com/deepseek-ai/deepseek-harness/blob/39163dd30f703a79079e2d2446545cff3c453738/packages/llm/llm-deepseek/src/serialize.ts#L87) · [Admission](../../src/dsh-admission.ts)

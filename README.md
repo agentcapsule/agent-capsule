@@ -165,6 +165,8 @@ cap move --to dsh
 
 For Codex, Claude Code, DeepSeek Harness, Pi and Antigravity, `cap sessions` matches only the resolved workspace and its linked worktree roots by default. It does not search subdirectories. Use `cap sessions --dir ./subproject` to select a subdirectory explicitly, or `cap sessions --all` to search across projects.
 
+You can select a session marked `last completed turn` with `cap save 1` if it is first in the list. Capsule stops at the last completed reply and omits the open or canceled turn. Workspace files reflect the time of the save. For Antigravity, `Q&A only` means Capsule could verify text exchanges but omitted tools, attachments and the full native transcript. A session with no verified reply or checkpoint stays `skipped`.
+
 Run `cap save -i` to search sessions, select several with Space, choose workspace files and review the estimated size and redactions. Ctrl+C cancels. `NO_COLOR=1` keeps the interactive prompts and disables color. Scripts can use `--json` for the full receipt.
 
 In both `cap save` and `/cap save`, the optional positional argument selects sessions by list number, range or ID. Use `-t` or `--tag` to name the image (`--ref` also works). For example, `/cap save 1` saves the first listed session and `/cap save 1 -t picked -w all` includes the full filtered workspace. Without a tag, Capsule generates a name from the project and time, even when you specify an archive with `-o`.

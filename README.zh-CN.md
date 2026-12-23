@@ -165,6 +165,8 @@ cap move --to dsh
 
 Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity 的 `cap sessions` 默认统一仅匹配解析后的工作区及其关联 worktree 根目录，不递归匹配子目录。需要查看某个子目录时，显式使用 `cap sessions --dir ./subproject`；跨项目查找则使用 `cap sessions --all`。
 
+标有 `last completed turn` 的会话仍可按编号保存。比如它排在第一行，就用 `cap save 1`。对话只存到上一次已完成的回复，正在进行或已取消的末轮会省略。工作区文件以保存时的状态为准。Antigravity 的 `Q&A only` 表示仅保留可核实的文字问答，省略工具过程、附件和完整原生日志。没有可确认的回复或保存点时，列表仍会显示 `skipped`。
+
 在 `cap save` 和 `/cap save` 中，位置参数只用来按列表序号、范围或 ID 选择会话。用 `-t` 或 `--tag` 命名镜像（也可用 `--ref`）。例如，`/cap save 1` 保存列表中的第一条会话，`/cap save 1 -t picked -w all` 会一并保存过滤后的完整工作区。省略名称时按项目名和时间自动命名，即使指定了 `-o` 导出路径也一样。
 
 运行 `cap save -i` 可以搜索会话、按空格多选、调整工作区文件范围，并在确认前查看预估体积和脱敏摘要。按 Ctrl+C 可取消。设置 `NO_COLOR=1` 会关闭颜色，保留交互提示。脚本调用时加 `--json` 获取完整回执。
