@@ -9,6 +9,9 @@ import {Store,sync} from './store.ts';
 import {assertDistributionRef} from './distribution.ts';
 import {createBundle,unbundle} from './bundle.ts';
 import {transferImage} from './image-transfer.ts';
+import {collectHistory,historyText} from './history/collect.ts';
+import {readHistory} from './history/read.ts';
+import {sshSources} from './history/ssh.ts';
 import {grab} from './chat-pull.ts';
 import {isMainSession, querySessions, sessionsText, sessionTitle} from './cli-sessions.ts';
 import {listRemotes, updateRemote} from './remotes.ts';
@@ -65,6 +68,13 @@ async function archive(store:Store,image:string,options:Archive){
 export function operations(bridge:{verify():void; activate:Activate;registerDsh:NonNullable<HostGrabOptions['registerDsh']>}) {
   return {
     recent,
+    recall:async(cwd:string,local:boolean,host?:string)=>{
+      const receipt=await collectHistory(local?[]:sshSources(host),undefined,
+        {name:'local',read:()=>readHistory(process.env,cwd)});
+      const {directory,status,complete,partial}=receipt;
+      const issues=receipt.sources.filter(s=>s.status!=='complete').length;
+      return {text:historyText(receipt),notice:JSON.stringify({directory,status,complete,partial,sourcesWithGaps:issues})};
+    },
     sessions:async(options:Parameters<typeof querySessions>[0])=>{
       const {shown,candidates,total,truncated,scanLimited}=await querySessions(options);
       const text=sessionsText(shown,{all:options.targets.length!==1,candidates,total,truncated,scanLimited});

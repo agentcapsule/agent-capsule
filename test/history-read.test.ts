@@ -1,3 +1,4 @@
+import {spawnSync} from 'node:child_process';
 import {afterEach,beforeEach,expect,test} from 'bun:test';
 import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -88,3 +89,11 @@ test('a missing inherited parent and a broken database are reported without raw 
   expect(scan()).toEqual([expect.objectContaining({harness:'dsh',reason:'unsupported-database'}),
     expect.objectContaining({harness:'codex',gaps:['missing-parent']})]);
 });
+
+const runtime=process.env.AGENT_GO_DSH_RUNTIME??process.env.CAPSULE_DSH_RUNTIME;
+test.skipIf(!runtime)('DSH recall is model-free, only its receipt reaches the requesting agent on its next turn',()=>{
+  const result=spawnSync(process.execPath,['--tsconfig-override',join(runtime!,'tsconfig.json'),
+    join(import.meta.dir,'history-dsh-runner.ts'),runtime!],{
+    env:{PATH:process.env.PATH,HOME:home,TMPDIR:home},encoding:'utf8',timeout:20000});
+  expect(result.status,result.stderr).toBe(0);
+},25000);

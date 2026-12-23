@@ -190,7 +190,9 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
     const release=retainHostIO();
     const selections=new ChatSelections();
     try{
+      const notices:string[]=[];
       const run=(text:string,harness:'pi'|'dsh'='dsh')=>chatCommand(text,{
+        historyNotice:notice=>notices.push(notice),
         harness,
         id:'empty-chat',
         cwd:project,
@@ -204,6 +206,16 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
       for(const verb of ['commit','open','pack','switch','eject','recent','distill','share','audit-share']){
         await expect(run(verb)).rejects.toThrow('Unknown command /cap '+verb);
       }
+      for(const host of ['pi','dsh'] as const){
+        const receipt=await run('recall --local',host);
+        const directory=join(home,'.capsule','history');
+        expect(receipt).toContain(directory);
+        expect(receipt).not.toContain('Fix login redirect');
+        expect(JSON.parse(notices.at(-1)!)).toMatchObject({directory,complete:1,partial:0,status:'complete'});
+        expect(JSON.parse(readFileSync(join(directory,'manifest.json'),'utf8')).sessions).toHaveLength(1);
+        await expect(run('recall --local --host other',host)).rejects.toThrow('Usage');
+      }
+      expect(notices).toHaveLength(2);
       const reply=await run('save');
       expect(reply).toContain('/cap save <number> [-t <name>]');
       expect(reply).toContain('new session without completed turns');
