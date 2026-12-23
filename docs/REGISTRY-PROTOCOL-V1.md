@@ -49,7 +49,9 @@ Standard status codes apply: `400` (malformed data), `401` (missing/bad token), 
 
 ## Serverless SSH Transport
 
-With `agent-capsule` installed on both machines, `cap sync` and `cap move` stream directly over OpenSSH without running a background registry daemon: the client spawns `ssh` (no PTY) and invokes `capsule transport-stdio` on the remote host (override the remote binary path via `CAPSULE_SSH_REMOTE_BIN` for non-interactive shells with minimal `PATH`). Standard `~/.ssh/config`, keys, and host-key checks apply.
+The client runs `ssh` without a PTY and starts `capsule transport-stdio` under the remote user. Standard `~/.ssh/config`, keys, and host-key checks apply. Set `CAPSULE_SSH_REMOTE_BIN` to an absolute remote executable path to bypass discovery and installation.
+
+Only `cap pull` offers installation. When the remote launcher reports that no helper is available, an interactive client asks for permission and reconnects once on approval. Pass `--install-remote` to authorize installation up front, including in scripts and JSON mode. The remote shell rechecks for existing launchers before running npm with the client's exact package version, an isolated prefix (`~/.local/share/agent-capsule/ssh`), and lifecycle scripts disabled. The host needs Node.js 22+ and npm on its non-interactive `PATH` and access to the requested package. npm receives no transport input and its output goes to stderr. Existing installations are reused without upgrades. The image must already exist in the selected remote store.
 
 Frames use a 4-byte unsigned big-endian length prefix followed by `≤ 131,072` bytes of UTF-8 JSON on `stdout` (raw object bytes immediately follow an `object` header frame; `stderr` is reserved for human diagnostics):
 
