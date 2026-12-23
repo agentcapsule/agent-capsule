@@ -359,17 +359,22 @@ const helpSpecs: Record<string, CommandHelp> = {
   },
   pull: {
     summary: 'Copy an image into the local library. Use cap load to open it.',
-    usage: ['cap pull <name> <target> [options]'],
-    arguments: [['name', 'Image name or digest in the source library']],
+    usage: ['cap pull <name> <target> [options]', 'cap pull <name> --from <source> [options]'],
+    arguments: [['name', 'Name or digest of an image already saved in the source library']],
     options: [
       ['ssh://host[/path]', 'Default remote library or explicit library path. Use cap load to restore a project.'],
       ['--from <source>', 'Alias, SSH Host, user@host, URL or explicit path'],
       ['--ref <name>', 'Set a different local image name'],
+      ['--install-remote', 'Allow npm to install missing Capsule on the SSH host without prompting'],
     ],
     advanced: [expectedOption, storeOption, jsonOption],
     environment: [...libraryEnv, ['CAPSULE_REGISTRY_TOKEN', 'Bearer token for HTTP registry access']],
     exampleSetup: 'cap push fix-login --to ../shared',
     examples: ['cap pull fix-login --from ../shared --ref copy'],
+    notes: [
+      'SSH pulls ask before installing a missing CLI. Scripts and --json require --install-remote to install.',
+      'Installation needs Node.js 22+ and npm on the SSH host. Save the source image with cap save first.',
+    ],
   },
   serve: {
     summary: 'Serve the local image library over HTTP until Ctrl+C.',

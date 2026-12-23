@@ -7,6 +7,7 @@ export {displayText} from './cli-ui.ts';
 import type {DiscoveredSession} from './session-discovery.ts';
 import {assertStamp,stamp} from './session-io.ts';
 import {workspaceFilter} from './workspace-mode.ts';
+import {remotePackage,remotePrefix} from './ssh-remote.ts';
 
 // Bun can emit separate copies of this module for selection and capture.
 // Keep cancellation recognizable across those copies and SSH error causes.
@@ -59,6 +60,13 @@ export function terminalAnswer(question:string){
     reader.once('close',()=>{process.off('SIGINT',cancel);reject(new Cancelled());});
     reader.question(question,answer=>{resolve(answer.trim());reader.close();});
   });
+}
+
+export async function confirmRemoteInstall(address:string){
+  const peer=address.slice('ssh://'.length).split('/')[0];
+  const answer=await terminalAnswer('Capsule was not found on '+displayText(peer)+'. Install '+remotePackage+
+    ' with npm in ~/'+remotePrefix+' on that host? [y/N] ');
+  if(!/^(y|yes)$/i.test(answer))throw new Cancelled();
 }
 
 export interface Preview {

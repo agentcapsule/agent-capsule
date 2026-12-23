@@ -1,5 +1,6 @@
 import {harnessCatalog,harnessHome,requireReceiver} from './harnesses/catalog.ts';
 import {progress} from './progress.ts';
+import {remoteTransport,missingRemote,type RemoteInstall} from './ssh-remote.ts';
 import {capsuleHome,resumeCommand,shellWord,storePath} from './cli-paths.ts';
 import {desktopRestore} from './desktop-restore.ts';
 import {executable,hostLocation} from './host-locations.ts';
@@ -417,7 +418,9 @@ export async function serveSSHStdio(input: Readable = process.stdin, output: Wri
 }
 
 type HandoffSelector=string|((existing:boolean)=>string|Promise<string>);
-type SSHRequest={direction:'push'|'pull';selector:string}|{direction:'handoff';selector:HandoffSelector};
+type SSHRequest={direction:'push';selector:string}|{direction:'pull';selector:string;install?:boolean}|{direction:'handoff';selector:HandoffSelector};
+
+class MissingRemote extends Error {}
 
 async function transferSSH(request:SSHRequest, store: Store, uri: string, options: SSHOptions) {
   progress('connect');
@@ -425,12 +428,10 @@ async function transferSSH(request:SSHRequest, store: Store, uri: string, option
   const endpoint = parseEndpoint(uri);
   options=validateOptions(options,direction==='handoff');
   const override = process.env.CAPSULE_SSH_REMOTE_BIN ?? process.env.AGENT_GO_SSH_REMOTE_BIN;
-  // OpenSSH sends its remote command through the login shell. Only the trusted
-  // binary name appears here. No store, ref, or output path is interpolated.
   if (override) pathField(override);
   const remoteCommand = override
     ? "exec '" + override.replaceAll("'", "'\\''") + "' transport-stdio"
-    : 'if command -v capsule >/dev/null 2>&1; then exec capsule transport-stdio; else exec agent-go transport-stdio; fi';
+    : remoteTransport(request.direction==='pull' && !!request.install);
   const args = ['-T', ...(endpoint.port ? ['-p', endpoint.port] : []), ...(endpoint.user ? ['-l', endpoint.user] : []),
     '--', endpoint.host, remoteCommand];
   const child = spawn('ssh', args, {stdio:['pipe','pipe','pipe']});
@@ -484,8 +485,15 @@ async function transferSSH(request:SSHRequest, store: Store, uri: string, option
   } catch (error) {
     child.stdin.destroy();
     child.stdout.destroy();
-    child.kill();
-    await closed;
+    // OpenSSH can close stdout before forwarding stderr and the exit status.
+    // Give a failed launch time to finish, but still bound cleanup on a stuck peer.
+    const launching=!override && !reader.receivedBytes;
+    const stop=launching?setTimeout(()=>child.kill(),1000):undefined;
+    if(!launching)child.kill();
+    const code=await closed;
+    clearTimeout(stop);
+    if(launching && code===127 && diagnostic.trim().split('\n').at(-1)===missingRemote)
+      throw new MissingRemote('Capsule was not found on the SSH host. Install agent-capsule or set CAPSULE_SSH_REMOTE_BIN.');
     throw new Error([error instanceof Error ? error.message : String(error), diagnostic.trim()].filter(Boolean).join(': '),{cause:error});
   }
 }
@@ -500,8 +508,15 @@ export function syncSSH(source: Store, uri: string, imageOrRef: string, options:
   return transferSSH({direction:'push',selector:imageOrRef},source,uri,options);
 }
 
-export function pullSSH(target: Store, uri: string, imageOrRef: string, options: SSHOptions = {}) {
-  return transferSSH({direction:'pull',selector:imageOrRef},target,uri,options);
+export async function pullSSH(target: Store, uri: string, imageOrRef: string, options: SSHOptions = {}, installRemote?:RemoteInstall) {
+  const pull=(install:boolean)=>transferSSH({direction:'pull',selector:imageOrRef,install},target,uri,options);
+  try{return await pull(installRemote===true);}
+  catch(error){
+    if(!(error instanceof MissingRemote))throw error;
+    if(typeof installRemote!=='function')throw new Error(error.message+' For cap pull, add --install-remote to allow installation via npm.');
+    await installRemote();
+    return pull(true);
+  }
 }
 
 /** Native /cap commands have access to the source roster only; the remote host owns its roster. */
