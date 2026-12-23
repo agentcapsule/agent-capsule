@@ -21,6 +21,8 @@ export interface Session {
   project?:string;
   subagent?:true;
   localVersion?:string;
+  localOwner?:string;
+  localParents?:{key:string;version:string}[];
   id:string;
   messages:Message[];
   gaps:Gap[];
@@ -73,11 +75,11 @@ function* codexRows(path:string,out:Transcript){
   try{
     if(first.value?.type!=='session_meta')throw new Error('Missing rollout header');
     if(first.value.payload?.history_base){
-      out.inherited=true;
       let lineage;
       try{lineage=resolveCodexLineage(path,false,false);}
       catch{out.gaps.add('missing-parent');}
       if(lineage){
+        out.parents=lineage.segments.slice(0,-1).map(s=>digest(s.physical));
         for(const item of codexLineageProjectionRows(lineage))yield item.row;
         lineage.verify();
         return;
@@ -144,13 +146,18 @@ function project(harness:Harness,root:string,source:string|IndexedSession){
 
 // A stable Codex thread can span several physical rollouts. Group just
 // their paths so an earlier segment cannot win by directory order.
-function* candidates(harness:Harness,files:Iterable<string|IndexedSession>){
+function* candidates(harness:Harness,files:Iterable<string|IndexedSession>,physical:Map<string,string|null>){
   if(harness!=='codex'){for(const file of files)yield [file];return;}
   const groups=new Map<string,string[]>();
   try{
     for(const file of files){
       if(typeof file!=='string')throw new Error('Expected a rollout');
-      const owner=/-([0-9a-f-]{36})(?:_[0-9a-f-]{36})?\.jsonl(?:\.zstd?)?$/i.exec(basename(file))?.[1];
+      const match=/-([0-9a-f-]{36})(?:_([0-9a-f-]{36}))?\.jsonl(?:\.zstd?)?$/i.exec(basename(file));
+      const owner=match?.[1];
+      if(match){
+        const token=digest((match[2]??match[1]).toLowerCase());
+        physical.set(token,physical.has(token)?null:file);
+      }
       const key=owner?.toLowerCase()??file;
       const group=groups.get(key)??[];
       group.push(file);
@@ -160,6 +167,29 @@ function* candidates(harness:Harness,files:Iterable<string|IndexedSession>){
 }
 
 export type Reuse=(profile:string,version:string)=>Session|undefined;
+
+// A single frozen parent may be shared by many forks. Reuse a digest
+// within this walk only while the same file generation is still present.
+function versionsFor(root:string,profile:string,physical:Map<string,string|null>){
+  const verified=new Map<string,{version:string;stamp:ReturnType<typeof stamp>}>();
+  function version(path:string){
+    if(!lstatSync(path).isFile())throw new Error('Expected a regular rollout');
+    const hit=verified.get(path);
+    if(hit){assertStamp(path,hit.stamp);return hit.version;}
+    const before=stamp(path),hash=createHash('sha256');
+    for(const block of fileBuffers(path))hash.update(block);
+    assertStamp(path,before);
+    const version=digest('codex-visible-v2',profile,relative(root,path),hash.digest('hex'));
+    verified.set(path,{version,stamp:before});
+    return version;
+  }
+  function parent(key:string){
+    const path=physical.get(key);
+    if(path)try{return version(path);}catch{/* Resolve the original chain again. */}
+  }
+  return {version,parent};
+}
+
 export function* readHistory(env:NodeJS.ProcessEnv=process.env,workspace=process.cwd(),reuse?:Reuse):Generator<SourceResult>{
   const userHome=env.HOME||homedir();
   const seen=new Map<string,Set<string>>();
@@ -171,24 +201,29 @@ export function* readHistory(env:NodeJS.ProcessEnv=process.env,workspace=process
       try{
         const adapter=getHarnessAdapter(harness);
         const files=adapter.files(root,true,{env,userHome,workspace,historyError});
-        for(const group of candidates(harness,files)){
+        const physical=new Map<string,string|null>(),check=versionsFor(root,profile,physical);
+        for(const group of candidates(harness,files,physical)){
           const versions:{session:Session;name:string}[]=[];
           for(const source of group){
             const name=typeof source==='string'?relative(root,source):source.record.id;
             let id=digest(profile,name.replace(/\.zstd?$/,''));
             try{
-              // Compressed rollouts are expensive to replay. Hash the actual
-              // input, never just its size or mtime. A lineage, partial log
-              // or multi-file version always needs fresh dependency checks.
+              // Hash the actual input and every parent. Missing, ambiguous
+              // or changed ancestors require normal lineage validation.
               let localVersion:string|undefined;
-              if(reuse && harness==='codex' && typeof source==='string' && group.length===1 && compressedRollout(source)){
-                if(!lstatSync(source).isFile())throw new Error('Expected a regular rollout');
-                const before=stamp(source),hash=createHash('sha256');
-                for(const block of fileBuffers(source))hash.update(block);
-                localVersion=digest('codex-visible-v1',profile,name,hash.digest('hex'));
-                const copy=reuse(profile,localVersion);
-                assertStamp(source,before);
-                if(copy){versions.push({session:copy,name});continue;}
+              if(reuse && harness==='codex' && typeof source==='string'){
+                try{
+                  localVersion=check.version(source);
+                  const copy=reuse(profile,localVersion);
+                  if(copy && (!copy.localParents || copy.localParents.every(p=>check.parent(p.key)===p.version))){
+                    check.version(source);
+                    versions.push({session:copy,name});continue;
+                  }
+                }catch(error){
+                  if(!(error instanceof SessionChangedError))throw error;
+                  // A live chat can grow while hashing. Use the bounded reader.
+                  localVersion=undefined;
+                }
               }
               const out=project(harness,root,source);
               if(!out || out.archived)continue;
@@ -197,8 +232,10 @@ export function* readHistory(env:NodeJS.ProcessEnv=process.env,workspace=process
                 yield {harness,id,reason:out.gaps.size?'unreadable-session':'no-visible-text'};
                 continue;
               }
+              const parents=localVersion?out.parents.map(key=>({key,version:check.parent(key)??''})):[];
+              if(out.gaps.size || parents.some(p=>!p.version))localVersion=undefined;
               versions.push({session:{harness,profile,id,messages:[...out.messages.values()],gaps:[...out.gaps],
-                ...(localVersion && !out.inherited && !out.gaps.size?{localVersion}:{}),
+                ...(localVersion?{localVersion,...(parents.length?{localParents:parents}:{})}:{}),
                 ...(out.project?{project:out.project}:{}),...(out.subagent?{subagent:true}:{})},name});
             }catch(error){yield {harness,id,reason:failure(error,'unreadable-session')};}
           }
@@ -214,7 +251,10 @@ export function* readHistory(env:NodeJS.ProcessEnv=process.env,workspace=process
             for(const message of messages)hash.update(JSON.stringify(message));
             const fingerprint=hash.digest('hex');
             if(copies.has(fingerprint))continue;
-            if(copies.size)session.id=digest(id,name);
+            if(copies.size){
+              if(session.localVersion)session.localOwner=id;
+              session.id=digest(id,name);
+            }
             copies.add(fingerprint);
             seen.set(id,copies);
             yield session;

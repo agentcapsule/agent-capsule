@@ -6,6 +6,8 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {codexId,codexRecord} from '../src/codex-rollout.ts';
 import {readHistory,type Session} from '../src/history/read.ts';
+import {collectHistory} from '../src/history/collect.ts';
+import {searchHistory} from '../src/history/search.ts';
 import {saveFromImage} from '../src/save-content.ts';
 import {saveSettings} from '../src/save-options.ts';
 import {save,load} from '../src/image.ts';
@@ -75,6 +77,25 @@ test('recall keeps the frozen prefix and live tail of the same owner, without im
   rmSync(f.parent);
   expect(visible()).toEqual([['Current suffix']]);
   expect(scan()[0].gaps).toEqual(['missing-parent']);
+});
+
+test('repeated recall invalidates a verified inherited copy when the frozen parent changes or disappears',async()=>{
+  const f=fixture();
+  process.env.CODEX_HOME=f.codex;
+  const home=join(f.root,'local-history');
+  const collect=()=>collectHistory([],home);
+  const child=()=>searchHistory(['Current suffix'],{},home).items[0].id;
+  const read=(session:string)=>searchHistory([],{session},home).items.map(item=>item.text);
+  await collect();
+  const original=child();
+  await collect();
+  expect(read(original)).toEqual(['Ancestor before the fork','Current suffix']);
+  writeFileSync(f.parent,readFileSync(f.parent,'utf8').replace('Ancestor','ancestor'));
+  await collect();
+  expect(read(original)).toEqual(['ancestor before the fork','Current suffix']);
+  rmSync(f.parent);
+  expect((await collect()).partial).toBe(1);
+  expect(read(original)).toEqual(['Current suffix']);
 });
 
 test('checkpoint-backed inherited Codex sessions retain a frozen native closure across distribution and isolated restore',async()=>{

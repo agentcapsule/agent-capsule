@@ -103,7 +103,11 @@ function previousRollouts(root:string):Reuse{
       if(!bytes || createHash('sha256').update(bytes).digest('hex')!==item.sha256)return;
       const messages=bytes.toString('utf8').trimEnd().split('\n').map(line=>JSON.parse(line));
       if(!messages.length || messages.some(m=>typeof m?.text!=='string' || !['user','assistant'].includes(m.role)))return;
-      return {harness:'codex',id:item.id,profile,localVersion,messages,gaps:[],project:projectLabel(item.project),
+      if(item.localOwner && !/^[a-f0-9]{64}$/.test(item.localOwner))return;
+      if(item.localParents && (!Array.isArray(item.localParents) || item.localParents.length>32 ||
+         item.localParents.some(p=>!/^[a-f0-9]{64}$/.test(p?.key) || !/^[a-f0-9]{64}$/.test(p?.version))))return;
+      return {harness:'codex',id:item.localOwner??item.id,profile,localVersion,messages,gaps:[],project:projectLabel(item.project),
+        ...(item.localParents?{localParents:item.localParents}:{}),
         ...(item.subagent?{subagent:true}:{})};
     }catch{return;}
   };
