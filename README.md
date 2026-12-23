@@ -167,6 +167,10 @@ For Codex, Claude Code, DeepSeek Harness, Pi and Antigravity, `cap sessions` mat
 
 If the project was deleted, pass its recorded path to `cap sessions --dir ./old-project` or find it with `cap sessions --all`. Capsule searches client session stores and indexes. It excludes archived conversations and checks up to 500 recent candidates per search scope. Save the displayed number with `cap save 1` for the first row.
 
+**Collect conversation history across projects.** Run `cap recall` to read non-archived sessions from all five clients on this machine and each explicit OpenSSH `Host` alias. Wildcards add no hosts. Use `cap recall --local` to stay on this machine or `cap recall --host devbox` to include just one remote alongside it. Remote collection needs non-interactive SSH access, a trusted host key and compatible Node.js or Bun. It installs nothing.
+
+Visible user and assistant text is stored as private **plaintext JSONL** on the machine running the command, normally under `~/.capsule/history/`. This scan has no 500-session limit and creates no images. Check `manifest.json` for the current results and any gaps. Older files can remain when a host is offline. Use `--json` for a receipt without message text.
+
 | List label | What gets saved |
 | --- | --- |
 | `project missing` | Session history without project files, skills or Git history. The directory stays deleted. |
@@ -185,6 +189,7 @@ In both `cap save` and `/cap save`, the optional positional argument selects ses
 | Goal | Command |
 | --- | --- |
 | List Codex sessions across all projects | `cap sessions -a codex` |
+| Collect this machine’s conversation history | `cap recall --local` |
 | Hand row 1 to Pi on this machine, keeping the project in place | `cap mv 1 pi` |
 | Save rows 1–3 from the last list for one workspace | `cap save -n 3 -t review` |
 | Save the two most recently completed sessions, including a file and excluding a directory | `cap save -rn 2 -t notes -w used -I outline.md -X drafts` |

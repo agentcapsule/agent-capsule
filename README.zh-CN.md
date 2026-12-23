@@ -167,6 +167,10 @@ Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity 的 `cap sessions` �
 
 原项目已删除时，用 `cap sessions --dir ./old-project` 精确查找。忘了路径可以用 `cap sessions --all`。Capsule 只查各客户端的会话目录和索引，每个查询范围最多检查最近 500 条候选。归档会话不参与搜索。找到后按列表编号保存，例如第一行用 `cap save 1`。
 
+**跨项目汇总历史会话。** 运行 `cap recall`，会从本机和 OpenSSH 配置中明确列出的每个 `Host` 别名读取五端未归档的会话。通配符不会增加目标。只收本机用 `cap recall --local`，本机加一台远端用 `cap recall --host devbox`。远端需要已信任的主机密钥、非交互式 SSH 登录和兼容的 Node.js 或 Bun，汇总时不会安装软件。
+
+用户和助手的可见正文以**明文 JSONL** 保存在执行命令的机器上，通常位于 `~/.capsule/history/`。汇总没有 500 条的限制，也不生成镜像。请妥善保管该目录。远端离线时旧文件可能仍在，本次结果与缺口以 `manifest.json` 为准。加 `--json` 可获取不含正文的回执。
+
 | 列表标记 | 保存内容 |
 | --- | --- |
 | `project missing` | 只存会话历史，省去项目文件、技能和 Git 历史，原目录保持删除状态。 |
@@ -185,6 +189,7 @@ Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity 的 `cap sessions` �
 | 想做什么 | 命令 |
 | --- | --- |
 | 列出所有项目的 Codex 会话 | `cap sessions -a codex` |
+| 汇总本机所有项目的会话 | `cap recall --local` |
 | 把第 1 条会话交给本机 Pi，原地复用项目目录 | `cap mv 1 pi` |
 | 按上一次列表的序号保存同一工作区的前 3 条会话 | `cap save -n 3 -t review` |
 | 保存最近完成的 2 条会话，额外带上一个文件并排除一个目录 | `cap save -rn 2 -t notes -w used -I outline.md -X drafts` |
