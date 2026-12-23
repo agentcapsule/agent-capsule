@@ -31,6 +31,7 @@ export class Transcript {
   subagent=false;
   archived=false;
   continued=false;
+  inherited=false;
   rows=0;
   add(key:string,role:Message['role'],content:unknown,time:unknown,sidechain=false){
     let text='';

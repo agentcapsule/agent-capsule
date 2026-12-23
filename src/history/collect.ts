@@ -6,9 +6,9 @@ import {capsuleHome} from '../cli-paths.ts';
 import {readObservation} from '../observation-file.ts';
 import {DatabaseSync} from '../sqlite.ts';
 import {fileBuffers} from '../session-io.ts';
-import {digest,gaps,type Gap} from './messages.ts';
+import {digest,gaps,projectLabel,type Gap} from './messages.ts';
 import {beginIndex} from './index.ts';
-import {readHistory,type SourceResult,type Session,type Problem} from './read.ts';
+import {readHistory,type SourceResult,type Session,type Problem,type Reuse} from './read.ts';
 
 const sourceFailures=['unreachable','unknown-host-key','authentication','runtime-missing','timeout','interrupted',
   'invalid-stream','ssh-unavailable','ssh-config','reader-unavailable'] as const;
@@ -82,8 +82,34 @@ function saveSession(root:string,source:string,session:Session):Entry{
   return {...meta,source,path:['sessions',machine,session.harness,filename].join('/'),count:messages.length,sha256};
 }
 
-// A previous receipt is only a time hint for a failed source. Never reuse
-// session entries, counts or paths from an old manifest.
+// Never open a path supplied by a prior receipt. Reconstruct it from
+// locally enumerated identity and require matching input and output hashes.
+function previousRollouts(root:string):Reuse{
+  const versions=new Map<string,Entry>();
+  try{
+    const raw=readObservation(join(root,'manifest.json'),32*1024*1024);
+    const manifest=raw && JSON.parse(raw.toString('utf8'));
+    if(manifest?.version===1)for(const item of manifest.sessions){
+      if(item?.source==='local' && item.harness==='codex' && typeof item.localVersion==='string')
+        versions.set(item.localVersion,item);
+    }
+  }catch{/* Optional cache. */}
+  return (profile,localVersion)=>{
+    const item=versions.get(localVersion);
+    if(!item || item.profile!==profile || !/^[a-f0-9]{64}$/.test(item.id))return;
+    try{
+      const folder=directory(directory(join(root,'sessions'),digest('local')),'codex');
+      const bytes=readObservation(join(folder,digest(profile,item.id)+'.jsonl'),64*1024*1024);
+      if(!bytes || createHash('sha256').update(bytes).digest('hex')!==item.sha256)return;
+      const messages=bytes.toString('utf8').trimEnd().split('\n').map(line=>JSON.parse(line));
+      if(!messages.length || messages.some(m=>typeof m?.text!=='string' || !['user','assistant'].includes(m.role)))return;
+      return {harness:'codex',id:item.id,profile,localVersion,messages,gaps:[],project:projectLabel(item.project),
+        ...(item.subagent?{subagent:true}:{})};
+    }catch{return;}
+  };
+}
+
+// A previous receipt is only a time hint for a failed source.
 function priorSuccess(path:string,reports:SourceReport[]){
   const missing=new Map(reports.filter(s=>s.status!=='complete').map(s=>[s.source,s]));
   if(!missing.size)return;
@@ -102,7 +128,7 @@ function priorSuccess(path:string,reports:SourceReport[]){
   }catch{/* A missing or damaged previous manifest cannot block a new run. */}
 }
 
-export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),local:Source={name:'local',read:readHistory}):Promise<Receipt>{
+export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),local?:Source,workspace=process.cwd()):Promise<Receipt>{
   mkdirSync(home,{mode:0o700,recursive:true});
   const root=directory(home,'history');
   // A zero-content SQLite lock releases automatically on process death.
@@ -148,7 +174,7 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
       if(Object.keys(report.issues).length || report.partial)
         report.status=report.complete+report.partial?'partial':'failed';
     };
-    await run(local);
+    await run(local??{name:'local',read:()=>readHistory(process.env,workspace,previousRollouts(root))});
     // Bound open connections. A slow machine does not stall other readers.
     let next=0;
     const results=await Promise.allSettled(Array.from({length:Math.min(remotes.length,3)},async()=>{

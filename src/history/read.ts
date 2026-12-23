@@ -20,6 +20,7 @@ export interface Session {
   profile:string;
   project?:string;
   subagent?:true;
+  localVersion?:string;
   id:string;
   messages:Message[];
   gaps:Gap[];
@@ -72,6 +73,7 @@ function* codexRows(path:string,out:Transcript){
   try{
     if(first.value?.type!=='session_meta')throw new Error('Missing rollout header');
     if(first.value.payload?.history_base){
+      out.inherited=true;
       let lineage;
       try{lineage=resolveCodexLineage(path,false,false);}
       catch{out.gaps.add('missing-parent');}
@@ -157,7 +159,8 @@ function* candidates(harness:Harness,files:Iterable<string|IndexedSession>){
   }finally{for(const group of groups.values())yield group.sort();}
 }
 
-export function* readHistory(env:NodeJS.ProcessEnv=process.env,workspace=process.cwd()):Generator<SourceResult>{
+export type Reuse=(profile:string,version:string)=>Session|undefined;
+export function* readHistory(env:NodeJS.ProcessEnv=process.env,workspace=process.cwd(),reuse?:Reuse):Generator<SourceResult>{
   const userHome=env.HOME||homedir();
   const seen=new Map<string,Set<string>>();
   for(const harness of registeredHarnesses){
@@ -174,6 +177,19 @@ export function* readHistory(env:NodeJS.ProcessEnv=process.env,workspace=process
             const name=typeof source==='string'?relative(root,source):source.record.id;
             let id=digest(profile,name.replace(/\.zstd?$/,''));
             try{
+              // Compressed rollouts are expensive to replay. Hash the actual
+              // input, never just its size or mtime. A lineage, partial log
+              // or multi-file version always needs fresh dependency checks.
+              let localVersion:string|undefined;
+              if(reuse && harness==='codex' && typeof source==='string' && group.length===1 && compressedRollout(source)){
+                if(!lstatSync(source).isFile())throw new Error('Expected a regular rollout');
+                const before=stamp(source),hash=createHash('sha256');
+                for(const block of fileBuffers(source))hash.update(block);
+                localVersion=digest('codex-visible-v1',profile,name,hash.digest('hex'));
+                const copy=reuse(profile,localVersion);
+                assertStamp(source,before);
+                if(copy){versions.push({session:copy,name});continue;}
+              }
               const out=project(harness,root,source);
               if(!out || out.archived)continue;
               if(typeof out.id==='string' && out.id)id=digest(profile,out.id);
@@ -182,6 +198,7 @@ export function* readHistory(env:NodeJS.ProcessEnv=process.env,workspace=process
                 continue;
               }
               versions.push({session:{harness,profile,id,messages:[...out.messages.values()],gaps:[...out.gaps],
+                ...(localVersion && !out.inherited && !out.gaps.size?{localVersion}:{}),
                 ...(out.project?{project:out.project}:{}),...(out.subagent?{subagent:true}:{})},name});
             }catch(error){yield {harness,id,reason:failure(error,'unreadable-session')};}
           }

@@ -12,7 +12,6 @@ import {createBundle,unbundle} from './bundle.ts';
 import {transferImage} from './image-transfer.ts';
 import {collectHistory,historyText} from './history/collect.ts';
 import {searchHistory,searchText} from './history/search.ts';
-import {readHistory} from './history/read.ts';
 import {sshSources} from './history/ssh.ts';
 import {grab} from './chat-pull.ts';
 import {isMainSession, querySessions, sessionsText, sessionTitle} from './cli-sessions.ts';
@@ -72,8 +71,7 @@ export function operations(bridge:{verify():void; activate:Activate;registerDsh:
     recent,
     history:(args:string[],values:Record<string,unknown>)=>searchText(searchHistory(args,values),'/cap'),
     recall:async(cwd:string,local:boolean,host?:string)=>{
-      const receipt=await collectHistory(local?[]:sshSources(host),undefined,
-        {name:'local',read:()=>readHistory(process.env,cwd)});
+      const receipt=await collectHistory(local?[]:sshSources(host),undefined,undefined,cwd);
       const {directory,machine,status,complete,partial}=receipt;
       const issues=receipt.sources.filter(s=>s.status!=='complete').length;
       const cli=fileURLToPath(new URL('../lib/cli.js',import.meta.url));

@@ -123,6 +123,33 @@ test('concurrent appends keep the verified prefix while a rewritten prefix inval
   expect(duringRead(true)).toMatchObject([{reason:'changed'}]);
 });
 
+test('repeated CLI collection authenticates compressed inputs and repairs a changed output',()=>{
+  const name='.codex/sessions/2026/01/02/rollout-solo.jsonl.zst';
+  const write=(message:string)=>file(name,[{type:'session_meta',payload:{id:'solo'}},
+    {type:'event_msg',payload:{type:'user_message',message}}]);
+  const run=()=>{
+    const status=spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,
+      [join(import.meta.dir,'../lib/cli.js'),'recall','--local','--json'],{
+        cwd:home,env:{HOME:home,PATH:process.env.PATH},encoding:'utf8'});
+    expect(status.status,status.stderr).toBe(0);
+    const dir=JSON.parse(status.stdout).directory;
+    const [entry]=JSON.parse(readFileSync(join(dir,'manifest.json'),'utf8')).sessions;
+    const path=join(dir,entry.path);
+    return {path,text:JSON.parse(readFileSync(path,'utf8')).text,version:entry.localVersion};
+  };
+  write('first');
+  const initial=run();
+  expect(initial.version).toHaveLength(64);
+  expect(run()).toEqual(initial);
+  writeFileSync(initial.path,'untrusted');
+  expect(run()).toEqual(initial);
+  write('other');
+  const changed=run();
+  expect(changed.version).not.toBe(initial.version);
+  expect(changed.text).toBe('other');
+  expect(changed.path).toBe(initial.path);
+});
+
 test('custom Pi locations, edits, independent branches and exact formatting survive',()=>{
   const body='  line 1\n  line 2\n';
   file('.pi/agent/settings.json',[{sessionDir:join(home,'custom')}]);
