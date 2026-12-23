@@ -203,9 +203,11 @@ Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity 的 `cap sessions` �
 
 `cap push paper --to backup` 可以把本地镜像推送到空的远端镜像库。`cap pull paper --from backup` 拉取远端已保存的镜像。如果远端只有会话，先在远端运行 `cap save -t paper`。
 
-通过 SSH 推送或拉取时，若远端缺少 Capsule，两个命令会先询问是否安装与本机相同的版本并运行 `cap setup --json`，为检测到的客户端配置 Skill 和插件。脚本和 `--json` 模式可用 `cap push paper --to backup --install-remote` 或 `cap pull paper --from backup --install-remote` 一次授权这两步。远端已安装时直接复用，跳过安装和配置。
+若远端缺少 Capsule，推拉命令会先询问是否安装与本机相同的版本、把 `cap` 和 `capsule` 加入登录时的 `PATH`，并运行 `cap setup --json` 为检测到的客户端配置 Skill 和插件。脚本和 `--json` 模式可用 `cap push paper --to backup --install-remote` 或 `cap pull paper --from backup --install-remote` 预先授权。已有安装会直接复用。
 
-远端非交互 SSH 环境的 `PATH` 需要包含 Node.js 22+ 和 npm。安装不会修改 shell 配置，在远端可用 `~/.local/share/agent-capsule/ssh/bin/cap` 运行该版本。
+安装时优先复用 Capsule 私有的 Node.js 和 npm，其次使用远端已有的 Node.js 22+ 和 npm。两者都不可用时，在支持的 Linux 和 macOS 主机（x64、arm64）上会从 nodejs.org 下载并校验自带 npm 的 Node.js 24 LTS。远端需要能访问 npm 包源。
+
+重新登录后就能运行 `cap images` 和 `cap update`。安装程序会在用户登录配置中追加命令目录，平时使用的 `node` 和 `npm` 保持不变。想在当前终端立即使用，或遇到同名命令时，可直接运行 `~/.local/share/agent-capsule/ssh/commands/cap`。详见 [SSH 安装和故障恢复](docs/REGISTRY-PROTOCOL-V1.md#serverless-ssh-transport)。
 
 SSH 地址省略路径时使用远端同一用户运行 `cap images` 看到的镜像库。显式路径可以指定其他镜像库。目标也可以是 SSH 配置中的 Host 名或 `./shared` 这样的本地目录。用 `cap remote ls` 查看全局别名，用 `cap remote rm backup` 删除别名。另见[免账号离线体验](examples/quickstart/README.md)。
 
