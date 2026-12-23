@@ -6,8 +6,8 @@ import {createHash} from 'node:crypto';
 import {closeSync,existsSync,lstatSync,mkdirSync,mkdtempSync,openSync,opendirSync,readFileSync,readSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {basename,dirname,join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
-import {previousTurnNote} from './save-boundary.ts';
-import {CodexSaveBoundary,captureCodexSpool,codexId,completeCodexCompaction,CodexRolloutError,validateCodexRow} from './codex-rollout.ts';
+import {previousTurnNote,unansweredNote} from './save-boundary.ts';
+import {CodexSaveBoundary,captureCodexSpool,codexQuestionRows,codexId,completeCodexCompaction,CodexRolloutError,validateCodexRow} from './codex-rollout.ts';
 import {codexBuffers,compressedRollout} from './codex-io.ts';
 import {assertStamp,fileBuffers,jsonLines,positionedRows,stamp,storeSessionRows,verifiedObjectBuffers,writeAll,type SourceStamp} from './session-io.ts';
 import {relocate,scrubCodexRecord} from './paths.ts';
@@ -186,7 +186,8 @@ export function resolveCodexLineage(session:string,recover=false) {
   }
   let openTurn=false;for(const source of segments.slice(0,-1))if(source.scan.turnState!==undefined)openTurn=source.scan.turnState;
   const verify=()=>{for(const source of dependencies)assertStamp(source.path,source.stamp);};
-  verify();return {home,segments,dependencies,openTurn,previousTurn:end!==undefined,checkpoint:checkpoint(segments.map(segment=>segment.scan)),verify};
+  const question=end!==undefined?turns.stoppedQuestion:undefined;
+  verify();return {home,segments,dependencies,openTurn,question,previousTurn:end!==undefined,checkpoint:checkpoint(segments.map(segment=>segment.scan)),verify};
 }
 
 function* projectedRows(header:RecordValue,sources:Iterable<RecordValue>[],checkpoint:number|null):Generator<{row:RecordValue;covered:boolean}> {
@@ -221,16 +222,22 @@ export function captureCodexLineageSpool(session:string,directory:string,origina
   const local=resolved.checkpoint!==null&&resolved.checkpoint===resolved.segments.at(-1)!.scan.checkpoint;
   const segmentsToReplay=local?resolved.segments.slice(-1):resolved.segments;
   const spool=captureCodexSpool(session,directory,original,{
-    openTurn:local&&resolved.openTurn,
+    openTurn:local&&resolved.openTurn,question:resolved.question,
     rows:codexLineageProjectionRows({segments:segmentsToReplay,checkpoint:resolved.checkpoint}),
   });
-  if(resolved.previousTurn)spool.notes.push(previousTurnNote);
+  if(resolved.previousTurn && !resolved.question)spool.notes.push(previousTurnNote);
   const artifacts=join(directory,'artifacts'),root=join(artifacts,'codex-lineage');mkdirSync(root,{recursive:true,mode:0o700});
   const segments:CodexLineageSegment[]=[];let redactions=0;
   for(const [index,source]of resolved.segments.entries()){
     const file=index===resolved.segments.length-1?null:source.physical+'.jsonl',target=file?join(root,file):spool.nativePath;
     const fd=openSync(target,'w',0o600),hash=createHash('sha256');let bytes=0;
-    try{for(const row of jsonLines(prefix(source.path,source.scan.bytes))){
+    let end=source.scan.end;
+    function* storedRows(){
+      yield* jsonLines(prefix(source.path,source.scan.bytes));
+      if(!file && resolved.question)
+        for(const row of codexQuestionRows(resolved.question))yield {...row,ordinal:end++};
+    }
+    try{for(const row of storedRows()){
       if(row.type==='session_meta'&&object(row.payload)&&row.payload.history_base!=null){
         const parent=segments.at(-1);if(!parent)return fail('missing staged frozen ancestor');
         row.payload.history_base={...(row.payload.history_base as RecordValue),end_byte_offset:parent.bytes};
@@ -238,7 +245,7 @@ export function captureCodexLineageSpool(session:string,directory:string,origina
       const clean=scrubCodexRecord(row);redactions+=clean.count;const line=JSON.stringify(clean.value)+'\n';
       bytes+=Buffer.byteLength(line);hash.update(line);writeAll(fd,line);
     }}finally{closeSync(fd);}
-    segments.push({physical:source.physical,owner:source.owner,file,bytes,end:source.scan.end,hash:hash.digest('hex')});
+    segments.push({physical:source.physical,owner:source.owner,file,bytes,end,hash:hash.digest('hex')});
   }
   const descriptor:CodexLineageDescriptor={version:1,leaf:segments.at(-1)!.physical,checkpoint:resolved.checkpoint,segments};
   writeFileSync(join(root,'manifest.json'),JSON.stringify(descriptor)+'\n',{mode:0o600});
@@ -278,6 +285,23 @@ function artifact(store:Store,image:Image,name:string):Iterable<Uint8Array> {
 export function codexNativeBytes(store:Store,image:Image):Iterable<Uint8Array> {
   return (function*(){for(const id of image.native)yield*verifiedObjectBuffers(store.objectPath(id),id);})();
 }
+// An interrupted fork adds exactly two text records to the leaf. Validate
+// their complete wire shape separately so strict replay can still prove the
+// preceding checkpoint, including any pending call across a frozen boundary.
+function* beforeQuestion(rows:Iterable<RecordValue>,end:number){
+  const tail:RecordValue[]=[];
+  for(const row of rows){
+    if(Number(row.ordinal)<end-2)yield row;
+    else tail.push(row);
+  }
+  const event=tail[1],payload=event?.payload;
+  if(!object(payload) || typeof payload.message!=='string' || !payload.message.trim() || typeof event.timestamp!=='string')
+    return fail('missing submitted text on interrupted fork');
+  const expected=[...codexQuestionRows({timestamp:event.timestamp,text:payload.message})]
+    .map((row,i)=>({...row,ordinal:end-2+i}));
+  if(canonical(tail)!==canonical(expected))return fail('invalid interrupted fork question');
+}
+
 export function validateCodexLineageArchive(store:Store,image:Image):CodexLineageDescriptor|undefined {
   const descriptor=codexLineageDescriptor(store.json<RecordValue>(image.view.header));if(!descriptor)return;
   if(image.harness!=='codex')return fail('lineage descriptor on another harness');
@@ -303,9 +327,13 @@ export function validateCodexLineageArchive(store:Store,image:Image):CodexLineag
         const input=join(temporary,'input.jsonl'),fd=openSync(input,'wx',0o600);
         try{for(const bytes of chunks())writeAll(fd,bytes);}finally{closeSync(fd);}
         const local=descriptor.checkpoint!==null&&descriptor.checkpoint===result.checkpoint;
-        const sources=descriptor.segments.map(source=>jsonLines(source.file?artifact(store,image,source.file):codexNativeBytes(store,image)));
+        const replay=local?[segment]:descriptor.segments;
+        const sources=replay.map(source=>{
+          const rows=jsonLines(source.file?artifact(store,image,source.file):codexNativeBytes(store,image));
+          return !source.file && image.notes.includes(unansweredNote)?beforeQuestion(rows,source.end):rows;
+        });
         const spool=join(temporary,'spool');mkdirSync(spool);captureCodexSpool(input,spool,input,{openTurn:local?openTurn:false,
-          ...(local?{}:{rows:projectedRows(result.header,sources,descriptor.checkpoint)})});
+          rows:projectedRows(result.header,sources,descriptor.checkpoint)});
       }
       previous=segment;
     }

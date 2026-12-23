@@ -438,6 +438,7 @@ export class CodexSaveBoundary {
       }
     }
   }
+  get stoppedQuestion(){return this.stopped?this.question:undefined;}
   get cutoff(){return this.unfinished?this.completed:undefined;}
   get inheritedCutoff(){return this.unfinished&&this.completed===undefined?this.headerEnd:undefined;}
 }
@@ -502,7 +503,7 @@ export function* codexProjectionRows(path:string,onPrevious?:(end:number)=>void,
   if(question)onQuestion!(question);
 }
 
-function* codexQuestionRows({timestamp,text}:CodexQuestion):Generator<RecordValue>{
+export function* codexQuestionRows({timestamp,text}:CodexQuestion):Generator<RecordValue>{
   yield {timestamp,type:'response_item',payload:{type:'message',role:'user',content:[{type:'input_text',text}]}};
   yield {timestamp,type:'event_msg',payload:{type:'user_message',message:text,local_images:[],text_elements:[]}};
 }
@@ -615,7 +616,7 @@ export function inspectCodexReceiverCheckpoint(rows:Iterable<RecordValue>,contin
   }
 }
 
-export function captureCodexSpool(session: string, directory: string, originalSession=session, lineage?:{openTurn:boolean;rows?:Iterable<{row:any;covered:boolean}>}): CaptureSpool {
+export function captureCodexSpool(session: string, directory: string, originalSession=session, lineage?:{openTurn:boolean;question?:CodexQuestion;rows?:Iterable<{row:any;covered:boolean}>}): CaptureSpool {
   const sourceStamp=stamp(session), nativePath=join(directory,'native.jsonl'),messagesPath=join(directory,'messages.jsonl');
   const headerPath=join(directory,'header.json'),modelPath=join(directory,'model.json');
   const native=openSync(nativePath,'wx',0o600);
@@ -624,7 +625,7 @@ export function captureCodexSpool(session: string, directory: string, originalSe
   const pending:CodexPending=new Map();
   const extensions:{nativeExtensions?:NativeExtension[]}={};
   const notes:string[]=[];
-  let previousTurn=false,aborted=false,question:CodexQuestion|undefined;
+  let previousTurn=false,aborted=false,question=lineage?.question;
   let ordinal:number|undefined;
   const peripheral=new PeripheralEventLog();
   let sourceVersion:string=CODEX_VERSION;

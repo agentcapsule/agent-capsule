@@ -240,6 +240,7 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
         candidate.title=codexTitle(session,candidate.id);
         if(header.history_base!=null){
           lineage=resolveCodexLineage(session,true);
+          question=lineage.question?.text;
           if(lineage.previousTurn)codexEnd=lineage.segments.at(-1)!.scan.bytes;
           Object.defineProperty(candidate,Symbol.for('agent-capsule/session-dependencies/v1'),{value:lineage.dependencies});
         }
@@ -271,7 +272,9 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
         const checkpoint=new CodexTurnCheckpoint(local?lineage!.openTurn:false);
         const pending:CodexPending = new Map();
         const fallback:Pick<DiscoveredSession,'firstMessage'|'lastMessage'>={};
-        const continuation=lineage&&!local?(function*(){let first=true;for(const item of codexLineageProjectionRows(lineage!)){
+        const continuation=lineage?(function*(){
+          const segments=local?lineage!.segments.slice(-1):lineage!.segments;
+          let first=true;for(const item of codexLineageProjectionRows({segments,checkpoint:lineage!.checkpoint})){
           if(first){first=false;continue;}covered=item.covered;yield item.row;
         }})():rows;
         for await (const row of continuation) {

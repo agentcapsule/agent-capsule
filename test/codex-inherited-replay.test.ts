@@ -145,3 +145,31 @@ test('the first pending user message on a fork can retain a fully closed parent 
   const restored=load(f.store,saved.image,join(f.root,'fork'),'codex');
   expect(readFileSync(restored.session,'utf8')).not.toContain('Pending fork input');
 });
+
+test('a canceled fork appends just the submitted question after the verified prefix with a local or inherited compaction',async()=>{
+  for(const local of [false,true]){
+    const f=fixture(true);
+    if(local)f.rows.splice(-2,0,codexRecord('compacted',{window_number:2,replacement_history:[
+      text('user','Local question'),text('assistant','Local answer')],resume_metadata:{}}));
+    const end=f.rows.length;
+    f.rows.push(event('task_started'),response(text('user','Stopped question')),call('omit-this'),event('turn_aborted'));
+    f.write();
+    if(local){
+      writeFileSync(f.session+'.zst',zstdCompressSync(readFileSync(f.session)));
+      rmSync(f.session);
+    }
+    const row=(await f.discover()).find(r=>r.id===f.childId)!;
+    expect(row).toMatchObject({unanswered:true,lastMessage:'Stopped question'});
+    expect(row.skipped).toBeUndefined();
+    const saved=save(f.store,{harness:'codex',session:row.session,workspace:f.project,workspaceMode:'none'});
+    expect(saved.notes.join(' ')).toContain('last submitted question');
+    const image=f.store.image(saved.image);
+    expect(f.store.json<any>(image.view.messages.at(-1)!).content[0].text).toBe('Stopped question');
+    expect(validateDistributionGraph(f.store,saved.image).size).toBeGreaterThan(0);
+    const restored=load(f.store,saved.image,join(f.root,'restored'),'codex');
+    const native=readFileSync(restored.session,'utf8');
+    expect(native.trim().split('\n')).toHaveLength(end+2);
+    expect(native).toContain('Stopped question');
+    expect(native).not.toContain('omit-this');
+  }
+});
