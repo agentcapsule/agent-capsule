@@ -86,7 +86,7 @@ test('unpaired current observations and unfinished inherited tools remain explic
     expect((await f.discover()).find(row=>row.id===f.childId)?.skipped).toBeDefined();
   }
 });
-test('inherited explicit save rejects aborted turns and conversation leaves without a completed checkpoint',async()=>{
+test('inherited save trims a pending question and rejects leaves without a safe turn boundary',async()=>{
   for(const kind of ['aborted','no-completion','user-leaf','tool-leaf']){
     const f=fixture(false);
     if(kind==='aborted')f.rows[f.rows.length-1]=event('turn_aborted');
@@ -97,6 +97,12 @@ test('inherited explicit save rejects aborted turns and conversation leaves with
     if(kind==='user-leaf')f.rows.push(response(text('user','A new unanswered prompt')));
     if(kind==='tool-leaf')f.rows.push(call('late-pair'),output('late-pair'));
     f.write();
+    if(kind==='user-leaf'){
+      const saved=f.capture();
+      expect(saved.notes.join(' ')).toContain('last completed turn');
+      expect(validateDistributionGraph(f.store,saved.image).size).toBeGreaterThan(0);
+      continue;
+    }
     expect(f.capture).toThrow(kind==='aborted'?'aborted':'completed checkpoint');
     expect((await f.discover()).find(row=>row.id===f.childId)?.skipped).toBeDefined();
   }
@@ -118,4 +124,24 @@ test('an open inherited turn cannot replace the frozen answer with its new compa
   expect(native.trim().split('\n')).toHaveLength(end);
   expect(native).not.toContain('Unfinished');
   expect(f.store.json<any>(image.view.messages.at(-1)!).content[0].text).toBe('Child answer');
+});
+
+test('the first pending user message on a fork can retain a fully closed parent cutoff',async()=>{
+  const f=fixture(false);
+  const parent=f.prefix;
+  parent.push(output('cross-cutoff'),response(text('assistant','Completed parent')),event('task_complete'));
+  parent.forEach((item,i)=>{item.ordinal=i;});
+  writeFileSync(f.parent,wire(parent));
+  f.base.end_byte_offset=Buffer.byteLength(wire(parent));
+  f.base.end_ordinal_exclusive=parent.length;
+  f.rows.splice(1,f.rows.length-1,event('thread_settings_applied'),response(text('user','Pending fork input')));
+  f.write();
+  const child=(await f.discover()).find(item=>item.id===f.childId);
+  expect(child?.previousTurn).toBe(true);
+  expect(child?.skipped).toBeUndefined();
+  const saved=f.capture(),image=f.store.image(saved.image);
+  expect(f.store.json<any>(image.view.messages.at(-1)!).content[0].text).toBe('Completed parent');
+  expect(validateDistributionGraph(f.store,saved.image).size).toBeGreaterThan(0);
+  const restored=load(f.store,saved.image,join(f.root,'fork'),'codex');
+  expect(readFileSync(restored.session,'utf8')).not.toContain('Pending fork input');
 });

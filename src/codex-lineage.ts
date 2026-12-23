@@ -84,9 +84,9 @@ function* prefix(path:string,end?:number):Generator<Buffer> {
   try{for(let position=0;position<end;){const size=readSync(fd,bytes,0,Math.min(bytes.length,end-position),position);if(!size)return fail('truncated frozen prefix');position+=size;yield bytes.subarray(0,size);}}
   finally{closeSync(fd);}
 }
-interface Scan {header:RecordValue;start:number;end:number;bytes:number;hash:string;checkpoint?:number;payload?:RecordValue;turnState?:boolean}
+interface Scan {endsComplete:boolean;header:RecordValue;start:number;end:number;bytes:number;hash:string;checkpoint?:number;payload?:RecordValue;turnState?:boolean}
 function scan(source:Iterable<Uint8Array>,turns?:CodexSaveBoundary):Scan {
-  let first:RecordValue|undefined,start=0,last=-1,bytes=0,checkpoint:number|undefined,payload:RecordValue|undefined,turnState:boolean|undefined;
+  let endsComplete=false,first:RecordValue|undefined,start=0,last=-1,bytes=0,checkpoint:number|undefined,payload:RecordValue|undefined,turnState:boolean|undefined;
   const hash=createHash('sha256');
   function* observed(){for(const block of source){bytes+=block.byteLength;if(bytes>maxBytes)return fail('frozen archive exceeds its byte bound');hash.update(block);yield block;}}
   function* track(){
@@ -103,13 +103,14 @@ function scan(source:Iterable<Uint8Array>,turns?:CodexSaveBoundary):Scan {
     if(ordinal!==last+1||ordinal===Number.MAX_SAFE_INTEGER)return fail('non-contiguous or overflowing rollout ordinal');
     last=ordinal;
     if(row.type==='compacted'){checkpoint=ordinal;payload=row.payload;}
+    endsComplete=row.type==='event_msg' && ['task_complete','turn_complete'].includes(String(row.payload.type));
     if(row.type==='event_msg'){
       if(['task_started','turn_started'].includes(String(row.payload.type)))turnState=true;
       if(['task_complete','turn_complete','turn_aborted'].includes(String(row.payload.type)))turnState=false;
     }
   }
   if(!first)return fail('empty frozen rollout');
-  return {header:first,start,end:last+1,bytes,hash:hash.digest('hex'),checkpoint,payload,turnState};
+  return {endsComplete,header:first,start,end:last+1,bytes,hash:hash.digest('hex'),checkpoint,payload,turnState};
 }
 function checkpoint(values:Scan[]):number|null {
   const p=values.at(-1)!.header.payload as RecordValue;
@@ -155,10 +156,7 @@ export function resolveCodexLineage(session:string,recover=false) {
     const length=cutoff?.end_byte_offset??(compressed?undefined:integer(Number(before.size),'source bytes'));
     if(length!==undefined&&(length>maxBytes||!compressed&&length>Number(before.size)))return fail('frozen prefix extends beyond its source or byte bound');
     const source=(function*(){for(const block of prefix(path,length)){readBytes+=block.length;if(readBytes>2*maxBytes)return fail('lineage resolution exceeds its read bound');yield block;}})();
-    let result=scan(source,!cutoff&&recover?turns:undefined);
-    // Only shorten the selected leaf. Ancestor byte/ordinal commitments are
-    // immutable, even if an older turn happens to be complete there.
-    if(!cutoff&&turns.cutoff!==undefined)result=scan(prefix(path,turns.cutoff));
+    const result=scan(source,!cutoff&&recover?turns:undefined);
     assertStamp(path,before);
     if(String((result.header.payload as RecordValue).id).toLowerCase()!==ids.owner)return fail('filename and stable thread identity disagree');
     if(cutoff&&(result.end!==cutoff.end_ordinal_exclusive||result.bytes!==cutoff.end_byte_offset))return fail('frozen byte and ordinal cutoffs disagree');
@@ -176,9 +174,19 @@ export function resolveCodexLineage(session:string,recover=false) {
     if(copies.some(copy=>copy.scan.hash!==first.scan.hash||copy.owner!==first.owner))return fail('ambiguous physical ancestor copies');
     current=first;
   }
+  // A new fork may have only a header and pending input. Its header alone
+  // selects the parent's exact frozen range if that range ends in a completed
+  // turn. Never search backwards inside the parent's immutable commitment.
+  const end=turns.cutoff??(segments.at(-2)?.scan.endsComplete?turns.inheritedCutoff:undefined);
+  if(end!==undefined){
+    const leaf=segments.at(-1)!;
+    leaf.scan=scan(prefix(leaf.path,end));
+    dependencies[0].prefixBytes=leaf.scan.bytes;
+    dependencies[0].prefixHash=leaf.scan.hash;
+  }
   let openTurn=false;for(const source of segments.slice(0,-1))if(source.scan.turnState!==undefined)openTurn=source.scan.turnState;
   const verify=()=>{for(const source of dependencies)assertStamp(source.path,source.stamp);};
-  verify();return {home,segments,dependencies,openTurn,previousTurn:turns.cutoff!==undefined,checkpoint:checkpoint(segments.map(segment=>segment.scan)),verify};
+  verify();return {home,segments,dependencies,openTurn,previousTurn:end!==undefined,checkpoint:checkpoint(segments.map(segment=>segment.scan)),verify};
 }
 
 function* projectedRows(header:RecordValue,sources:Iterable<RecordValue>[],checkpoint:number|null):Generator<{row:RecordValue;covered:boolean}> {

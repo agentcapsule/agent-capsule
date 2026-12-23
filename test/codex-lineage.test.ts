@@ -189,7 +189,7 @@ test('recursive frozen archive closure keeps physical identities and recomputes 
   expect(f.store.json<any>(f.store.image(again.image).view.header).agentGoCodexLineage.segments.length).toBe(3);
 });
 
-test('local replacement checkpoints cannot authorize aborted or unanswered inherited leaves',async()=>{
+test('local replacement checkpoints cannot authorize unfinished inherited turns',async()=>{
   for(const kind of ['aborted','user-leaf','tool-leaf']){
     const f=fixture();
     if(kind==='aborted')f.childRows[f.childRows.length-1]=row(7,'event_msg',{type:'turn_aborted'});
@@ -197,6 +197,12 @@ test('local replacement checkpoints cannot authorize aborted or unanswered inher
     if(kind==='tool-leaf')f.childRows.push(row(8,'response_item',{type:'function_call',call_id:'late',name:'exec_command',arguments:'{"cmd":"pwd"}'}),
       row(9,'response_item',{type:'function_call_output',call_id:'late',output:'Completed tool without a turn completion'}));
     writeFileSync(f.session,wire(f.childRows));
+    if(kind==='user-leaf'){
+      const saved=f.capture();
+      expect(saved.notes.join(' ')).toContain('last completed turn');
+      expect(validateDistributionGraph(f.store,saved.image).size).toBeGreaterThan(0);
+      continue;
+    }
     expect(f.capture).toThrow(kind==='aborted'?'aborted':'completed checkpoint');
     expect((await f.discover()).find(item=>item.id===f.child)?.skipped).toBeDefined();
   }

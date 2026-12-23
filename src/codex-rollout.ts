@@ -387,17 +387,29 @@ export function replacementItems(p:RecordValue):RecordValue[] {
 export class CodexSaveBoundary {
   completed?:number;
   private unfinished=false;
+  private headerEnd?:number;
+  private hasMessages=false;
   observe(row:RecordValue,position:number){
-    if(row?.type!=='event_msg'||!record(row.payload))return;
+    if(!record(row?.payload))return;
     const p=row.payload;
+    if(row.type==='session_meta'&&p.history_base!=null)this.headerEnd=position;
+    if(row.type==='response_item'&&p.type==='message'){
+      if(p.role==='user'&&p.capsuleCompactionContext!==true&&humanInput(p.content))this.unfinished=true;
+      this.hasMessages=true;
+    }
+    if(row.type!=='event_msg')return;
     if(p.type==='task_complete'||p.type==='turn_complete'){
       this.completed=position;
       this.unfinished=false;
     }else if(p.type==='task_started'||p.type==='turn_started'||p.type==='turn_aborted'){
       this.unfinished=true;
+    }else if(this.hasMessages||this.headerEnd!==undefined){
+      const user=codexSubmittedUser(p);
+      if(user&&(user.media||humanPreview(user.text)))this.unfinished=true;
     }
   }
   get cutoff(){return this.unfinished?this.completed:undefined;}
+  get inheritedCutoff(){return this.unfinished&&this.completed===undefined?this.headerEnd:undefined;}
 }
 
 export function completeCodexCompaction(p:RecordValue,historyMode:unknown):boolean {
