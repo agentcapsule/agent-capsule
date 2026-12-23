@@ -195,7 +195,13 @@ export async function inspectNativeLog(harness: ReceiverHarness, session: string
         throw new Error('transcript path and session identity disagree');
       if(invalid)throw invalid;
       if(transcript.continuedIn){verifyContinuation(session,transcript);return;}
-      const {last,quota,queued,previousTurn}=transcript;
+      const {last,quota,queued,previousTurn,question}=transcript;
+      if(question){
+        entry.unanswered=true;
+        if(!previousTurn)entry.firstMessage=undefined;
+        human(entry,(question.message as {content:string}).content);
+        return finish(previousTurn?milliseconds(previousTurn.row.timestamp):0);
+      }
       if(previousTurn){
         markPreviousTurn(entry,previousTurn.rows);
         entry.lastMessage=lastCompletedMessage;

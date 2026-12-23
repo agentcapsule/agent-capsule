@@ -584,3 +584,34 @@ test('Claude saves a linked completed request before a queued, unanswered or str
     }
   }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+test('Claude saves submitted text before a first partial answer or an interrupted follow-up in a removed project',async()=>{
+  const root=mkdtempSync(join(tmpdir(),'claude-interrupt-'));
+  try{
+    const workspace=join(root,'deleted'),cfg=join(root,'cfg'),dir=join(cfg,'projects',claudeProjectDirectory(workspace));
+    mkdirSync(dir,{recursive:true});
+    const session=join(dir,uid+'.jsonl'),store=new Store(join(root,'store')),rows=checkpoint(workspace);
+    const submit='Retain this exact question.';
+    for(const prior of [[],rows]){
+      const pending={...rows[1],uuid:randomUUID(),parentUuid:prior.at(-1)?.uuid??null,
+        message:{role:'user',content:[{type:'text',text:submit},{type:'text',text:'Second line.'}]}};
+      const partial={...rows.at(-1)!,uuid:randomUUID(),parentUuid:pending.uuid,
+        message:{role:'assistant',id:'stream',content:[{type:'text',text:'Discard partial'}],stop_reason:null}};
+      const stop={...pending,uuid:randomUUID(),parentUuid:partial.uuid,
+        message:{role:'user',content:[{type:'text',text:'[Request interrupted by user]'}]}};
+      const input=[...prior,pending,partial,...(prior.length?[stop]:[])];
+      writeFileSync(session,input.map(row=>JSON.stringify(row)+'\n').join(''));
+      const [found]=await discoverSessions(workspace,{harness:'claude',env:{CLAUDE_CONFIG_DIR:cfg}});
+      expect(found).toMatchObject({unanswered:true,workspaceMissing:true,lastMessage:submit+' Second line.'});
+      const saved=save(store,{session,workspace,harness:'claude'});
+      const restored=load(store,saved.image,join(root,randomUUID()),'codex');
+      const archive=[...rowsFromFile(join(restored.directory,'source-native.jsonl'))];
+      expect(archive.slice(0,-1)).toEqual(prior);
+      expect(archive.at(-1)?.message.content).toBe(submit+'\nSecond line.');
+      const view=store.image(saved.image).view.messages.map(id=>store.json<any>(id));
+      expect(view.at(-1).role).toBe('user');
+      expect(view.at(-1).content[0].text).toBe(submit+'\nSecond line.');
+      expect(readFileSync(restored.session,'utf8')).not.toMatch(/Discard partial|Request interrupted/);
+    }
+  }finally{rmSync(root,{recursive:true,force:true});}
+});
