@@ -65,10 +65,14 @@ export function codexMessages(rows:Iterable<Row>,out:Transcript){
   for(const row of rows){
     const p=row.payload,key=String(++out.rows);
     if(row.type==='session_meta'){
-      out.id=p?.id;
-      out.project=projectLabel(p?.cwd);
-      out.subagent=!!p?.source?.subagent || p?.source==='subagent';
-      out.archived=!!p?.archived;
+      // A fork may embed the original session_meta after its own header.
+      // Only the first envelope identifies this file and its author.
+      if(out.rows===1){
+        out.id=p?.id;
+        out.project=projectLabel(p?.cwd);
+        out.subagent=!!p?.source?.subagent || p?.source==='subagent';
+        out.archived=!!p?.archived;
+      }
       continue;
     }
     if(!p || p.capsuleCompactionContext || p.capsuleImportedContext)continue;
