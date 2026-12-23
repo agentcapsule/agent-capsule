@@ -20,6 +20,7 @@ export class Transcript {
   readonly messages=new Map<string,Message>();
   id='';
   archived=false;
+  continued=false;
   rows=0;
   add(key:string,role:Message['role'],content:unknown,time:unknown,sidechain=false){
     let text='';
@@ -87,12 +88,13 @@ export function claudeMessages(rows:Iterable<Row>,out:Transcript){
   for(const row of rows){
     out.rows++;
     const role=row.type;
+    if(role==='continued-in')out.continued=true;
     if(role!=='assistant' && role!=='user' || row.isMeta || row.isCompactSummary || row.isApiErrorMessage ||
-       row.isVisibleInTranscriptOnly || row.message?.role!==role)continue;
+       row.isVisibleInTranscriptOnly || row.capsuleCompactionContext || row.message?.role!==role)continue;
     if(!out.id && typeof row.sessionId==='string')out.id=row.sessionId;
     const content=row.message.content;
     if(role==='user' && typeof content==='string' &&
-       /^\s*<(?:local-command-(?:caveat|stdout|stderr)|command-(?:name|message)|task-notification)>/.test(content))continue;
+       /^\s*<(?:local-command-(?:caveat|stdout|stderr)|command-(?:name|message)|bash-(?:input|stdout|stderr)|task-notification)>/.test(content))continue;
     const key=typeof row.uuid==='string'?row.uuid:String(out.rows);
     if(!out.messages.has(key))out.add(key,role,content,row.timestamp,!!row.isSidechain);
   }

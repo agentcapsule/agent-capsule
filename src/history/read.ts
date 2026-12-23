@@ -1,9 +1,12 @@
 import {lstatSync,readdirSync,realpathSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {basename,dirname,join,relative} from 'node:path';
-import {codexBuffers} from '../codex-io.ts';
+import {ClaudeTranscript} from '../claude-checkpoint.ts';
+import {verifyContinuation} from '../harnesses/native-discovery.ts';
+import {createHash} from 'node:crypto';
+import {codexBuffers,compressedRollout} from '../codex-io.ts';
 import {codexLineageProjectionRows,resolveCodexLineage} from '../codex-lineage.ts';
-import {assertStamp,jsonLines,SessionChangedError,stamp} from '../session-io.ts';
+import {assertStamp,fileBuffers,jsonLines,prefixDigest,rowsFromFile,SessionChangedError,stamp} from '../session-io.ts';
 import {harnessHomes,registeredHarnesses,type Harness} from '../harnesses/catalog.ts';
 import {getHarnessAdapter} from '../harnesses/registry.ts';
 import {sqliteRows} from '../harnesses/dsh/sqlite.ts';
@@ -29,13 +32,22 @@ function failure(error:unknown,fallback:Problem['reason']):Problem['reason']{
   return fallback;
 }
 
-// Preserve a prefix only for malformed log data. Read errors, unstable files
-// and failed SQLite snapshot checks invalidate the whole candidate.
+// Bound live JSONL to its initial length. Accept concurrent appends only
+// after checking the original bytes a second time on the same file.
 function* logRows(path:string,out:Transcript){
   if(!lstatSync(path).isFile())throw new Error('Not a native file');
-  const before=stamp(path);
+  const before=stamp(path),size=Number(before.size),compressed=compressedRollout(path);
+  const hash=createHash('sha256');
+  let read=0;
   function* chunks(){
-    yield* codexBuffers(path);
+    if(compressed)yield* codexBuffers(path);
+    else for(const block of fileBuffers(path)){
+      const bytes=block.subarray(0,size-read);
+      hash.update(bytes);
+      read+=bytes.length;
+      yield bytes;
+      if(read===size)break;
+    }
     yield Buffer.from('\n'); // A final valid JSON object need not end with LF.
   }
   try{yield* jsonLines(chunks());}
@@ -43,7 +55,12 @@ function* logRows(path:string,out:Transcript){
     if(!(error instanceof SyntaxError) && !(error instanceof Error && /Incomplete compressed|record exceeds/.test(error.message)))throw error;
     out.gaps.add('incomplete-log');
   }
-  assertStamp(path,before);
+  const after=stamp(path);
+  if(!compressed && read===size && size>0 && Number(after.size)>size &&
+      before.dev===after.dev && before.ino===after.ino && prefixDigest(path,size)===hash.digest('hex')){
+    assertStamp(path,after);
+    out.gaps.add('incomplete-log');
+  }else assertStamp(path,before);
 }
 
 function* codexRows(path:string,out:Transcript){
@@ -91,7 +108,18 @@ function project(harness:Harness,root:string,source:string|IndexedSession){
   }
   switch(harness){
     case 'codex':codexMessages(codexRows(source,out),out);break;
-    case 'claude':claudeMessages(logRows(source,out),out);break;
+    case 'claude':
+      claudeMessages(logRows(source,out),out);
+      if(out.continued && !out.gaps.size){
+        try{
+          const transcript=new ClaudeTranscript();
+          for(const row of rowsFromFile(source))transcript.observe(row);
+          if(!transcript.continuedIn)throw new Error('Missing continuation');
+          verifyContinuation(source,transcript);
+          return; // The successor contains a verified copy of this prefix.
+        }catch{out.gaps.add('incomplete-log');}
+      }
+      break;
     case 'pi':piMessages(logRows(source,out),out);break;
     case 'dsh':
       if(!/session\.v4\.jsonl(?:\.zstd)?$/.test(source) ||
@@ -105,9 +133,26 @@ function project(harness:Harness,root:string,source:string|IndexedSession){
   return out;
 }
 
+// A stable Codex thread can span several physical rollouts. Group just
+// their paths so an earlier segment cannot win by directory order.
+function* candidates(harness:Harness,files:Iterable<string|IndexedSession>){
+  if(harness!=='codex'){for(const file of files)yield [file];return;}
+  const groups=new Map<string,string[]>();
+  try{
+    for(const file of files){
+      if(typeof file!=='string')throw new Error('Expected a rollout');
+      const owner=/-([0-9a-f-]{36})(?:_[0-9a-f-]{36})?\.jsonl(?:\.zstd?)?$/i.exec(basename(file))?.[1];
+      const key=owner?.toLowerCase()??file;
+      const group=groups.get(key)??[];
+      group.push(file);
+      groups.set(key,group);
+    }
+  }finally{for(const group of groups.values())yield group.sort();}
+}
+
 export function* readHistory(env:NodeJS.ProcessEnv=process.env,workspace=process.cwd()):Generator<SourceResult>{
   const userHome=env.HOME||homedir();
-  const seen=new Set<string>();
+  const seen=new Map<string,Set<string>>();
   for(const harness of registeredHarnesses){
     for(const root of harnessHomes(harness,env,userHome)){
       const profile=digest(harness,root);
@@ -115,21 +160,40 @@ export function* readHistory(env:NodeJS.ProcessEnv=process.env,workspace=process
       const historyError=(error:unknown)=>issues.push({harness,reason:failure(error,'unsupported-database')});
       try{
         const adapter=getHarnessAdapter(harness);
-        for(const source of adapter.files(root,true,{env,userHome,workspace,historyError})){
-          const name=typeof source==='string'?relative(root,source).replace(/\.zstd?$/,''):source.record.id;
-          let id=digest(profile,name);
-          try{
-            const out=project(harness,root,source);
-            if(out.archived)continue;
-            if(typeof out.id==='string' && out.id)id=digest(profile,out.id);
-            if(!out.messages.size){
-              yield {harness,id,reason:out.gaps.size?'unreadable-session':'no-visible-text'};
-              continue;
-            }
-            if(seen.has(id))continue;
-            seen.add(id);
-            yield {harness,profile,id,messages:[...out.messages.values()],gaps:[...out.gaps]};
-          }catch(error){yield {harness,id,reason:failure(error,'unreadable-session')};}
+        const files=adapter.files(root,true,{env,userHome,workspace,historyError});
+        for(const group of candidates(harness,files)){
+          const versions:{session:Session;name:string}[]=[];
+          for(const source of group){
+            const name=typeof source==='string'?relative(root,source):source.record.id;
+            let id=digest(profile,name.replace(/\.zstd?$/,''));
+            try{
+              const out=project(harness,root,source);
+              if(!out || out.archived)continue;
+              if(typeof out.id==='string' && out.id)id=digest(profile,out.id);
+              if(!out.messages.size){
+                yield {harness,id,reason:out.gaps.size?'unreadable-session':'no-visible-text'};
+                continue;
+              }
+              versions.push({session:{harness,profile,id,messages:[...out.messages.values()],gaps:[...out.gaps]},name});
+            }catch(error){yield {harness,id,reason:failure(error,'unreadable-session')};}
+          }
+          versions.sort((a,b)=>a.session.gaps.length-b.session.gaps.length);
+          for(const {session,name} of versions){
+            const {id,messages}=session;
+            // Compare the entire visible prefix including times, roles and
+            // message identities. A divergent tail remains independently readable.
+            if(versions.some(({session:other})=>other.id===id && other.messages.length>messages.length &&
+                !other.gaps.length && messages.every((m,i)=>JSON.stringify(m)===JSON.stringify(other.messages[i]))))continue;
+            const copies=seen.get(id)??new Set<string>();
+            const hash=createHash('sha256');
+            for(const message of messages)hash.update(JSON.stringify(message));
+            const fingerprint=hash.digest('hex');
+            if(copies.has(fingerprint))continue;
+            if(copies.size)session.id=digest(id,name);
+            copies.add(fingerprint);
+            seen.set(id,copies);
+            yield session;
+          }
         }
       }catch(error){yield {harness,reason:failure(error,'unreadable-source')};}
       yield* issues;

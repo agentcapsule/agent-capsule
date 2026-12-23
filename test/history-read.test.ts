@@ -1,10 +1,11 @@
 import {spawnSync} from 'node:child_process';
 import {afterEach,beforeEach,expect,test} from 'bun:test';
-import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {appendFileSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {zstdCompressSync} from 'node:zlib';
 import {readHistory,type Session} from '../src/history/read.ts';
+import {progressChannel} from '../src/progress.ts';
 import {randomUUID} from 'node:crypto';
 
 let home:string;
@@ -70,6 +71,45 @@ test('508 sessions include deleted projects, first questions and the readable pr
   expect(sessions.filter(s=>s.gaps.length===0)).toHaveLength(507);
   expect(sessions.find(s=>s.gaps.length)?.messages.map(m=>m.text)).toEqual(['question','answer']);
   expect(sessions.filter(s=>s.messages.length===1)).toHaveLength(1);
+  const collect=()=>{
+    const run=spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,
+      [join(import.meta.dir,'../lib/cli.js'),'recall','--local','--json'],{
+        cwd:home,env:{HOME:home,PATH:process.env.PATH,CAPSULE_NO_UPDATE_CHECK:'1'},encoding:'utf8',timeout:12000});
+    expect(run.status,run.stderr).toBe(0);
+    const receipt=JSON.parse(run.stdout);
+    const manifest=JSON.parse(readFileSync(join(receipt.directory,'manifest.json'),'utf8'));
+    expect(receipt).toMatchObject({complete:manifest.complete,partial:manifest.partial,status:manifest.status});
+    const paths=manifest.sessions.map((entry:any)=>join(receipt.directory,entry.path));
+    expect(new Set(paths).size).toBe(508);
+    expect(readdirSync(dirname(paths[0]))).toHaveLength(508);
+    for(const path of paths)for(const row of readFileSync(path,'utf8').trimEnd().split('\n'))JSON.parse(row);
+    return {receipt,paths:paths.sort()};
+  };
+  const partial=collect();
+  expect(partial.receipt).toMatchObject({status:'partial',complete:507,partial:1});
+  file('.pi/agent/sessions/--demo--/broken.jsonl',pi('tail'));
+  const repaired=collect();
+  expect(repaired.receipt).toMatchObject({status:'complete',complete:508,partial:0});
+  expect(repaired.paths).toEqual(partial.paths);
+},30000);
+
+test('concurrent appends keep the verified prefix while a rewritten prefix invalidates the session',()=>{
+  const name='.pi/agent/sessions/--demo--/active.jsonl';
+  function duringRead(rewrite:boolean){
+    file(name,pi('active'));
+    let changed=false;
+    const change=()=>{
+      if(changed)return;
+      changed=true;
+      if(rewrite)file(name,pi('active').map(row=>({...row,extra:true})));
+      appendFileSync(join(home,name),JSON.stringify({type:'message',id:'3',message:{role:'user',content:'new turn'}})+'\n');
+    };
+    progressChannel.subscribe(change);
+    try{return scan();}finally{progressChannel.unsubscribe(change);}
+  }
+  expect(duringRead(false)).toMatchObject([{gaps:['incomplete-log'],messages:[{text:'question'},{text:'answer'}]}]);
+  expect((scan()[0] as Session).messages.at(-1)?.text).toBe('new turn');
+  expect(duringRead(true)).toMatchObject([{reason:'changed'}]);
 });
 
 test('custom Pi locations, edits, independent branches and exact formatting survive',()=>{

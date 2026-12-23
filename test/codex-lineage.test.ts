@@ -5,6 +5,7 @@ import {appendFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writ
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {codexId,codexRecord} from '../src/codex-rollout.ts';
+import {readHistory,type Session} from '../src/history/read.ts';
 import {saveFromImage} from '../src/save-content.ts';
 import {saveSettings} from '../src/save-options.ts';
 import {save,load} from '../src/image.ts';
@@ -58,6 +59,23 @@ function fixture(){
   const discover=()=>discoverSessions(project,{harness:'codex',env:{HOME:home,CODEX_HOME:codex},home,includeSkipped:true});
   return {root,home,codex,project,parent,session,store,owner,physical,child,base,prefix,childRows,capture,discover};
 }
+
+test('recall keeps the frozen prefix and live tail of the same owner, without importing summaries or archived parents',()=>{
+  const f=fixture();
+  const scan=()=>[...readHistory({HOME:f.home},f.project)] as Session[];
+  const visible=()=>scan().map(s=>s.messages.map(m=>m.text));
+  expect(visible()).toContainEqual(['Ancestor before the fork','Current suffix']);
+  rmSync(f.session);
+  const successor=join(dirname(f.session),'rollout-2000-01-01T00-00-01-'+f.owner+'.jsonl');
+  writeFileSync(successor,wire(f.childRows).replace(f.child,f.owner));
+  expect(visible()).toEqual([['Ancestor before the fork','Current suffix']]);
+  const archived=join(f.codex,'archived_sessions');
+  mkdirSync(archived);
+  writeFileSync(join(archived,f.parent.split('/').at(-1)!),readFileSync(f.parent));
+  rmSync(f.parent);
+  expect(visible()).toEqual([['Current suffix']]);
+  expect(scan()[0].gaps).toEqual(['missing-parent']);
+});
 
 test('checkpoint-backed inherited Codex sessions retain a frozen native closure across distribution and isolated restore',async()=>{
   const f=fixture();
