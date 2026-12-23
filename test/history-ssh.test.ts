@@ -82,6 +82,21 @@ test('packaged CLI sends its reader to Node and Bun, keeps partial results and n
   expect(JSON.parse(run('--host','laptop').stdout)).toMatchObject({complete:2,status:'complete'});
 },30000);
 
+test('standalone Node without built-in SQLite still streams file sessions and reports unsupported databases',async()=>{
+  log(home,'still visible');
+  const segments=join(home,'.dsh','sessions','.segments');
+  mkdirSync(segments,{recursive:true});
+  writeFileSync(join(segments,'sessions.sqlite'),'');
+  const run=spawnSync(node,['--no-experimental-sqlite','--input-type=module','-'],{
+    input:readFileSync(join(import.meta.dir,'../lib/history-reader.js')),
+    cwd:home,env:{HOME:home,PATH:process.env.PATH},timeout:10000});
+  expect(run.status,run.stderr.toString()).toBe(0);
+  const rows=[];
+  for await(const row of receiveHistory((async function*(){yield run.stdout;})()))rows.push(row);
+  expect(rows).toContainEqual({harness:'dsh',reason:'unsupported-database'});
+  expect(rows).toContainEqual(expect.objectContaining({harness:'pi',messages:[expect.objectContaining({text:'still visible'})]}));
+});
+
 test('interrupted or forged SSH sessions are never yielded before a verified end frame',async()=>{
   async function attempt(update:object){
     const frames:Buffer[]=[];
