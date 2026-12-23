@@ -1,0 +1,90 @@
+import {afterEach,beforeEach,expect,test} from 'bun:test';
+import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {dirname,join} from 'node:path';
+import {zstdCompressSync} from 'node:zlib';
+import {readHistory,type Session} from '../src/history/read.ts';
+import {randomUUID} from 'node:crypto';
+
+let home:string;
+beforeEach(()=>{home=mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'history-fixture-'));});
+afterEach(()=>rmSync(home,{recursive:true,force:true}));
+function file(relative:string,rows:object[],tail=''){
+  const path=join(home,relative);
+  mkdirSync(dirname(path),{recursive:true});
+  const lines=rows.map(row=>JSON.stringify(row)+'\n');
+  writeFileSync(path,path.endsWith('.zst')?Buffer.concat(lines.map(line=>zstdCompressSync(Buffer.from(line)))):lines.join('')+tail);
+}
+const time='2026-01-02T03:04:05.123Z';
+const text=(text:string)=>({type:'text',text});
+const answer=[text('answer'),{type:'thinking',thinking:'PRIVATE'},{type:'toolCall',arguments:'PRIVATE'}];
+const pi=(id:string)=>[{type:'session',version:3,id,cwd:join(home,'removed')},
+  {type:'message',id:'1',parentId:null,message:{role:'user',content:'question',timestamp:123}},
+  {type:'message',id:'2',parentId:'1',message:{role:'assistant',content:answer,timestamp:456}}];
+const scan=()=>[...readHistory({HOME:home},home)];
+test('all profiles return only visible authored text with source time and no archive or tools',()=>{
+  const header={type:'session_meta',payload:{id:'rollout'}};
+  const event=(type:string,message:string)=>({timestamp:time,type:'event_msg',payload:{type,message}});
+  const item=(role:string,body:string)=>({timestamp:time,type:'response_item',payload:{type:'message',role,content:[text(body)]}});
+  file('.codex/archived_sessions/2026/01/02/rollout-old.jsonl',[header,event('user_message','PRIVATE')]);
+  file('.codex/sessions/2026/01/02/rollout-live.jsonl.zst',[header,item('user','PRIVATE'),event('user_message','question'),
+    {type:'event_msg',payload:{type:'item_completed',item:{type:'UserMessage',content:[text('question')]}}},
+    item('developer','PRIVATE'),item('assistant','answer'),event('agent_message','answer'),event('task_complete','PRIVATE'),
+    event('user_message','question')]);
+  file('.claude/projects/demo/log.jsonl',[
+    {type:'user',uuid:'meta',isMeta:true,message:{role:'user',content:'PRIVATE'}},
+    {type:'user',uuid:'u',timestamp:time,message:{role:'user',content:[{type:'tool_result',content:'PRIVATE'},text('question')]}},
+    {type:'assistant',uuid:'a',timestamp:time,message:{role:'assistant',content:answer}}]);
+  file('.pi/agent/sessions/--demo--/p.jsonl',pi('p'));
+  file('.dsh/sessions/_no-cwd/example/session.v4.jsonl',[
+    {type:'session',version:4,id:'example'},
+    {type:'user/message',time:1,seq:0,surfaceOp:'append',data:{role:'user',source:{kind:'runtime'},content:'PRIVATE'}},
+    {type:'user/message',time:2,seq:1,surfaceOp:'append',data:{role:'user',source:{kind:'user'},content:'PRIVATE'}},
+    {type:'user/message',time:3,seq:2,surfaceOp:{op:'replace',startSeq:1,endSeq:1},data:{role:'user',source:{kind:'user'},content:'question'}},
+    {type:'assistant/message',time:4,seq:3,surfaceOp:'append',data:{message:{role:'assistant',source:{kind:'model'},content:answer}}}]);
+  for(const profile of ['antigravity','antigravity-cli','antigravity-ide']){
+    file(join('.gemini',profile,'brain',randomUUID(),'.system_generated','logs','transcript_full.jsonl'),[
+      {step_index:1,source:'MODEL',type:'RUN_COMMAND',content:'PRIVATE'},
+      {step_index:0,source:'USER_EXPLICIT',type:'USER_INPUT',content:'<USER_REQUEST>question</USER_REQUEST><ADDITIONAL_METADATA>PRIVATE</ADDITIONAL_METADATA>',created_at:time},
+      {step_index:2,source:'MODEL',type:'PLANNER_RESPONSE',content:'answer',created_at:time}]);
+  }
+  const result=scan();
+  expect(result).toHaveLength(7);
+  expect(JSON.stringify(result)).not.toContain('PRIVATE');
+  for(const session of result){
+    if(!('messages' in session))throw new Error(JSON.stringify(session));
+    const {harness,messages}=session;
+    expect(messages.map(m=>m.text)).toEqual(harness==='codex'?['question','answer','question']:['question','answer']);
+    expect(messages[0].time).toBe(harness==='pi'?123:harness==='dsh'?3:time);
+    expect(session.gaps).toEqual([]);
+  }
+});
+
+test('508 sessions include deleted projects, first questions and the readable prefix of a broken tail',()=>{
+  for(let i=0;i<507;i++)file('.pi/agent/sessions/--demo--/'+i+'.jsonl',pi('pi-'+i).slice(0,i===505?2:3));
+  file('.pi/agent/sessions/--demo--/broken.jsonl',pi('tail'),'{"id":');
+  file('.pi/agent/sessions/--demo--/archived.jsonl',[{...pi('archived')[0],archived:true},...pi('archived').slice(1)]);
+  const sessions=scan() as Session[];
+  expect(sessions).toHaveLength(508);
+  expect(sessions.filter(s=>s.gaps.length===0)).toHaveLength(507);
+  expect(sessions.find(s=>s.gaps.length)?.messages.map(m=>m.text)).toEqual(['question','answer']);
+  expect(sessions.filter(s=>s.messages.length===1)).toHaveLength(1);
+});
+
+test('custom Pi locations, edits, independent branches and exact formatting survive',()=>{
+  const body='  line 1\n  line 2\n';
+  file('.pi/agent/settings.json',[{sessionDir:join(home,'custom')}]);
+  file('custom/a.jsonl',[...pi('a'),{type:'context_edit',targetId:'1',replacement:{content:body}},
+    {type:'message',id:'3',parentId:'1',message:{role:'assistant',content:answer}}]);
+  const sessions=scan() as Session[];
+  expect(sessions[0].messages.map(m=>m.text)).toEqual([body,'answer','answer']);
+});
+
+test('a missing inherited parent and a broken database are reported without raw details',()=>{
+  file('.codex/sessions/2026/01/01/rollout-partial.jsonl',[
+    {type:'session_meta',payload:{id:'p',history_base:{thread_id:randomUUID()}}},
+    {type:'event_msg',payload:{type:'user_message',message:'suffix'}}]);
+  file('.dsh/sessions/.segments/sessions.sqlite',[],'PRIVATE');
+  expect(scan()).toEqual([expect.objectContaining({harness:'dsh',reason:'unsupported-database'}),
+    expect.objectContaining({harness:'codex',gaps:['missing-parent']})]);
+});
