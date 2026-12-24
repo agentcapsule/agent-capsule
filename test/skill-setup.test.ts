@@ -204,7 +204,11 @@ test('setup binds both chat hosts and Codex aliases to an executable even on a G
       const target=readFileSync(file,'utf8').match(/\]\(([^)]+recall\/README\.md|recall\/README\.md)\)/)?.[1];
       expect(target).toBeTruthy();
       const guide=readFileSync(resolve(file,'..',target!),'utf8');
-      expect(guide).toContain(call+' recall --json');
+      expect(guide).toContain(call+' recall --list-hosts --json');
+      expect(guide).toContain(call+' recall --local --json');
+      expect(guide).toContain(call+' recall --host laptop --host devbox --json');
+      expect(guide).toContain(call+' recall --all-hosts --json');
+      expect(guide).not.toContain(call+' recall --json');
       expect(guide).toContain(call+' recall export --index --json');
       expect(guide).toContain('conversations.json');
       expect(guide).toContain('MyActivity.json');

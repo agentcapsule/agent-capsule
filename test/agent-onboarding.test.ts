@@ -11,6 +11,18 @@ import {retainHostIO} from '../integrations/host-io.ts';
 const root=resolve(import.meta.dir,'..');
 const read=(relativePath:string)=>readFileSync(join(root,relativePath),'utf8');
 
+test('all skill and plugin entry points ask for SSH scope before collecting history',()=>{
+  const guide=read('skills/codex/recall/README.md');
+  for(const dir of ['skills/codex','skills/claude','skills/antigravity','integrations/claude/skills/capsule','integrations/antigravity/skills/cap']){
+    expect(read(dir+'/SKILL.md')).toContain('let the user choose SSH hosts');
+    expect(read(dir+'/recall/README.md')).toBe(guide);
+  }
+  expect(guide).toContain('wait for the answer before collecting');
+  expect(guide).toContain('only when the user explicitly requests every SSH host');
+  expect(guide).toContain('Map numbers to the aliases shown');
+  expect(guide).not.toContain(' recall --json');
+});
+
 test('Claude Code marketplace and plugin bundle stay aligned with skills/claude',()=>{
   const marketplace=JSON.parse(read('.claude-plugin/marketplace.json'));
   expect(marketplace.name).toBe('agent-capsule');

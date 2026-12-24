@@ -54,6 +54,12 @@ try{
   const guide=readFileSync(join(first,'.codex/skills/cap/recall/README.md'),'utf8');
   assert(guide.includes("& '"+setup.command.replaceAll("'","''")+"' recall"));
   assert.ok(guide.includes("cap.cmd' recall export --index --json"));
+  assert.ok(guide.includes("cap.cmd' recall --list-hosts --json"));
+  assert.ok(guide.includes("cap.cmd' recall --host laptop --host devbox --json"));
+  mkdirSync(join(first,'.ssh'));
+  writeFileSync(join(first,'.ssh','config'),'Host laptop devbox\r\nHost *\r\n');
+  assert.deepEqual(run(first,['recall','--list-hosts'],true).hosts.slice(0,2),['laptop','devbox']);
+  assert(!existsSync(join(first,'.capsule','history')));
   const packed=run(first,['recall','export','--index'],true);
   assert.equal(packed.history.complete,5);
   assert.equal(dirname(packed.file),join(first,'.capsule','exports'));

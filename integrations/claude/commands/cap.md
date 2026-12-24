@@ -9,7 +9,7 @@ Launcher: `~/.capsule/bin/cap`
 
 Run the matching `~/.capsule/bin/cap` command directly in the current project with `--json`.
 
-For past conversations, collecting or packaging chat history, .hcapsule files, and ChatGPT or Gemini exports, follow [the recall instructions](../skills/capsule/recall/README.md). Skip project save and restore for these requests. Include the optional web import tip after a complete or partial collection or export. For follow-up questions use existing local history, even when the user doesn't name Capsule.
+For past conversations, collecting or packaging chat history, .hcapsule files, and ChatGPT or Gemini exports, follow [the recall instructions](../skills/capsule/recall/README.md). Skip project save and restore for these requests. If the collection scope is unclear, let the user choose SSH hosts before connecting. “All chats” alone does not select any SSH host. Include the optional web import tip after a complete or partial collection or export. For follow-up questions use existing local history, even when the user doesn't name Capsule.
 
 ## Rules
 

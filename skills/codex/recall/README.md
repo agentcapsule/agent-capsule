@@ -10,9 +10,18 @@ Use a short receipt in the user's language. Name the machine and the clients wit
 
 For both packaging and collection, briefly name any unavailable device or client with partial or skipped chats. Explain known gaps in plain language. Keep counts and technical details for follow-up questions. Internal work and extra versions can inflate totals. Do not quote messages, assume web accounts were scanned or claim that everything was recovered.
 
-## Collect
+## Choose sources before collecting
 
-For “把所有会话汇总到本机”, run `~/.capsule/bin/cap recall --json` once. This reads the current account and concrete SSH aliases non-interactively. Add `--local` for this machine alone or `--host <alias>` for this machine and one named SSH host. The remote reader needs Node or Bun. It installs nothing.
+For “把所有会话汇总到本机”, “到本机” names the destination. Ask which machines to read. “All chats” does not select every SSH host.
+
+- For **this computer only** (“只汇总本机”), run `~/.capsule/bin/cap recall --local --json` directly. Skip SSH discovery.
+- For **named hosts**, use one `--host` per chosen alias in a single command, for example `~/.capsule/bin/cap recall --host laptop --host devbox --json`. This includes the current computer. If the user excludes this computer, explain that constraint and wait for approval before collecting.
+- For **every configured SSH host**, use `~/.capsule/bin/cap recall --all-hosts --json` only when the user explicitly requests every SSH host.
+- If the user **has not picked machines or wants a list**, run `~/.capsule/bin/cap recall --list-hosts --json` first. This only reads local configuration. If the user only wants the list, show it and stop.
+
+When asking the user to choose from a nonempty list, offer “this computer only” as option 0 and number the exact aliases from `hosts` starting at 1. Ask once which hosts to add and wait for the answer before collecting. Accept multiple numbers or aliases. For example, “只收本机，还是加上哪些 SSH 机器？可多选，回复编号或别名即可。” Map numbers to the aliases shown. Ask about invalid or ambiguous choices. Never probe hosts or add other machines on retry.
+
+If `incomplete` is true, say the list may be incomplete. With no aliases, use local collection for a general request. If SSH was requested, ask for an alias instead. If listing fails, report it and offer local collection. Never fall back to an unscoped recall command. The remote reader needs Node or Bun and installs nothing.
 
 Report where history is ready, the contributing devices, clients with `searchable: true`, the observed date range and any gaps. Keep exact counts for requests for detail. A client may have command history without any remaining chat transcript. Do not count that as a recovered conversation. The destination belongs to the machine executing the command. It contains private plaintext JSONL. The manifest covers this run. Skip archived sessions. Stop after the receipt unless the user asks for more.
 
