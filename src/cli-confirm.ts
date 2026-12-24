@@ -142,14 +142,14 @@ export async function confirmCapture(options:SaveOptions,preview:Preview,view:Di
   return decision;
 }
 
-export async function confirmShare(review:ShareReview,ref:string,fallback:string|undefined,output:string|undefined,
+export async function confirmShare(review:ShareReview|undefined,ref:string,fallback:string|undefined,output:string|undefined,
   scope:string[],view:Display){
-  const risks=[...review.warnings,...scope];
+  const risks=[...review?.warnings??[],...scope];
   if(!risks.length&&!fallback)return ref;
-  const decision=await confirmPreview('Save locally anyway?', 'Share review',display=>{
+  const decision=await confirmPreview(review?'Save locally anyway?':'Save this copy?', review?'Share review':'Save a copy',display=>{
     const rows:Pair[]=[['Image',displayText(ref)]];
     if(output)rows.push(['Archive',displayText(output)]);
-    if(review.omittedTurns)rows.push(['Omitted',review.omittedTurns+' incomplete input(s)']);
+    if(review?.omittedTurns)rows.push(['Omitted',review.omittedTurns+' incomplete input(s)']);
     if(risks.length)rows.push(['Review',risks.join(', ')],['','The recipient could see this information. Nothing will be sent.']);
     return pairs(rows,display.columns??Infinity,theme(display.color).dim);
   },view,ref,fallback,risks.length>0);

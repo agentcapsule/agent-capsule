@@ -1,5 +1,6 @@
 import {previousTurnNote,questionsOnlyNote,unansweredNote,missingWorkspaceNote} from './save-boundary.ts';
 import {harnessCatalog,isHarness,type Harness} from './harnesses/catalog.ts';
+import {assertGitDestination} from './git-state.ts';
 import {shellWord} from './cli-paths.ts';
 import {byteSize} from './cli-progress.ts';
 import {displayText,pairs,theme,type Display,type Pair} from './cli-ui.ts';
@@ -113,6 +114,15 @@ export function resultText(command:string,result:Result,context:Context){
     const selector=command==='import'?name:result.archive??name;
     next='cap load '+shellWord(selector)+(context.store?' --store '+shellWord(context.store):'')+
       (image && !harnessCatalog[image.harness].canReceive?' --to codex':'');
+    if(command==='save'&&image?.gitState){
+      try{assertGitDestination(process.cwd(),image.gitState);}
+      catch{
+        detail('Restore',image.gitState.base&&!image.gitState.origins?.length?
+          'Use a clean checkout of the saved branch with this base commit. An empty directory lacks the base.':
+          'Use a clean checkout of the saved branch.');
+        next='cap inspect '+shellWord(name)+(context.store?' --store '+shellWord(context.store):'');
+      }
+    }else if(command==='save'&&image?.content&&image.content.paths!=='keep')next+=' --here';
     if(result.shareReview&&!result.shareReview.passed)next='cap audit '+shellWord(name)+(context.store?' --store '+shellWord(context.store):'');
   }else{
     const from=client(receipt.source?.harness??image?.harness),to=client(receipt.harness);

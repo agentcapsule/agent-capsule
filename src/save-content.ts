@@ -122,6 +122,7 @@ export function savedTitle(store:Store,image:Image,title:string,selected:Image=i
 }
 
 interface FromOptions {
+  expectedRef?:string|null;
   protectText?:boolean;
   share?:boolean;
   content:SaveContent;
@@ -139,7 +140,7 @@ export function saveFromImage(store:Store,selector:string,options:FromOptions){
     const first=store.image(sources[0]);
     const ref=options.ref??defaultSaveRef(store,first.cwd);
     assertDistributionRef(ref);
-    const expected=options.ref?store.readRef(ref):null;
+    const expected=options.expectedRef!==undefined?options.expectedRef:options.ref?store.readRef(ref):null;
     const mode=options.workspaceMode??(first.gitState?'git':'used');
     if(mode==='git'&&!first.gitState)throw new Error('The source image has no Git delta. Choose -w used, none or all.');
     const paths=mode==='used'?new Set([...treePaths(store,first.workspace)].map(e=>e.path)):undefined;

@@ -10,7 +10,7 @@ export interface ShareReview {
   omittedTurns:number;
   warnings:string[];
 }
-type Review=(review:ShareReview,ref:string,previous:string|null)=>Promise<string>;
+type Review=(review:ShareReview|undefined,ref:string,previous:string|null)=>Promise<string>;
 
 const labels:Record<string,string>={
   credential:'possible credentials', 'personal-path':'personal paths', 'host-path':'host addresses',
@@ -50,9 +50,15 @@ export async function saveWithReview<T extends {image:string}>(store:Store,optio
 }
 
 export async function deriveWithReview(store:Store,selector:string,
-  options:Parameters<typeof saveFromImage>[2] & {share?:boolean},review?:Review){
+  options:Parameters<typeof saveFromImage>[2],review?:Review){
   const root=store.resolve(selector);
   const ref=options.ref??defaultSaveRef(store,store.image(store.collection(root)?.members[0].image??root).cwd);
-  return saveWithReview(store,{ref,newRef:!options.ref,share:options.share},
+  if(!options.share){
+    const previous=options.ref?store.readRef(ref):null;
+    const name=review?await review(undefined,ref,previous):ref;
+    const saved=saveFromImage(store,root,{...options,ref:name,expectedRef:ref===name?previous:null});
+    return {...saved,...(ref===name?{}:{renamedFrom:ref})};
+  }
+  return saveWithReview(store,{ref,newRef:!options.ref,share:true},
     target=>saveFromImage(target,root,{...options,ref}),review);
 }

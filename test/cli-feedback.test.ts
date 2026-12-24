@@ -854,6 +854,11 @@ test('new local saves and clean shares need no confirmation, including image der
     if(args.includes('--share'))expect(run.text).toContain('No matches');
   }
   expect(f.tty(['audit','lesson.capsule']).status).toBe(0);
+  const original=f.store.readRef('backup');
+  const renamed=f.tty(['save','--from','second','-t','backup'],[['Save as "backup-2"','\r']]);
+  expect(renamed.status,renamed.text).toBe(0);
+  expect(f.store.readRef('backup')).toBe(original);
+  expect(f.store.readRef('backup-2')).toBeTruthy();
 },18000);
 
 test('privacy and collision are one decision with a safe default, including collections and --from',()=>{
@@ -927,4 +932,24 @@ test('automatic masking precedes the final audit, without changing the private b
     expect(shared).toContain('[home]');
   }
   expect(readFileSync(f.file,'utf8')).toBe(log);
+});
+
+test('a dirty project gets a usable inspection command and clean checkout guidance',()=>{
+  const f=fixture();
+  const git=(...args:string[])=>expect(spawnSync('git',args,{cwd:f.project}).status).toBe(0);
+  git('init','-q');
+  git('add','.');
+  git('-c','user.name=Example','-c','user.email=example@example.invalid','commit','-qm','fixture');
+  writeFileSync(join(f.project,'notes.txt'),'pending revision');
+  const saved=f.tty(['save','-t','backup']);
+  expect(saved.status,saved.text).toBe(0);
+  expect(saved.text).toContain('clean checkout');
+  expect(saved.text).toContain('→ cap inspect backup');
+  expect(saved.text).not.toContain('→ cap load');
+  expect(f.tty(['inspect','backup']).status).toBe(0);
+  const shared=f.tty(['save','--share','-t','copy']);
+  expect(shared.text).toContain('→ cap load copy --here');
+  const loaded=f.tty(['load','copy','--here','--to','pi']);
+  expect(loaded.status,loaded.text).toBe(0);
+  expect(readFileSync(join(f.project,'notes.txt'),'utf8')).toBe('pending revision');
 });

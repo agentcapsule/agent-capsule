@@ -534,18 +534,19 @@ try {
       if(positionals.length>2 || argument==='')throw new CliUsageError(saveUsage());
       if(base!==undefined && !output)throw new CliUsageError('--base requires -o/--out');
       const review=(sessions:SaveOptions[]=[])=>{
-        if(!confirm||!settings.share)return;
+        if(!confirm||sessions.length&&!settings.share)return;
         const verify=sessions.map(item=>{
           if(item.verifySelection)return item.verifySelection;
           const before=stamp(item.session);
           return ()=>assertStamp(item.session,before);
         });
-        return async (report:ShareReview,ref:string,previous:string|null)=>{
+        return async (report:ShareReview|undefined,ref:string,previous:string|null)=>{
           const scope:string[]=[];
           const content=sessions[0]?.content??settings.content;
-          if(content.chat!=='text')scope.push(content.chat==='calls'?'tool arguments':'full tool history');
-          if(content.paths==='keep')scope.push('original paths');
-          if((sessions[0]?.workspaceMode??mode)!=='none'||sessions[0]?.include?.length||include?.length)scope.push('project files');
+          if(report&&content.chat!=='text')scope.push(content.chat==='calls'?'tool arguments':'full tool history');
+          if(report&&content.paths==='keep')scope.push('original paths');
+          if(report&&((sessions[0]?.workspaceMode??mode)!=='none'||sessions[0]?.include?.length||include?.length))scope.push('project files');
+          if(!report&&output)scope.push('private backup');
           if(output&&values.force&&existsSync(resolve(output)))scope.push('replacing the existing archive');
           const name=await prompt(()=>confirmShare(report,ref,previous?unusedRef(store,ref):undefined,output,scope,err));
           for(const check of verify)check();
