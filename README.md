@@ -161,7 +161,7 @@ Send the [installation prompt](#installation), then send the message below in th
 <details>
 <summary>Show the full “We’ve known each other for a long time” prompt</summary>
 
-> Please use cap to look back over our conversations this year.
+> /cap
 >
 > We’ve known each other for a long time. This year you’ve seen many sides of me.
 > As the year draws to a close, what would you like to say to me?

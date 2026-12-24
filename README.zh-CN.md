@@ -161,7 +161,7 @@ npm install -g agent-capsule && cap setup && cap doctor
 <details>
 <summary>展开「我们已经认识了很久」完整提示词</summary>
 
-> 请用 cap 回顾我们这一年的聊天。
+> /cap
 >
 > 我们已经认识了很久，这一年里，你也见过许多不同状态下的我。
 > 我想知道，在今年即将结束的时候，你有什么想对我说的话。
