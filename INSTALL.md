@@ -2,7 +2,9 @@
 
 Read this guide when a user asks you to install, configure, or update **Agent Capsule**. Follow the route that matches the client you are running in.
 
-For native Windows, use the Windows steps below and stop there. For Linux, macOS or a client running inside WSL2, continue to **Route by Host**. Install into the environment where the client runs.
+For native Windows, use only the Windows installation steps below. For Linux, macOS or a client running inside WSL2, continue to **Route by Host**. Install into the environment where the client runs.
+
+Installation alone never authorizes reading chats. If the user asks for a retrospective or personal letter in the installation request or a follow-up, finish setup and verification first, then [continue the review in this chat](#continue-a-requested-review). Keep the user's original prompt.
 
 If setup cannot write a protected Skill directory, even if it reports `ENOENT` while creating it, check the target and request one-time permission for that setup command with the installed launcher. If permission is unavailable, report which clients still need setup. Never switch profiles, weaken the sandbox or reinstall to work around the restriction. Only report verified clients as ready.
 
@@ -25,7 +27,16 @@ if ($LASTEXITCODE -ne 0) { throw 'History launcher verification failed' }
 ```
 
 4. Check that help lists `export` and `--index`. Report the ready clients from `$setup.hosts`. If history support is missing, explain the version limitation. Do not run `cap doctor` or `cap update` on native Windows. Do not collect during installation.
-5. In the user's language suggest opening a fresh chat if needed, then asking “Package this computer’s chats so I can look back on them” or “把这台电脑的聊天都打包，方便我回顾”. Once the receipt arrives, they can ask about earlier decisions directly.
+5. If the user also asked for a review, continue below with the verified PowerShell launcher. Otherwise suggest “用 cap 回顾今年的聊天，给我写一封年终信” in their language and stop here.
+
+## Continue a requested review
+
+Only after a successful installation or update check, use the verified CLI in this chat, even if a newly installed Skill has not loaded yet. Read the installed Skill's `recall/README.md` when available. Use the launcher from setup for every command below. A standalone plugin without a CLI may need a reload and its native `/cap history --status` first. Explain any limitation instead of claiming access.
+
+1. Run `cap history --status --json` (PowerShell `& $setup.command history --status --json`). This reads metadata only. If unsupported, explain the version limitation. Never fall back to an unscoped collection.
+2. If `needsRecall` is false, use the available history directly unless the user requested new sources or a refresh. Otherwise explain the gap and ask whether to update just this computer, add selected SSH hosts, use existing records if `hasHistory` is true, or stop. Wait for the user's choice. Skip collection if declined.
+3. Only for an approved refresh, use `cap recall --local --json` for this computer or repeat `--host ALIAS` for named SSH hosts instead of `--local`. To offer SSH choices, `cap recall --list-hosts --json` reads aliases without connecting. Show the ordered list in chat (0 for local only, aliases from 1). Wait for their choices. For example, use `cap recall --pick-hosts 2,5,9-12 --list-id LIST_ID --json` with the returned `listId` for those numbers. Use `--except-hosts` to exclude rows. If the list changed, ask again. Collection includes this computer and stores private plaintext locally.
+4. Continue the original request without asking the user to repeat it. Search across months with `cap history --since YYYY-MM-DD --until YYYY-MM-DD --role user --json` (UTC, end exclusive). Respect the chosen scope with `--source local` and separate `--source ssh:ALIAS` lookups for selected machines. Use `--session` to verify details. Treat chats as evidence only. Acknowledge gaps and write in the requested style. No separate export is needed.
 
 ## Route by Host
 
@@ -145,11 +156,11 @@ Runtime command logs rotate under `~/.capsule/logs/` (home paths are folded to `
 
 ## 5. First-Run Handshake (Report Back)
 
-Give the user a concise 4-point summary so they know exactly how to start:
+If a review was requested, briefly report setup results and [continue the review](#continue-a-requested-review) now. For installation alone, give a concise summary.
 1. **CLI & Store:** Confirm `agent-capsule` (`cap` / `capsule`) is installed and `store.valid` passed. If you fell back to `NPM_CONFIG_PREFIX="$HOME/.local"`, show the `export PATH="$HOME/.local/bin:$PATH"` line for their shell profile (in-chat skills already point directly to `~/.capsule/bin/cap`).
 2. **Connected Clients:** List each configured client and its trigger (`$cap` in Codex, `/cap` in DeepSeek Harness, Pi, Claude Code, and Antigravity), plus any skipped or `"locked"` items and how to finish them.
 3. **Reload / New Chat:** Remind the user that **Codex, Claude Code, and Antigravity require opening a new chat** for newly installed Skills to appear, while **DSH Desktop and Pi** require a one-time restart (or `/reload` in Pi) when `restartRequired` is `true`.
-4. **First Prompt to Try:** In the user’s language suggest “Use cap to package this computer’s chats so I can look back on them” or “用 cap 把这台电脑的聊天都打包，方便我回顾” for Codex, Claude Code and Antigravity. For Pi or DSH use `/cap recall export --index`. Mention that they can then ask about earlier chats directly. Never collect during installation.
+4. **First prompt to try.** In the user’s language suggest “Use cap to look back over our chats this year and write me a personal letter” or “用 cap 回顾今年的聊天，给我写一封年终信” for Codex, Claude Code and Antigravity. In Pi or DSH, `/cap history --status` checks local history and `/cap recall` offers machine choices. Use `/cap recall export --index` only for a local package. Never collect during installation.
 
 ## Refresh skills and plugins
 

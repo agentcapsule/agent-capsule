@@ -117,5 +117,7 @@ test('an upgrade adds a new recall guide to an owned skill without recreating a 
   rmSync(removed);
   f.upgrade();
   expect(read(guide)).toContain(' recall --list-hosts --json');
+  expect(read(guide)).toContain(' history --status --json');
+  expect(read(guide)).toContain(' recall --pick-hosts ');
   expect(existsSync(removed)).toBeFalse();
 });

@@ -50,11 +50,15 @@ try{
   assert.equal(run(first,['setup','--skills','--antigravity']).installed.length,0);
   const main=readFileSync(join(first,'.codex','skills','capsule','SKILL.md'),'utf8');
   assert.ok(main.includes('回顾以前聊了什么'));
+  assert.ok(main.includes("cap.cmd' history --status --json"));
   assert.match(readFileSync(join(first,'.gemini','config','skills','cap','SKILL.md'),'utf8'),/^name: cap$/m);
   const guide=readFileSync(join(first,'.codex/skills/cap/recall/README.md'),'utf8');
   assert(guide.includes("& '"+setup.command.replaceAll("'","''")+"' recall"));
   assert.ok(guide.includes("cap.cmd' recall export --index --json"));
   assert.ok(guide.includes("cap.cmd' recall --list-hosts --json"));
+  assert.ok(guide.includes("cap.cmd' history --status --json"));
+  assert.ok(guide.includes("cap.cmd' recall --pick-hosts "));
+  assert.ok(guide.includes("cap.cmd' recall --except-hosts "));
   assert.ok(guide.includes("cap.cmd' recall --host laptop --host devbox --json"));
   mkdirSync(join(first,'.ssh'));
   writeFileSync(join(first,'.ssh','config'),'Host laptop devbox\r\nHost *\r\n');

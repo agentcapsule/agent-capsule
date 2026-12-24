@@ -10,10 +10,10 @@ function renderSkill(relativePath:string, command:string){
   const bound=process.platform==='win32'?powerShellCommand(command):shellWord(command);
   if(process.platform==='win32' && relativePath.endsWith('/SKILL.md'))return [
     '---',relativePath.includes('/antigravity/')?'name: cap':'name: capsule',
-    'description: Collect, package, import or search chat history across clients. Use for prior conversations, decisions or changes over time (汇总、打包本机聊天记录，回顾以前聊了什么、上次怎么决定的).',
+    'description: Collect, package, import or search chat history across clients. Use for year-end letters, past conversations, decisions or changes over time (年终报告、年终信、年度回顾、汇总、打包本机聊天记录，回顾以前聊了什么、上次怎么决定的).',
     '---','','# Capsule history','','Use PowerShell for history and .hcapsule files. For follow-up questions use existing history. Follow [the recall instructions](recall/README.md) relative to this file.',
-    'If the collection scope is unclear, let the user choose SSH hosts before connecting. “All chats” alone does not select any SSH host.',
-    'Include the optional web import tip after a complete or partial collection or export.',
+    'For a new review or personal letter based on past chats, start with `'+bound+' history --status --json`.',
+    'If a refresh is needed, ask before collecting and let the user choose SSH hosts. Continue the original request after their reply.',
     'Use '+bound+' for history. Other Capsule workflows require WSL2.','',
   ].join('\n');
   const template=readFileSync(new URL(relativePath,import.meta.url),'utf8');

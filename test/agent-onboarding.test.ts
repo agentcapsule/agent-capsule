@@ -11,15 +11,23 @@ import {retainHostIO} from '../integrations/host-io.ts';
 const root=resolve(import.meta.dir,'..');
 const read=(relativePath:string)=>readFileSync(join(root,relativePath),'utf8');
 
-test('all skill and plugin entry points ask for SSH scope before collecting history',()=>{
+test('all skill and plugin entry points check local history before a review and let users select SSH hosts',()=>{
   const guide=read('skills/codex/recall/README.md');
   for(const dir of ['skills/codex','skills/claude','skills/antigravity','integrations/claude/skills/capsule','integrations/antigravity/skills/cap']){
-    expect(read(dir+'/SKILL.md')).toContain('let the user choose SSH hosts');
+    const skill=read(dir+'/SKILL.md');
+    expect(skill).toContain('年终信');
+    expect(skill).toContain('history --status --json');
+    expect(skill).toContain('let the user choose SSH hosts');
     expect(read(dir+'/recall/README.md')).toBe(guide);
   }
   expect(guide).toContain('wait for the answer before collecting');
   expect(guide).toContain('only when the user explicitly requests every SSH host');
-  expect(guide).toContain('Map numbers to the aliases shown');
+  expect(guide).toContain('`needsRecall` is false');
+  expect(guide).toContain('Wait for consent before collecting');
+  expect(guide).toContain('continue the original request');
+  expect(guide).toContain('--source ssh:ALIAS');
+  expect(guide).toContain('--until 2026-02-01 --role user --json');
+  expect(guide).toContain('Never apply old numbers to a new list');
   expect(guide).not.toContain(' recall --json');
 });
 
@@ -163,6 +171,11 @@ test('skill recipes guide agents to list sessions and ask scope in new chats ins
   const windows=installGuide.split('## Route by Host')[0];
   expect(windows).toContain('npm.cmd install -g');
   expect(installGuide).toContain('Only report verified clients as ready');
+  expect(installGuide).toContain('Installation alone never authorizes reading chats');
+  expect(installGuide).toContain('cap history --status --json');
+  expect(windows).toContain('& $setup.command history --status --json');
+  expect(installGuide).toContain('Wait for the user\'s choice');
+  expect(installGuide).toContain('Continue the original request without asking the user to repeat it');
   expect(installGuide).toContain('/cap recall export --index');
   expect(windows).toContain('& $cap setup --skills --json');
   expect(windows).toContain('& $setup.command recall --help');
