@@ -4,7 +4,7 @@ import {rewriteClaudeArchive} from './claude-transcript.ts';
 import {defaultSaveRef} from './cli-paths.ts';
 import {rewriteCodexLineage,validateCodexLineageArchive} from './codex-lineage.ts';
 import {assertDistributionRef} from './distribution.ts';
-import {portableWorkspace,projectChat,resourceRoot,withEvidence} from './save-chat.ts';
+import {automaticTextShare,portableWorkspace,projectChat,resourceRoot,withEvidence} from './save-chat.ts';
 import {successfulReads} from './save-skills.ts';
 import {selectGitDelta} from './git-state.ts';
 import {treePaths} from './inspect.ts';
@@ -76,11 +76,12 @@ function relocateSession(store:Store,image:Image,transform:ReturnType<typeof pat
 
 // Every filter runs before the ref CAS. No parent edge may pull private planes
 // back into a projected archive. A provenance digest is deliberately detached.
-export function finishContent(store:Store,input:Image,source?:string,leaf?:string){
+export function finishContent(store:Store,input:Image,options:{source?:string;leaf?:string;share?:boolean}={}){
+  const {source,leaf}=options;
   const content=input.content;
   if(!content)return input;
   const digest=source??createHash('sha256').update(canonical(input)).digest('hex');
-  const selected=projectChat(store,digest,input,content,leaf);
+  const selected=projectChat(store,digest,input,content,leaf,options.share);
   if(content.paths==='keep')return selected;
   const transform=pathTransform(store,input,content.paths);
   const {tree,text}=transform;
@@ -98,14 +99,15 @@ export function finishContent(store:Store,input:Image,source?:string,leaf?:strin
   return result;
 }
 
-export function savedTitle(store:Store,image:Image,title:string){
+export function savedTitle(store:Store,image:Image,title:string,selected:Image=image){
   const value=scrubText(title).text;
   if(!image.content)return value;
-  if(image.content.turns)return 'Selected turns';
+  if(image.content.turns||selected.workflow&&selected.workflow.selectedTurns.length<selected.workflow.sourceTurns)return 'Selected turns';
   return pathTransform(store,image,image.content.paths).text(value);
 }
 
 interface FromOptions {
+  share?:boolean;
   content:SaveContent;
   workspaceMode?:WorkspaceMode;
   ref?:string;
@@ -127,13 +129,13 @@ export function saveFromImage(store:Store,selector:string,options:FromOptions){
     const paths=mode==='used'?new Set([...treePaths(store,first.workspace)].map(e=>e.path)):undefined;
     const included=new Set(options.include);
     const auto=options.content.skills==='auto';
-    const narrow=options.content.turns!==undefined||!!options.leaf;
+    const narrow=automaticTextShare(options)||options.content.turns!==undefined||!!options.leaf;
     const observed=new Set<string>();
     if(paths||auto&&narrow){
       for(const id of sources){
         const image=store.image(id),alias=environment(store,image)?.workspaceAlias;
         const evidence=<T>(read:(messages:Iterable<RecordValue>)=>T)=>
-          withEvidence(store,image,options.content.turns,read,options.leaf);
+          withEvidence(store,image,options,read);
         if(paths)for(const path of evidence(rows=>usedWorkspacePaths(image.cwd,rows,typeof alias==='string'?alias:undefined,paths)))included.add(path);
         // Offline derivation only selects already captured packages. Never
         // resolve a read from an imported image against the receiver's HOME.
@@ -164,9 +166,9 @@ export function saveFromImage(store:Store,selector:string,options:FromOptions){
         parent:undefined,branch:undefined,policy:undefined,externalServices:undefined,
         redactions:{count:original.redactions.count,excluded:[]},
       };
-      const image=finishContent(store,input,source,options.leaf);
+      const image=finishContent(store,input,{source,leaf:options.leaf,share:options.share});
       return {...collection?.members[index],image:store.putJson(image),harness:image.harness,
-        title:savedTitle(store,input,collection?.members[index].title??''),updatedAtMs:collection?.members[index].updatedAtMs??0};
+        title:savedTitle(store,input,collection?.members[index].title??'',image),updatedAtMs:collection?.members[index].updatedAtMs??0};
     });
     const saved=store.image(members[0].image);
     const image=collection?store.putJson({...collection,cwd:saved.cwd,workspace:saved.workspace,workspaceMode:mode,members}):members[0].image;

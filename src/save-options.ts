@@ -35,7 +35,7 @@ export function saveSettings(flags:Partial<Record<keyof typeof contentFlags,unkn
     turns:flags.turns as string|undefined,
   };
   const workspaceMode=flags.workspace===undefined?(share?'none':undefined):choice('workspace',fileModes,String(flags.workspace));
-  return {content,workspaceMode};
+  return {content,workspaceMode,share};
 }
 
 export function defaultWorkspaceMode(workspace:string){

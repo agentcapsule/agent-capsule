@@ -21,6 +21,7 @@ import type {Image,RecordValue} from './types.ts';
 
 export interface ProjectionOptions {
   content?:SaveContent;
+  share?:boolean;
   leaf?:string;
   turns?:string;
   maxToolOutputBytes?:number;
@@ -140,6 +141,59 @@ function fields(source:RecordValue,names:string[]):RecordValue {
   return Object.fromEntries(names.filter(name=>source[name]!==undefined).map(name=>[name,source[name]]));
 }
 
+export function automaticTextShare(options:ProjectionOptions){
+  return options.share && options.content?.chat==='text' && options.content.turns===undefined;
+}
+
+// Buffer the current exchange on disk. A user can add several instructions
+// before the first reply. Tool-only or aborted exchanges must not contribute
+// messages, file references or global skills to an automatic text export.
+function answeredText(rows:Iterable<RecordValue>,db:DatabaseSync){
+  db.exec('CREATE TABLE exchange(seq INTEGER PRIMARY KEY,turn INTEGER,body TEXT)');
+  const add=db.prepare('INSERT INTO exchange(turn,body) VALUES(?,?)');
+  const clear=db.prepare('DELETE FROM exchange');
+  const read=db.prepare('SELECT turn,body FROM exchange ORDER BY seq');
+  let total=0;
+  function* messages(){
+    let started=false,reply=false,answered=false;
+    function* flush(){
+      if(answered)for(const item of read.iterate())
+        yield {turn:Number(item.turn),row:JSON.parse(String(item.body)) as RecordValue};
+      clear.run();
+      started=reply=answered=false;
+    }
+    for(const row of desktopMessages(rows)){
+      if(row.role==='system')continue;
+      if(row.role==='user'){
+        if(reply)yield* flush();
+        total++;
+        if(!reduceMessage(row,'text'))continue;
+        started=true;
+      }else if(!started)continue;
+      else if(row.role==='abortedCodexTurn'){
+        answered=false;
+        yield* flush();
+        continue;
+      }else{
+        reply=true;
+        const calls=Array.isArray(row.content)&&(row.content as RecordValue[]).some(block=>block?.type==='toolCall');
+        answered=row.role==='assistant'&&!calls&&!!reduceMessage(row,'text');
+      }
+      add.run(total,JSON.stringify(row));
+    }
+    yield* flush();
+  }
+  return {messages:messages(),get total(){return total;}};
+}
+
+function* numbered(rows:Iterable<RecordValue>){
+  let turn=0;
+  for(const row of desktopMessages(rows)){
+    if(row.role==='user')turn++;
+    yield {turn,row};
+  }
+}
+
 export function selectedChat(store:Store,source:string,image:Image,options:ProjectionOptions,db:DatabaseSync) {
   const depth=options.content?.chat;
   const workspace=depth?image.cwd:portableWorkspace;
@@ -159,19 +213,24 @@ export function selectedChat(store:Store,source:string,image:Image,options:Proje
   const codexRows=function*(){for(const segment of image.native)yield* verifiedObjectBuffers(store.objectPath(segment),segment);};
   const nativeExit=!depth&&image.harness==='codex'?codexExitIndex(db,jsonLines(codexRows())):undefined;
   const input=sourceMessages(store,image,db,options.leaf);
+  const automatic=automaticTextShare(options)?answeredText(input,db):undefined;
   const selectedTurns:number[]=[],messages:string[]=[];
   db.exec('CREATE TABLE teaching(seq INTEGER PRIMARY KEY,turn INTEGER NOT NULL,body TEXT NOT NULL); CREATE INDEX teaching_turn ON teaching(turn,seq)');
   const insert=db.prepare('INSERT INTO teaching VALUES(?,?,?)');
   let turn=0,keep=false,terminal=false,folded=0,lastQuestion=false;
   const pending=new Map<string,RecordValue>();
   const complete=()=>{if(keep&&(!terminal||pending.size))throw new Error('Selected turn is not a closed user/assistant/tool checkpoint');};
-  for(const row of desktopMessages(input)) {
+  let previousUser=false;
+  for(const item of automatic?.messages??numbered(input)) {
+    const {row}=item;
     if(row.role==='system')continue;
     if(row.role==='user'){
-      complete();turn++;terminal=false;
+      if(!automatic||!previousUser)complete();
+      turn=item.turn;terminal=false;
       keep=!ranges.length||ranges.some(({first,last})=>turn>=first&&turn<=last);
       if(keep)selectedTurns.push(turn);
     }
+    previousUser=row.role==='user';
     if(!keep)continue;
     lastQuestion=row.role==='user' && (typeof row.content==='string'?!!row.content.trim():
       Array.isArray(row.content) && !!row.content.length && row.content.every(item=>item && typeof item==='object' && !Array.isArray(item) &&
@@ -205,10 +264,14 @@ export function selectedChat(store:Store,source:string,image:Image,options:Proje
     const body=JSON.stringify(message);
     insert.run(messages.length,turn,body);messages.push(store.put(Buffer.from(body)));
   }
-  // Only a final, text-only user row may stand alone. Never relax the
-  // intermediate turn checks, tool pairing or the authored-message filter.
+  // A verified last question can stand alone in a private save or an
+  // explicit selection. Automatic text shares only include answered exchanges.
   const unanswered=!!depth && keep && lastQuestion && !pending.size && image.notes.includes(unansweredNote);
   if(!unanswered)complete();
+  if(automatic){
+    turn=automatic.total;
+    if(!selectedTurns.length)throw new Error('No answered text to share. Wait for a reply or choose another session with cap sessions.');
+  }
   if(!messages.length||!selectedTurns.length||ranges.some(range=>range.last>turn))throw new Error('Turn selection lies outside the teaching session');
   const messagesFor=(turn?:number)=> (function*(){
     const rows=turn===undefined?db.prepare('SELECT body FROM teaching ORDER BY seq').iterate():
@@ -277,7 +340,12 @@ function sourceMessages(store:Store,image:Conversation,db:DatabaseSync,leaf?:str
 
 // Select evidence before reducing the chat. A tool read on a discarded branch
 // or turn must not grant access to a file in the exported workspace.
-export function withEvidence<T>(store:Store,image:Conversation,turns:string|undefined,run:(messages:Iterable<RecordValue>)=>T,leaf?:string){
+export function withEvidence<T>(store:Store,image:Conversation,options:ProjectionOptions,run:(messages:Iterable<RecordValue>)=>T){
+  const {leaf,content}=options,turns=content?.turns;
+  if(automaticTextShare(options))return withTrajectory(db=>{
+    const selection=answeredText(sourceMessages(store,image,db,leaf),db);
+    return run((function*(){for(const {row} of selection.messages)yield row;})());
+  });
   if(turns===undefined&&!leaf)return run(visibleMessages(store,image));
   return withTrajectory(db=>run(selectedMessages(sourceMessages(store,image,db,leaf),turns)));
 }
@@ -307,9 +375,9 @@ function reduceMessage(row:RecordValue,depth:'text'|'calls'):RecordValue|undefin
   return {role:row.role,content,...(content.some(b=>b.type==='toolCall')?{stopReason:'toolUse'}:{})};
 }
 
-export function projectChat(store:Store,source:string,image:Image,content:SaveContent,leaf?:string):Image {
+export function projectChat(store:Store,source:string,image:Image,content:SaveContent,leaf?:string,share=false):Image {
   if(content.chat==='full'&&content.turns===undefined&&!leaf)return image;
-  const selected=withTrajectory(db=>selectedChat(store,source,image,{content,turns:content.turns,leaf},db));
+  const selected=withTrajectory(db=>selectedChat(store,source,image,{content,turns:content.turns,leaf,share},db));
   const notices=[missingWorkspaceNote,previousTurnNote,questionsOnlyNote];
   if(selected.workflow.selectedTurns.at(-1)===selected.workflow.sourceTurns)notices.push(unansweredNote);
   return {...image,...selected,leafId:undefined,artifacts:undefined,nativeExtensions:undefined,
