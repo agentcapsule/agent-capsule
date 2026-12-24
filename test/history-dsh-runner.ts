@@ -6,7 +6,7 @@ import {mkdirSync,writeFileSync} from 'node:fs';
 const root=process.env.HOME!,runtime=resolve(process.argv[2]);
 const source=(path:string)=>import(pathToFileURL(join(runtime,path)).href);
 const {Context}=await source('vendor/cordis/src/index.ts');
-const {MockAdapter,textResponse}=await source('packages/core/agent-loop/tests/mock-adapter.ts');
+const {MockAdapter,textResponse,toolCallResponse}=await source('packages/core/agent-loop/tests/mock-adapter.ts');
 const llm=await source('packages/llm/llm/src/index.ts');
 const ctx=new Context();
 try{
@@ -16,7 +16,10 @@ try{
     await ctx.plugin(name==='core/tool-executor-native'?plugin:plugin.default??plugin,
       name==='session/session-persistence-jsonl'?{root:join(root,'.dsh','sessions'),compression:'none'}:name==='core/agent-loop'?{agents:[]}:undefined);
   }
-  const adapter=new MockAdapter([textResponse('yes'),textResponse('also'),textResponse('ready')]);
+  const adapter=new MockAdapter([
+    textResponse('yes'),textResponse('also'),textResponse('waiting'),
+    toolCallResponse('load-capsule','skill',{name:'capsule'}),textResponse('ready'),
+  ]);
   ctx.llm.registerAdapter(['mock'],adapter);
   const extension=await import(pathToFileURL(resolve(import.meta.dir,'../lib/dsh.js')).href);
   const plugin=await ctx.plugin(extension);
@@ -60,6 +63,8 @@ try{
   const {provideWorkingDirectoryFixture}=await source('packages/test-support/agent-loop-testkit/src/working-directory-fixture.ts');
   provideWorkingDirectoryFixture(ctx,project);
   await ctx.plugin((await source('packages/skill/skill/src/index.ts')).default);
+  const waiting=await prompt(await create('registry-only'));
+  assert(waiting.includes('recall/README.md') && !waiting.includes('available_skills'));
   await ctx.plugin(await source('packages/skill/tool-skill/src/index.ts'));
   const skill=await ctx.skills.get('capsule');
   assert.equal(skill?.invocation.modelInvocable,true);
@@ -67,9 +72,12 @@ try{
   assert(skill.content.includes('lib/cli.js'));
   assert(skill.content.includes('recall --list-hosts --json'));
   assert(!skill.content.includes('~/.capsule/bin/cap'));
-  const first=await prompt(await create('fresh-skill'),'用 cap 帮我汇总所有机器上的聊天记录，如果机器太多让我选择并确认。');
+  const loaded=await prompt(await create('fresh-skill'),'用 cap 帮我汇总所有机器上的聊天记录，如果机器太多让我选择并确认。');
+  const first=JSON.stringify(adapter.requests.at(-2));
   assert(first.includes('available_skills') && first.includes(skill.description));
   assert(!first.includes('recall/README.md') && !first.includes('HIDDEN_DETAIL'));
+  assert(!first.includes('recall --list-hosts --json'));
+  assert(loaded.includes('skill_content') && loaded.includes('recall --list-hosts --json'));
   await plugin.dispose();
   assert.equal(await ctx.skills.get('capsule'),undefined);
 }finally{await ctx.fiber.dispose();}

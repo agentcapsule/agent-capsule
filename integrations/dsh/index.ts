@@ -286,7 +286,8 @@ export function apply(ctx: Context): void {
   });
   ctx.systemPrompt.context?.({
     name:'capsule:guide',order:899,interpolate:false,
-    text:()=>ctx.get('skills')?.register?'':pluginHint,
+    // DSH can provide the registry without enabling the model's skill tool.
+    text:context=>ctx.get('skills')?.register && ctx.tools.get?.('skill',context.agent)?'':pluginHint,
   });
   ctx.systemPrompt.context?.({
     name:'capsule:history',order:900,interpolate:false,
