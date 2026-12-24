@@ -11,13 +11,13 @@ import {retainHostIO} from '../integrations/host-io.ts';
 const root=resolve(import.meta.dir,'..');
 const read=(relativePath:string)=>readFileSync(join(root,relativePath),'utf8');
 
-test('all skill and plugin entry points check local history before a review and let users select SSH hosts',()=>{
+test('all skill and plugin entry points check local history before refreshing and let users select SSH hosts',()=>{
   const guide=read('skills/codex/recall/README.md');
   for(const dir of ['skills/codex','skills/claude','skills/antigravity','integrations/claude/skills/capsule','integrations/antigravity/skills/cap']){
     const skill=read(dir+'/SKILL.md');
-    expect(skill).toContain('年终信');
     expect(skill).toContain('history --status --json');
     expect(skill).toContain('let the user choose SSH hosts');
+    expect(skill).toContain('Continue the original request after their reply');
     expect(read(dir+'/recall/README.md')).toBe(guide);
   }
   expect(guide).toContain('wait for the answer before collecting');
@@ -26,7 +26,9 @@ test('all skill and plugin entry points check local history before a review and 
   expect(guide).toContain('Wait for consent before collecting');
   expect(guide).toContain('continue the original request');
   expect(guide).toContain('--source ssh:ALIAS');
-  expect(guide).toContain('--until 2026-02-01 --role user --json');
+  expect(guide).toContain('history "literal phrase" --json');
+  expect(guide).toContain('recall export --index --json');
+  expect(guide).toContain('recall import "chats.hcapsule" --json');
   expect(guide).toContain('Never apply old numbers to a new list');
   expect(guide).not.toContain(' recall --json');
 });

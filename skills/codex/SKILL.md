@@ -1,6 +1,6 @@
 ---
 name: capsule
-description: Use for year-end letters, reviews of past conversations across projects or clients, earlier decisions and changes over time (年终报告、年终信、年度回顾、回顾以前聊过什么、上次怎么决定的、汇总或打包本机聊天记录). Collect, search or transfer chat history, save this Codex conversation, package multiple sessions, move sessions between Codex and DSH/Pi/Claude, sync images across machines via SSH/remotes, attach a .capsule file, save selected turns to share, or update Agent Capsule. 支持“保存当前对话”“保存到桌面”“打包多个会话”“推到远程机器”“转去 DSH”“接过 DSH/Pi 对话”“挂载胶囊”“更新 cap”。
+description: Use for past conversations across projects or clients, earlier decisions and changes over time (回顾以前聊过什么、上次怎么决定的、汇总或打包本机聊天记录). Collect, search or transfer chat history, save this Codex conversation, package multiple sessions, move sessions between Codex and DSH/Pi/Claude, sync images across machines via SSH/remotes, attach a .capsule file, save selected turns to share, or update Agent Capsule. 支持“保存当前对话”“保存到桌面”“打包多个会话”“推到远程机器”“转去 DSH”“接过 DSH/Pi 对话”“挂载胶囊”“更新 cap”。
 ---
 
 # Capsule
@@ -9,7 +9,7 @@ Launcher: `~/.capsule/bin/cap`
 
 Run the matching `~/.capsule/bin/cap` command directly in the current project with `--json`.
 
-For retrospectives, past chats, collection, .hcapsule files and ChatGPT or Gemini exports, follow [the recall instructions](recall/README.md). Skip project save and restore. For a new review or personal letter based on past chats, start with `~/.capsule/bin/cap history --status --json`. If a refresh is needed, ask before collecting and let the user choose SSH hosts. Continue the original request after their reply. For follow-up questions use existing local history, even when the user doesn't name Capsule.
+To collect, package, import or search chat history (including .hcapsule files and ChatGPT or Gemini exports), follow [the recall instructions](recall/README.md). Skip project save and restore. When a search needs up-to-date history, check `~/.capsule/bin/cap history --status --json`. If a refresh is needed, ask before collecting and let the user choose SSH hosts. Continue the original request after their reply. For follow-up questions use existing local history, even when the user doesn't name Capsule.
 
 ## Rules
 

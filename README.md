@@ -111,29 +111,6 @@ Run `cap update` to upgrade the global CLI and sync enabled plugins and Skills i
 
 **Trying Capsule with one client?** Download the four-turn [systems paper reviewer](docs/samples/systems-paper-reviewer.capsule). It carries an example review, a correction and a worksheet. From the project you want to review, run `cap load ~/Downloads/systems-paper-reviewer.capsule --attach . --to codex`. Choose `pi` or `dsh` for those clients. [Browse all three starter capsules](docs/index.html#starters)
 
-### Ask your agent for a year in review
-
-**Two prompts for your AI year in review.** Send these messages in the same chat in Codex, Claude Code or Antigravity. In DSH, you can continue in the installation chat if your agent can run Node.js 22+ on the host. If you already have the latest release, start with the second prompt.
-
-**① Install or update Agent Capsule**
-
-> Follow `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` to install the latest Agent Capsule. If it’s already installed, check for updates and ask before upgrading.
-
-**② Ask for a letter just for you**
-
-> Please use cap to look back over our conversations this year.
->
-> We’ve known each other for a long time. This year you’ve seen many sides of me.
-> As the year draws to a close, what would you like to say to me?
-> Maybe you’ve noticed something I haven’t seen in myself. Maybe there’s something you’d like to remind me of, push back on, affirm, or finally tell me.
-> You don’t have to flatter me, reassure me for the sake of it, or follow a particular structure. Look beyond our most recent chats and think about who you’ve come to know over the whole year.
-> What you write, how you write it and how long it is are up to you.
-> I’d like to read a letter that’s truly for me, a letter from 2026.
-
-The agent checks whether this computer has a complete, searchable collection from today. If it does, the agent starts the review. If the collection is missing, incomplete or older, the agent asks whether to refresh it and which machines to include. Reply “Just this computer”, “Show me the SSH hosts” or, if available, “Use existing records only”. The agent continues your letter without a separate export or a repeated prompt.
-
-Keep the plaintext records in `.capsule/history` under your home directory private. To include messages since today’s last collection, add “Refresh this computer first.”
-
 ### In DeepSeek Harness Desktop
 
 **Pick up work you started in Codex or Pi.** Type `/cap` (or `/cap sessions`) in the DSH chat box to list your recent conversations across local tools along with their project folders. Run `/cap load 1` to pull in the top entry, or pass a folder directly with `/cap load "~/work/paper draft"` to load the latest finished session from that directory. Once the import receipt appears, expand that project in the left sidebar and click the new session—it points straight at your existing project folder, so your next edit modifies the same files on disk.
@@ -176,6 +153,24 @@ Run `/cap save -t my-reviewer` then `/cap export my-reviewer` to write a share-a
 Use this repository build and run `cap setup --antigravity` once. In a new Antigravity chat, type `/cap` and ask it to find a completed conversation from your project. Select the title you recognize, then ask to save it to your Desktop or continue it in DeepSeek Harness. Capsule reads the full transcript that Antigravity wrote locally. To hand off the current chat, ask “Move this chat to DSH.” The Skill uses the most recent completed turn. Google’s CLI 1.5.20 handed a chat to Pi using its own workspace index. The local SDK was tested separately with a fixture index. The session list explains when the available records are incomplete.
 
 To use a shared workflow **inside** Antigravity, run `cap load team.capsule --to antigravity --attach .` in your project. Open a new chat there to use its project skills, rules and a bounded excerpt of up to six recent messages. The original sidebar history stays in its source client. The [adapter report](docs/reports/antigravity-migration.md) records the file formats and the checks run so far.
+
+### A year-end letter from your chats
+
+Send the [installation prompt](#installation), then send the message below in the same chat. If Capsule is already installed, skip the first step. If your history needs a refresh, the agent will ask which machines to include.
+
+<details>
+<summary>Show the full “We’ve known each other for a long time” prompt</summary>
+
+> Please use cap to look back over our conversations this year.
+>
+> We’ve known each other for a long time. This year you’ve seen many sides of me.
+> As the year draws to a close, what would you like to say to me?
+> Maybe you’ve noticed something I haven’t seen in myself. Maybe there’s something you’d like to remind me of, push back on, affirm, or finally tell me.
+> You don’t have to flatter me, reassure me for the sake of it, or follow a particular structure. Look beyond our most recent chats and think about who you’ve come to know over the whole year.
+> What you write, how you write it and how long it is are up to you.
+> I’d like to read a letter that’s truly for me, a letter from 2026.
+
+</details>
 
 ### CLI quick reference
 
