@@ -3,6 +3,8 @@ import {spawnSync} from 'node:child_process';
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
+import {harnessCatalog,registeredHarnesses} from '../src/harnesses/catalog.ts';
+import {version} from '../package.json' with {type:'json'};
 import {configuredHosts,selectHostNumbers} from '../src/history/hosts.ts';
 import {receiveHistory} from '../src/history/ssh.ts';
 import {writeFrame} from '../src/binary-frames.ts';
@@ -62,13 +64,16 @@ test('numbered replies select ranges and exclusions within the exact displayed l
 });
 
 test('Pi and DSH show SSH choices without collecting or sending a history notice until a scope is chosen',async()=>{
-  const original={HOME:process.env.HOME,CAPSULE_HOME:process.env.CAPSULE_HOME,PATH:process.env.PATH};
+  // The worker inherits explicit client profiles even when HOME is replaced.
+  const profiles=registeredHarnesses.map(id=>harnessCatalog[id].homeVariable);
+  const original=Object.fromEntries(['HOME','CAPSULE_HOME','PATH',...profiles].map(key=>[key,process.env[key]]));
   const bin=join(root,'bin'),state=join(home,'.capsule'),calls=join(home,'calls');
   mkdirSync(bin);
   const hosts=Array.from({length:23},(_,i)=>'box-'+(i+1));
   writeFileSync(join(home,'.ssh','config'),'Host '+hosts.join(' ')+'\n  HostName private.example.invalid\n');
   writeFileSync(join(bin,'ssh'),'#!'+shell+'\nwhile [ "$1" != -- ]; do shift; done\necho "$2" >> "$HOME/calls"\nexit 255\n',{mode:0o700});
   log(home,'local question');
+  for(const key of profiles)delete process.env[key];
   Object.assign(process.env,{HOME:home,CAPSULE_HOME:state,PATH:bin});
   const release=retainHostIO();
   try{
@@ -80,6 +85,7 @@ test('Pi and DSH show SSH choices without collecting or sending a history notice
       const list=await run('recall');
       expect(list).toBe(await run('recall --list-hosts'));
       expect(list).toContain('box-23');
+      expect(list).toContain('install or upgrade Capsule');
       expect(list).toContain('/cap recall --host box-1 --host box-2');
       const listId=list.match(/--list-id ([a-f0-9]+)/)?.[1];
       expect(listId).toBeTruthy();
@@ -111,6 +117,13 @@ test('Pi and DSH show SSH choices without collecting or sending a history notice
 test('packaged CLI sends its reader to Node and Bun, keeps partial results and never logs remote diagnostics',()=>{
   const bin=join(root,'bin'),remote=join(root,'remote');
   mkdirSync(bin);
+  const installed=(base:string)=>{
+    const dir=join(base,'.capsule','bin');
+    mkdirSync(dir,{recursive:true});
+    writeFileSync(join(dir,'cap'),'#!'+shell+'\necho '+version+'\n',{mode:0o700});
+  };
+  installed(remote);
+  installed(join(root,'nvm-user'));
   const body='字'.repeat(60000);
   log(home,'local only');log(remote,body);
   for(const [name,runtime] of [['peer',node],['laptop',process.execPath]]){
@@ -191,7 +204,7 @@ test('packaged CLI sends its reader to Node and Bun, keeps partial results and n
     const content=JSON.parse(readFileSync(join(receipt.directory,session.path),'utf8'));
     expect(content.text=== (session.source==='local'?'local only':body)).toBeTrue();
   }
-  expect(existsSync(join(remote,'.capsule'))).toBeFalse();
+  expect(existsSync(join(remote,'.local'))).toBeFalse();
   expect(run('--host','-oBad').status).not.toBe(0);
   expect(run('--local','--host','peer').status).not.toBe(0);
   expect(JSON.parse(run('--host','laptop').stdout)).toMatchObject({complete:2,status:'complete'});

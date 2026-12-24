@@ -12,7 +12,7 @@ import {digest,gaps,projectLabel,type Gap} from './messages.ts';
 import {beginIndex,epoch,sessionPath} from './index.ts';
 import {readHistory,type SourceResult,type Session,type Problem,type Reuse} from './read.ts';
 
-const sourceFailures=['unreachable','unknown-host-key','authentication','runtime-missing','timeout','interrupted',
+const sourceFailures=['unreachable','unknown-host-key','authentication','runtime-missing','remote-setup-failed','timeout','interrupted',
   'invalid-stream','ssh-unavailable','ssh-config','reader-unavailable'] as const;
 type Failure=typeof sourceFailures[number];
 export class SourceError extends Error {

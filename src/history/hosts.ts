@@ -3,6 +3,7 @@ import {isIP} from 'node:net';
 import {homedir} from 'node:os';
 import {dirname,join,parse,resolve} from 'node:path';
 import {createHash} from 'node:crypto';
+import {remoteSetupNotice} from '../ssh-remote.ts';
 import {rowNumbers} from '../row-numbers.ts';
 
 export function validHost(name:string){
@@ -155,7 +156,7 @@ export function hostListText({hosts,incomplete,listId}:ReturnType<typeof listedH
     ...hosts.map((host,i)=>'  '+(i+1)+'  '+host),
     ...(incomplete?[incompleteHosts]:[]),
     'This computer only: '+command+' recall --local',
-    ...(hosts.length?['By number (replace the example): '+command+' recall --pick-hosts '+(hosts.length>=5?'1,3-5':'1')+' --list-id '+listId,
+    ...(hosts.length?[remoteSetupNotice,'By number (replace the example): '+command+' recall --pick-hosts '+(hosts.length>=5?'1,3-5':'1')+' --list-id '+listId,
       'By name (example): '+command+' recall '+hosts.slice(0,2).map(host=>'--host '+host).join(' '),
       'This computer and every listed host: '+command+' recall --all-hosts']:[]),
   ].join('\n');

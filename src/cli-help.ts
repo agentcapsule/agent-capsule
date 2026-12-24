@@ -1,4 +1,5 @@
 import {displayText,pairs,theme,wrap,type Display,type Pair as Row} from './cli-ui.ts';
+import {remoteSetupNotice} from './ssh-remote.ts';
 import {recallUsage,numberedUsage} from './history/hosts.ts';
 
 // Keep the overview brief. Detailed signatures and less common options
@@ -126,8 +127,8 @@ const restoreOptions: Row[] = [
 const exportOptions: Row[] = [
   ['--base <image>', 'Write only the changes with -o. The recipient needs the base image.'],
 ];
-const installRemoteOption: Row = ['--install-remote', 'Install a missing remote CLI, set the login PATH and run cap setup without prompting'];
-const installRemoteNote = 'If Capsule is missing, SSH transfers ask before installing it, adding cap and capsule to the login PATH and configuring detected clients. If Node.js 22+ or npm is missing, Capsule downloads a private copy of both. Scripts and --json must opt in with --install-remote.';
+const installRemoteOption: Row = ['--install-remote', 'Accepted for compatibility. SSH setup is automatic.'];
+
 const expectedOption: Row = ['--expected <sha|absent>', 'Require the current digest to match. Use absent to create a new name only.'];
 
 const helpSpecs: Record<string, CommandHelp> = {
@@ -186,7 +187,7 @@ const helpSpecs: Record<string, CommandHelp> = {
     environment: [['CAPSULE_HOME', 'History lives under this directory (default ~/.capsule/history)']],
     examples: ['cap recall', 'cap recall --list-hosts --json', 'cap recall --host laptop --host devbox'],
     notes: ['Collection skips archived chats. Press Enter with no hosts selected for this machine only.',
-      'Uses non-interactive SSH and runs a temporary reader through Node or Bun. No remote installation.',
+      remoteSetupNotice,
       'History is plaintext. The receipt reports unreadable sources and partial sessions without message text.',
       'Import also accepts extracted ChatGPT conversation JSON or a folder of numbered files, and Gemini Apps activity JSON (prompts only).'],
   },
@@ -406,7 +407,7 @@ const helpSpecs: Record<string, CommandHelp> = {
     environment: [...libraryEnv, ['CAPSULE_REGISTRY_TOKEN', 'Bearer token for HTTP registry access']],
     exampleSetup: 'cap save -t fix-login',
     examples: ['cap push fix-login --to ../shared'],
-    notes: [installRemoteNote, 'Use an explicit path such as ./shared for a local directory.'],
+    notes: [remoteSetupNotice, 'Use an explicit path such as ./shared for a local directory.'],
   },
   pull: {
     summary: 'Copy an image into the local library. Use cap load to open it.',
@@ -422,7 +423,7 @@ const helpSpecs: Record<string, CommandHelp> = {
     environment: [...libraryEnv, ['CAPSULE_REGISTRY_TOKEN', 'Bearer token for HTTP registry access']],
     exampleSetup: 'cap push fix-login --to ../shared',
     examples: ['cap pull fix-login --from ../shared --ref copy'],
-    notes: [installRemoteNote, 'Save the source image with cap save first.'],
+    notes: [remoteSetupNotice, 'Save the source image with cap save first.'],
   },
   serve: {
     summary: 'Serve the local image library over HTTP until Ctrl+C.',

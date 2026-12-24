@@ -409,7 +409,7 @@ export async function chatCommand(text:string,host:ChatHost):Promise<string>{
           const copied=await hostRequest('sync',[root,address,image,ref]);
           return 'Synced '+copied.image+'\n'+copied.transferredObjects+' objects, '+copied.transferredBytes+' bytes\nTarget store '+address;
         }
-        const result=await hostRequest('transfer',[root,'pull',image,address,{ref,expected}]);
+        const result=await hostRequest('transfer',[root,'pull',image,address,{ref,expected,installRemote:false}]);
         return 'Pulled '+image+'\nImage '+result.image+'\n'+address;
       }
       const address=endpoint.startsWith('~/')?path(endpoint):resolveTarget(endpoint);

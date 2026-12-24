@@ -20,6 +20,7 @@ import {byteSize} from './cli-progress.ts';
 import {defaultWorkspaceMode,chatModes,fileModes,pathModes,skillModes} from './save-options.ts';
 import {deltaInventory,isProjectMetadata,workspaceFilter} from './workspace-mode.ts';
 import {assertDistributionRef} from './distribution.ts';
+import {remoteSetupNotice} from './ssh-remote.ts';
 import {incompleteHosts,selectHostNumbers,type HostList} from './history/hosts.ts';
 import {rowNumbers} from './row-numbers.ts';
 export {rowNumbers};
@@ -28,6 +29,7 @@ export async function selectRecallHosts({hosts,incomplete}:HostList,view:Display
   const output=process.stderr;
   if(incomplete)output.write(incompleteHosts+'\n');
   if(!hosts.length)return [];
+  output.write(remoteSetupNotice+'\n');
   if(view.rich && (view.columns??0)>=40){
     const {autocompleteMultiselect}=await import('@clack/prompts');
     return promptChoice<string[]>(signal=>autocompleteMultiselect<string>({

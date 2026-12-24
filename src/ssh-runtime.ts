@@ -63,13 +63,28 @@ runtime="$prefix/runtime"
 if usable_private "$runtime"; then
   export PATH="$runtime/bin:$PATH"
 elif ! usable_node; then
-  if [ -e "$runtime" ] || [ -L "$runtime" ]; then
-    echo 'Check the existing private Node.js and npm installation in the SSH runtime directory.'
-    exit 1
+  for location in "$HOME/.local" "$HOME"/.nvm/versions/node/*; do
+    if usable_private "$location"; then
+      export PATH="$location/bin:$PATH"
+      break
+    fi
+  done
+  if ! usable_node; then
+    # A working CLI can be reused even on a host without npm.
+    for engine in node "$HOME/.local/bin/node" "$HOME"/.nvm/versions/node/*/bin/node "$HOME/.bun/bin/bun" bun; do
+      "$engine" -e 'process.exit(process.versions.bun || parseInt(process.versions.node)>=22 ? 0 : 1)' >/dev/null 2>&1 || continue
+      if cli=$(run_installer "$engine"); then return 0; else status=$?; fi
+      [ "$status" = 42 ] || return 1
+      break
+    done
+    if [ -e "$runtime" ] || [ -L "$runtime" ]; then
+      echo 'Check the existing private Node.js and npm installation in the SSH runtime directory.'
+      return 1
+    fi
+    if ! fetch_node; then
+      echo 'Could not install private Node.js. Check access to nodejs.org or provide Node.js 22+ and npm on the SSH PATH.'
+      return 1
+    fi
+    export PATH="$runtime/bin:$PATH"
   fi
-  if ! fetch_node; then
-    echo 'Could not install private Node.js. Check access to nodejs.org or provide Node.js 22+ and npm on the SSH PATH.'
-    exit 1
-  fi
-  export PATH="$runtime/bin:$PATH"
 fi`;

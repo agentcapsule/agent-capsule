@@ -200,7 +200,7 @@ export function operations(bridge:{verify():void; activate:Activate;registerDsh:
     import:(root:string,input:string,ref?:string,expected?:string|null,force=false)=>
       unbundle(new Store(root),input,{ref,expected,autoRef:true,force}),
     transfer:(root:string,direction:'push'|'pull',image:string,address:string,
-      options:{ref?:string;expected?:string|null})=>
+      options:{ref?:string;expected?:string|null;installRemote?:boolean})=>
       transferImage(new Store(root),direction,image,address,options),
     workflow:(root:string,command:string,args:string[],values:Parameters<typeof runWorkflowCommand>[3],cwd:string)=>
       runWorkflowCommand(new Store(root),command,args,values,value=>value==='~'?homedir():resolve(cwd,value.startsWith('~/')?join(homedir(),value.slice(2)):value)),
