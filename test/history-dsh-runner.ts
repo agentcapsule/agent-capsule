@@ -16,10 +16,10 @@ try{
     await ctx.plugin(name==='core/tool-executor-native'?plugin:plugin.default??plugin,
       name==='session/session-persistence-jsonl'?{root:join(root,'.dsh','sessions'),compression:'none'}:name==='core/agent-loop'?{agents:[]}:undefined);
   }
-  const adapter=new MockAdapter([textResponse('yes'),textResponse('also')]);
+  const adapter=new MockAdapter([textResponse('yes'),textResponse('also'),textResponse('ready')]);
   ctx.llm.registerAdapter(['mock'],adapter);
   const extension=await import(pathToFileURL(resolve(import.meta.dir,'../lib/dsh.js')).href);
-  await ctx.plugin(extension);
+  const plugin=await ctx.plugin(extension);
   const project=join(root,'project');mkdirSync(project,{recursive:true});
   const logs=join(root,'.pi','agent','sessions','--demo--');
   mkdirSync(logs,{recursive:true});
@@ -32,8 +32,8 @@ try{
   assert.equal(adapter.requests.length,0);
   const dir=join(root,'.capsule','history');
   assert(reply.includes(dir));
-  async function prompt(testAgent:any){
-    testAgent.followup(llm.createUserMessage({content:[{type:'text',text:'Next'}],source:{kind:'user'}}));
+  async function prompt(testAgent:any,text='Next'){
+    testAgent.followup(llm.createUserMessage({content:[{type:'text',text}],source:{kind:'user'}}));
     await testAgent.whenIdle();
     return JSON.stringify(adapter.requests.at(-1));
   }
@@ -42,6 +42,7 @@ try{
   const other=await create('history-second');
   const b=await prompt(other);
   assert.equal(adapter.requests.length,2);
+  assert(b.includes('lib/cli.js') && b.includes('recall/README.md'));
   assert(!b.includes(dir));
   assert(a.includes(dir));assert(!a.includes('HIDDEN_DETAIL'));
   assert(a.includes('lookup'));
@@ -53,4 +54,22 @@ try{
     assert(!result.result.text.includes('HIDDEN_DETAIL'));
   }
   assert.equal(adapter.requests.length,2);
+
+  // The optional registry may be mounted after Capsule. Check the actual
+  // catalog in a fresh model request as well as what the skill loader reads.
+  const {provideWorkingDirectoryFixture}=await source('packages/test-support/agent-loop-testkit/src/working-directory-fixture.ts');
+  provideWorkingDirectoryFixture(ctx,project);
+  await ctx.plugin((await source('packages/skill/skill/src/index.ts')).default);
+  await ctx.plugin(await source('packages/skill/tool-skill/src/index.ts'));
+  const skill=await ctx.skills.get('capsule');
+  assert.equal(skill?.invocation.modelInvocable,true);
+  assert.equal(skill.invocation.userInvocable,false);
+  assert(skill.content.includes('lib/cli.js'));
+  assert(skill.content.includes('recall --list-hosts --json'));
+  assert(!skill.content.includes('~/.capsule/bin/cap'));
+  const first=await prompt(await create('fresh-skill'),'用 cap 帮我汇总所有机器上的聊天记录，如果机器太多让我选择并确认。');
+  assert(first.includes('available_skills') && first.includes(skill.description));
+  assert(!first.includes('recall/README.md') && !first.includes('HIDDEN_DETAIL'));
+  await plugin.dispose();
+  assert.equal(await ctx.skills.get('capsule'),undefined);
 }finally{await ctx.fiber.dispose();}
