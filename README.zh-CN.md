@@ -113,7 +113,7 @@ npm install -g agent-capsule && cap setup && cap doctor
 
 ### 让 Agent 写一份年终报告
 
-**两句话，生成你的 AI 年终报告。** 打开 Codex、Claude Code 或 Antigravity，在同一个对话里依次发下面两条消息。已经装好最新版的用户可以直接发第二条。
+**两句话，生成你的 AI 年终报告。** 打开 Codex、Claude Code 或 Antigravity，在同一个对话里依次发下面两条消息。DSH 的 Agent 如果能在宿主机运行 Node.js 22+，也可以在安装插件的对话里继续。已经装好最新版的用户可以直接发第二条。
 
 **① 安装或更新 Agent Capsule**
 

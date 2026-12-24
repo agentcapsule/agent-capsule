@@ -31,7 +31,9 @@ if ($LASTEXITCODE -ne 0) { throw 'History launcher verification failed' }
 
 ## Continue a requested review
 
-Only after a successful installation or update check, use the verified CLI in this chat, even if a newly installed Skill has not loaded yet. Read the installed Skill's `recall/README.md` when available. Use the launcher from setup for every command below. A standalone plugin without a CLI may need a reload and its native `/cap history --status` first. Explain any limitation instead of claiming access.
+Only after a successful installation or update check, use the verified CLI in this chat, even if a newly installed Skill has not loaded yet. Read the installed Skill's `recall/README.md` when available. Use the verified launcher for every command below.
+
+**Standalone DSH plugin.** In a host shell with Node.js 22+, check that `DSH_PROFILE_DIR` points to the active profile and that `node_modules/agent-capsule/package.json` there matches the verified plugin. Use `node "$DSH_PROFILE_DIR/node_modules/agent-capsule/lib/bin.cjs"` in place of `cap` below. This requires no global install. If the launcher is unavailable, explain the limitation and offer the native `/cap history --status` after any required restart.
 
 1. Run `cap history --status --json` (PowerShell `& $setup.command history --status --json`). This reads metadata only. If unsupported, explain the version limitation. Never fall back to an unscoped collection.
 2. If `needsRecall` is false, use the available history directly unless the user requested new sources or a refresh. Otherwise explain the gap and ask whether to update just this computer, add selected SSH hosts, use existing records if `hasHistory` is true, or stop. Wait for the user's choice. Skip collection if declined.

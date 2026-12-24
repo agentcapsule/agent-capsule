@@ -113,7 +113,7 @@ Run `cap update` to upgrade the global CLI and sync enabled plugins and Skills i
 
 ### Ask your agent for a year in review
 
-**Two prompts for your AI year in review.** Send these messages in the same chat in Codex, Claude Code or Antigravity. If you already have the latest release, start with the second prompt.
+**Two prompts for your AI year in review.** Send these messages in the same chat in Codex, Claude Code or Antigravity. In DSH, you can continue in the installation chat if your agent can run Node.js 22+ on the host. If you already have the latest release, start with the second prompt.
 
 **① Install or update Agent Capsule**
 
