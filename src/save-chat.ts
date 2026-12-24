@@ -20,6 +20,7 @@ import {Store} from './store.ts';
 import type {Image,RecordValue} from './types.ts';
 
 export interface ProjectionOptions {
+  protectText?:(text:string)=>string;
   content?:SaveContent;
   share?:boolean;
   leaf?:string;
@@ -141,7 +142,9 @@ function fields(source:RecordValue,names:string[]):RecordValue {
   return Object.fromEntries(names.filter(name=>source[name]!==undefined).map(name=>[name,source[name]]));
 }
 
-export function automaticTextShare(options:ProjectionOptions){
+type TextSelection=Pick<ProjectionOptions,'share'|'content'|'leaf'>;
+
+export function automaticTextShare(options:TextSelection){
   return options.share && options.content?.chat==='text' && options.content.turns===undefined;
 }
 
@@ -259,6 +262,8 @@ export function selectedChat(store:Store,source:string,image:Image,options:Proje
     if(depth==='text'||depth==='calls'){
       const reduced=reduceMessage(message,depth);
       if(!reduced)continue;
+      if(depth==='text'&&options.protectText)
+        for(const part of reduced.content as RecordValue[])part.text=options.protectText(String(part.text));
       message=reduced;
     }
     const body=JSON.stringify(message);
@@ -340,7 +345,7 @@ function sourceMessages(store:Store,image:Conversation,db:DatabaseSync,leaf?:str
 
 // Select evidence before reducing the chat. A tool read on a discarded branch
 // or turn must not grant access to a file in the exported workspace.
-export function withEvidence<T>(store:Store,image:Conversation,options:ProjectionOptions,run:(messages:Iterable<RecordValue>)=>T){
+export function withEvidence<T>(store:Store,image:Conversation,options:TextSelection,run:(messages:Iterable<RecordValue>)=>T){
   const {leaf,content}=options,turns=content?.turns;
   if(automaticTextShare(options))return withTrajectory(db=>{
     const selection=answeredText(sourceMessages(store,image,db,leaf),db);
@@ -375,9 +380,9 @@ function reduceMessage(row:RecordValue,depth:'text'|'calls'):RecordValue|undefin
   return {role:row.role,content,...(content.some(b=>b.type==='toolCall')?{stopReason:'toolUse'}:{})};
 }
 
-export function projectChat(store:Store,source:string,image:Image,content:SaveContent,leaf?:string,share=false):Image {
+export function projectChat(store:Store,source:string,image:Image,content:SaveContent,leaf?:string,share=false,protectText?:ProjectionOptions['protectText']):Image {
   if(content.chat==='full'&&content.turns===undefined&&!leaf)return image;
-  const selected=withTrajectory(db=>selectedChat(store,source,image,{content,turns:content.turns,leaf,share},db));
+  const selected=withTrajectory(db=>selectedChat(store,source,image,{content,turns:content.turns,leaf,share,protectText},db));
   const notices=[missingWorkspaceNote,previousTurnNote,questionsOnlyNote];
   if(selected.workflow.selectedTurns.at(-1)===selected.workflow.sourceTurns)notices.push(unansweredNote);
   return {...image,...selected,leafId:undefined,artifacts:undefined,nativeExtensions:undefined,

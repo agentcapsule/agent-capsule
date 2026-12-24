@@ -74,14 +74,28 @@ function relocateSession(store:Store,image:Image,transform:ReturnType<typeof pat
   return {native,view,artifacts};
 }
 
+// Rewrite only the authored text before rebuilding both representations.
+// Avoid changing object IDs, metadata, code files and the private source.
+function shareText(store:Store,image:Image){
+  const remap=pathTransform(store,image,'remap');
+  let count=0;
+  const hide=(label:string)=>()=>{count++;return '['+label+']';};
+  const text=(value:string)=>remap.text(value)
+    .replace(/\b(?:git|ssh):\/\/[^\s"'<>`]+|\b[\w.-]+@[\w.-]+:[\w./~-]+|https?:\/\/[^\s"'<>`]+\.git\b(?:[?#][^\s"'<>`]*)?/gi,hide('repository'))
+    .replace(/\/(?:Users|home)\/(?!shared(?:\/|$))[^/\s"'<>`]+|[A-Z]:[\\/]+Users[\\/]+[^\\/\s"'<>`]+/gi,hide('home'))
+    .replace(/(?<![\w-])(?:[a-f\d]{40}|[a-f\d]{64})(?![\w-])/gi,hide('identifier'));
+  return {text,get count(){return count;}};
+}
+
 // Every filter runs before the ref CAS. No parent edge may pull private planes
 // back into a projected archive. A provenance digest is deliberately detached.
-export function finishContent(store:Store,input:Image,options:{source?:string;leaf?:string;share?:boolean}={}){
+export function finishContent(store:Store,input:Image,options:{source?:string;leaf?:string;share?:boolean;protectText?:boolean}={}){
   const {source,leaf}=options;
   const content=input.content;
   if(!content)return input;
   const digest=source??createHash('sha256').update(canonical(input)).digest('hex');
-  const selected=projectChat(store,digest,input,content,leaf,options.share);
+  const protect=options.protectText&&content.chat==='text'&&content.paths==='remap'?shareText(store,input):undefined;
+  const selected=projectChat(store,digest,input,content,leaf,options.share,protect?.text);
   if(content.paths==='keep')return selected;
   const transform=pathTransform(store,input,content.paths);
   const {tree,text}=transform;
@@ -92,21 +106,23 @@ export function finishContent(store:Store,input:Image,options:{source?:string;le
     resourceRoot:input.resourceRoot?text(input.resourceRoot):undefined,
     git:input.git?tree(input.git):undefined,
     notes:selected.notes.map(text),
-    redactions:{...selected.redactions,excluded:selected.redactions.excluded.map(text),
+    redactions:{...selected.redactions,count:selected.redactions.count+(protect?.count??0),excluded:selected.redactions.excluded.map(text),
       skippedExternalSymlinks:selected.redactions.skippedExternalSymlinks?.map(text)},
   };
   validateCodexLineageArchive(store,result);
   return result;
 }
 
-export function savedTitle(store:Store,image:Image,title:string,selected:Image=image){
+export function savedTitle(store:Store,image:Image,title:string,selected:Image=image,protectText=false){
   const value=scrubText(title).text;
   if(!image.content)return value;
   if(image.content.turns||selected.workflow&&selected.workflow.selectedTurns.length<selected.workflow.sourceTurns)return 'Selected turns';
+  if(protectText&&image.content.chat==='text'&&image.content.paths==='remap')return shareText(store,image).text(value);
   return pathTransform(store,image,image.content.paths).text(value);
 }
 
 interface FromOptions {
+  protectText?:boolean;
   share?:boolean;
   content:SaveContent;
   workspaceMode?:WorkspaceMode;
@@ -166,9 +182,9 @@ export function saveFromImage(store:Store,selector:string,options:FromOptions){
         parent:undefined,branch:undefined,policy:undefined,externalServices:undefined,
         redactions:{count:original.redactions.count,excluded:[]},
       };
-      const image=finishContent(store,input,{source,leaf:options.leaf,share:options.share});
+      const image=finishContent(store,input,{source,leaf:options.leaf,share:options.share,protectText:options.protectText});
       return {...collection?.members[index],image:store.putJson(image),harness:image.harness,
-        title:savedTitle(store,input,collection?.members[index].title??'',image),updatedAtMs:collection?.members[index].updatedAtMs??0};
+        title:savedTitle(store,input,collection?.members[index].title??'',image,options.protectText),updatedAtMs:collection?.members[index].updatedAtMs??0};
     });
     const saved=store.image(members[0].image);
     const image=collection?store.putJson({...collection,cwd:saved.cwd,workspace:saved.workspace,workspaceMode:mode,members}):members[0].image;

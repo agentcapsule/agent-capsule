@@ -1036,7 +1036,7 @@ test('save owns content selection while audit and archive transfers preserve the
     writeSession(f.state,'rollout-share.jsonl',codexRows({id:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',cwd:f.project,user}),0);
     writeFileSync(join(f.project,'doc.txt'),'Notes');
     const raw=run('save','--dir',f.project,'-t','original','-w','all');
-    const share=run('save','--from','original','--share','-I','doc.txt','-t','lesson','-o','lesson.capsule');
+    const share=run('save','--from','original','--share','-p','remap','-I','doc.txt','-t','lesson','-o','lesson.capsule');
     expect(share.image).not.toBe(raw.image);
     expect(run('inspect','original').id).toBe(raw.image);
     expect(run('inspect','lesson')).toMatchObject({workspaceMode:'none',workspaceFiles:1,

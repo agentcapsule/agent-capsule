@@ -132,7 +132,12 @@ test('share defaults, path modes, turn windows and offline derivation keep the o
   expect(shared.image.content).toMatchObject({chat:'text',paths:'remap',skills:'auto'});
   expect(shared.image.workspaceMode).toBe('none');
   expect(shared.text).not.toContain(home);
+  // The included code file stays byte-faithful. Only the default shared chat
+  // masks personal paths. The final audit still needs to review the file.
   expect(shared.text).toContain(unknown);
+  const message=(result:typeof shared)=>store.get(result.image.view.messages[0]).toString();
+  expect(message(shared)).not.toContain(unknown);
+  expect(message(derive({paths:'remap'}))).toContain(unknown);
   expect(shared.text).toContain(custom);
   expect(shared.text).not.toContain('RAW-OUTPUT');
   expect(paths(shared.image.resources)).toContain('skills/seen/demo');

@@ -49,6 +49,7 @@ import {hasRestoredHistory,registerRestoredHistory} from './restore-history.ts';
 export interface SaveOptions {
   content?:SaveContent;
   share?:boolean;
+  protectText?:boolean;
   includeEphemeral?:boolean;
   strictSymlinks?:boolean;
   activeCaller?:CallerCapture;
@@ -89,7 +90,7 @@ export interface CaptureRecords {
   verifySource?: () => void;
 }
 
-type CaptureOptions = Pick<SaveOptions, 'share' | 'content' | 'localHandoff' | 'session' | 'workspace' | 'workspaceAlias' | 'resources' | 'ref' | 'parent' | 'workspaceMode' | 'workspaceMissing' | 'newRef' | 'include' | 'exclude' | 'statCache' | 'includeEphemeral' | 'strictSymlinks'>;
+type CaptureOptions = Pick<SaveOptions, 'protectText' | 'share' | 'content' | 'localHandoff' | 'session' | 'workspace' | 'workspaceAlias' | 'resources' | 'ref' | 'parent' | 'workspaceMode' | 'workspaceMissing' | 'newRef' | 'include' | 'exclude' | 'statCache' | 'includeEphemeral' | 'strictSymlinks'>;
 type CacheResult = 'hit'|'miss'|'off';
 
 // A deleted project's recorded path is retained only for matching and relocation.
@@ -224,10 +225,10 @@ export function saveCollection(store:Store,inputs:MemberInput[]){
     const members=planes.map((plane,index)=>{
       const {title,updatedAtMs}=inputs[index];
       const input=withSession(first,plane,planes[0]);
-      const member=finishContent(store,input,{share:options.share});
+      const member=finishContent(store,input,{share:options.share,protectText:options.protectText});
       validateCodexLineageArchive(store,member);
       return {image:store.putJson(member),harness:member.harness,
-        title:savedTitle(store,input,title,member),updatedAtMs} satisfies CollectionMember;
+        title:savedTitle(store,input,title,member,options.protectText),updatedAtMs} satisfies CollectionMember;
     });
     const saved=store.image(members[0].image);
     const collection:Collection={kind:'collection',version:1,cwd:saved.cwd,workspace:saved.workspace,
@@ -426,7 +427,7 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
     ...(plane.leafId ? { leafId:plane.leafId } : {}),
   };
   validateCodexLineageArchive(store,captured);
-  const image=planes?captured:finishContent(store,captured,{share:options.share});
+  const image=planes?captured:finishContent(store,captured,{share:options.share,protectText:options.protectText});
   verify();
   // The equivalent checkpoint already owns its history. Publishing a new
   // child before comparing would leave an unreachable root after every warm save.
