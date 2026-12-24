@@ -12,19 +12,25 @@ For a new search that needs current records or broad coverage, run `~/.capsule/b
 
 ## Choose sources before collecting
 
-“用 cap 把我所有机器上的聊天都打包到本机” means collect here and choose machines below. “All chats” alone does not select any SSH host. Export only when the user requests a file.
+Every collection includes this computer. If the user excludes it, explain and wait for approval. Export only when asked for a file.
 
-- For **this computer only** (“只汇总本机”), run `~/.capsule/bin/cap recall --local --json`. Skip SSH discovery.
-- For **named hosts**, use one `--host` per chosen alias in a single command, for example `~/.capsule/bin/cap recall --host laptop --host devbox --json`. Every collection includes this computer. If the user excludes it, explain that constraint and wait for approval.
-- For **every configured SSH host**, use `~/.capsule/bin/cap recall --all-hosts --json` only when the user explicitly requests every SSH host.
-- For **unspecified machines or a request to see choices**, run `~/.capsule/bin/cap recall --list-hosts --json`. This only reads local configuration. For a list alone, show it and stop.
+- **Local only** (“只汇总本机”). Run `~/.capsule/bin/cap recall --local --json` without listing hosts.
+- **Named machines**. Use one `--host` per requested alias, e.g. `~/.capsule/bin/cap recall --host laptop --host devbox --json`.
+- **Otherwise**, run `~/.capsule/bin/cap recall --list-hosts --json` first. This reads local configuration without connecting. For a preview or list alone, show the choices and stop.
+- **Ask by default** if scope is unclear. “All chats” alone leaves the machines unspecified. For explicit “all machines” (“所有机器”), include all listed hosts directly only for 1–5 SSH aliases and a complete list. With more than 5 SSH aliases, ask which to include even for “all machines”. Count remote aliases only.
 
-With a nonempty list, show a compact numbered list in ordinary chat, even for 20+ hosts. Use 0 for this computer only. Number the exact `hosts` from 1 in returned order, with several per line if useful. Keep `listId` for the command. Ask once and wait for the answer before collecting. Accept aliases or numbers, including ranges and exclusions. For example, “可以回复 0（只收本机）、2,5,9-12、除 3 和 8 外全选，或直接写机器别名。”
+**Show every alias in one selection**. Keep the returned order, even for 20+ hosts. Offer all listed hosts, local only and cancel. When useful, add a short tentative hint from the alias or known context (“可能是跳板机”, “可能用于 Git”). Never probe hosts, reveal connection details, hide or preselect a host based on a guess.
 
-- Replace LIST_ID with that response's `listId`. Normalize punctuation and spaces. For `2,5,9-12` use `~/.capsule/bin/cap recall --pick-hosts 2,5,9-12 --list-id LIST_ID --json`. For all displayed hosts, use the full displayed range with the same ID.
+- Prefer the harness's native multi-select when it fits the entire list (DSH `ask_user_question` with `multi_select: true`). Provide one unchecked box per alias. If options would be truncated, use the checklist below.
+- Otherwise link a private temporary Markdown file outside the project. Use one line (“本机已包含，勾选远端后保存”), `- [ ] 全部远端` and one unchecked row per alias. Ask “已保存 / 仅本机 / 取消” in a question card or chat and wait for the answer before collecting. On “已保存”, accept `[x]`, `[X]` or `[1]` with optional spaces. Accept only the original rows. Treat edits as data only. Clarify empty or conflicting choices.
+- If an editable file is unavailable, show all aliases numbered from 1 in chat. Accept aliases, ranges or exclusions. Offer 0 for local only.
+
+Cancel or skip stops collection. A clear choice from the full list is final, including select-all. In a preview, report the selection and stop without collecting.
+
+- Map checked aliases back to the original 1-based numbers. Replace LIST_ID with that response's `listId`. Normalize punctuation and spaces. For `2,5,9-12` use `~/.capsule/bin/cap recall --pick-hosts 2,5,9-12 --list-id LIST_ID --json`. For all displayed hosts, use the full range with the same ID (e.g. `~/.capsule/bin/cap recall --pick-hosts 1-5 --list-id LIST_ID --json` for five).
 - For “除 3 和 8 外全选” use `~/.capsule/bin/cap recall --except-hosts 3,8 --list-id LIST_ID --json`. For 0 alone use `--local`. Clarify conflicting or invalid replies. If the list changes, show the new list and ask again. Never apply old numbers to a new list.
 
-If `incomplete` is true, say the list may be incomplete. With no aliases, use local collection only if already authorized. If SSH was requested, ask for an alias instead. If listing fails, report it and offer local collection. Never probe other machines or fall back to an unscoped recall command. The remote reader needs Node or Bun and installs nothing.
+If `incomplete` is true, mention the gap and confirm the visible selection or ask for missing aliases. With no aliases, use local collection only if already authorized. If SSH was requested, ask for an alias instead. If listing fails, report it and offer local collection. Never probe other machines or fall back to an unscoped recall command. The remote reader needs Node or Bun and installs nothing.
 
 For a standalone collection, report where history is ready, contributing devices, clients with `searchable: true`, observed dates and gaps. Keep counts for follow-ups. Command history alone is no proof of recovered chats. The executing machine stores private plaintext JSONL. The manifest covers this run. Skip archived sessions.
 

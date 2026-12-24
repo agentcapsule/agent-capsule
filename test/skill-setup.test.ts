@@ -211,7 +211,8 @@ test('setup binds both chat hosts and Codex aliases to an executable even on a G
       expect(guide).toContain(call+' recall --except-hosts 3,8 --list-id LIST_ID --json');
       expect(guide).toContain(call+' recall --local --json');
       expect(guide).toContain(call+' recall --host laptop --host devbox --json');
-      expect(guide).toContain(call+' recall --all-hosts --json');
+      expect(guide).toContain(call+' recall --pick-hosts 1-5 --list-id LIST_ID --json');
+      expect(guide).not.toContain(call+' recall --all-hosts --json');
       expect(guide).not.toContain(call+' recall --json');
       expect(guide).toContain(call+' recall export --index --json');
       expect(guide).toContain('conversations.json');

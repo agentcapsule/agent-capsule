@@ -21,7 +21,13 @@ test('all skill and plugin entry points check local history before refreshing an
     expect(read(dir+'/recall/README.md')).toBe(guide);
   }
   expect(guide).toContain('wait for the answer before collecting');
-  expect(guide).toContain('only when the user explicitly requests every SSH host');
+  expect(guide).toContain('Ask by default');
+  expect(guide).toContain('1–5 SSH aliases');
+  expect(guide).toMatch(/more than 5 SSH aliases.*ask.*all machines/);
+  expect(guide).toContain('Show every alias');
+  expect(guide).toContain('multi_select: true');
+  expect(guide).toContain('temporary Markdown');
+  expect(guide).toContain('Cancel or skip stops collection');
   expect(guide).toContain('`needsRecall` is false');
   expect(guide).toContain('Wait for consent before collecting');
   expect(guide).toContain('continue the original request');
