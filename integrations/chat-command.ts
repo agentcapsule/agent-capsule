@@ -49,7 +49,7 @@ export function chatHelp(harness:'pi'|'dsh',all=false):string{
     'Capsule — save, move, share, or load sessions (zero model tokens).',
     'Core workflow:',
     '  /cap recall [--local | --host <alias>] · Collect local and SSH conversations here',
-    '  /cap recall export [-o chats.hcapsule] · Package local conversations',
+    '  /cap recall export [--index] [-o chats.hcapsule] · Package local conversations',
     '  /cap recall import <file> [--on-conflict keep-both] · Add offline conversations',
     '  /cap history [text] [--role user|assistant] [--since YYYY-MM-DD] · Search offline',
     '  /cap history --session <id> [-n <limit>] [--offset <n>] · Read in order',
@@ -128,7 +128,7 @@ function parse(text:string){
     'include-internal':{type:'boolean'},'estimate-cas':{type:'boolean'},'large-file-bytes':{type:'string'},
     'no-tool-rewrite':{type:'boolean'},'target-tools':{type:'string'},'isolated-state':{type:'boolean'},
     here:{type:'boolean'},'in-place':{type:'boolean'},output:{type:'string',short:'o'},out:{type:'string'},
-    base:{type:'string'},input:{type:'string',short:'i'},'on-conflict':{type:'string'},
+    index:{type:'boolean'},base:{type:'string'},input:{type:'string',short:'i'},'on-conflict':{type:'string'},
   }});
   for(const token of tokens){
     if(token.kind!=='option'||(token.name!=='ref'&&token.name!=='tag'))continue;
@@ -151,7 +151,7 @@ function parse(text:string){
     grep:['sessions'],'include-internal':['sessions','history'],
     limit:['sessions','save','history'],recent:['save'],force:['save','export','import','image'],all:['sessions','help'],
     ...Object.fromEntries(['estimate-cas','large-file-bytes'].map(key=>[key,['plan']])),
-    output:['save','export','recall'],'on-conflict':['recall'],out:['save','export'],base:['save','export'],
+    output:['save','export','recall'],'on-conflict':['recall'],index:['recall'],out:['save','export'],base:['save','export'],
     ...Object.fromEntries(['here','in-place','isolated-state'].map(key=>[key,['load','move']])),
     ...Object.fromEntries(['target-tools','no-tool-rewrite'].map(key=>[key,['load','move','migrate']])),
   };
@@ -179,10 +179,12 @@ export async function chatCommand(text:string,host:ChatHost):Promise<string>{
     return hostRequest('history',[args,values]);
   }
   if(action==='recall'){
-    if(args.length && Object.keys(values).every(key=>key==='output'||key==='on-conflict')){
+    if(args.length && Object.keys(values).every(key=>key==='output'||key==='on-conflict'||key==='index')){
       if(values.output)values.output=path(values.output);
       if(args[0]==='import' && args[1])args[1]=path(args[1]);
-      return hostRequest('historyFile',[args,values,cwd]);
+      const reply=await hostRequest('historyFile',[args,values,cwd]);
+      if(reply.notice)host.historyNotice?.(reply.notice);
+      return reply.text;
     }
     if(args.length || Object.keys(values).some(key=>key!=='host' && key!=='local') ||
        values.host!==undefined && (values.local || !validHost(values.host)))

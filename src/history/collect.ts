@@ -7,7 +7,7 @@ import {readObservation} from '../observation-file.ts';
 import {DatabaseSync} from '../sqlite.ts';
 import {fileBuffers} from '../session-io.ts';
 import {digest,gaps,projectLabel,type Gap} from './messages.ts';
-import {beginIndex,sessionPath} from './index.ts';
+import {beginIndex,epoch,sessionPath} from './index.ts';
 import {readHistory,type SourceResult,type Session,type Problem,type Reuse} from './read.ts';
 
 const sourceFailures=['unreachable','unknown-host-key','authentication','runtime-missing','timeout','interrupted',
@@ -21,8 +21,13 @@ export interface Source {
   name:string;
   read:()=>Iterable<SourceResult>|AsyncIterable<SourceResult>;
 }
+// A combined export streams each local record to the archive and the index
+// under the same history lock. It never re-reads a changing native log.
+type LocalWriter={name:'local';write:(accept:(row:SourceResult)=>void)=>Promise<void>};
 type Status='complete'|'partial'|'failed';
 interface SourceReport {
+  first?:string;
+  last?:string;
   source:string;
   clients:Partial<Record<Session['harness'],{sessions:number;messages:number;skipped:number}>>;
   status:Status;
@@ -61,6 +66,11 @@ function atomic(path:string,body:string){
     writeFileSync(temp,body,{flag:'wx',mode:0o600});
     renameSync(temp,path);
   }finally{if(lstatSync(temp,{throwIfNoEntry:false}))unlinkSync(temp);}
+}
+
+export function exportDirectory(home:string){
+  mkdirSync(home,{recursive:true,mode:0o700});
+  return directory(home,'exports');
 }
 
 export function prepareSession(root:string,source:string,session:Session){
@@ -160,15 +170,15 @@ export async function withHistory<T>(home:string,work:(root:string,folder:string
   }finally{try{index?.close();}finally{lock.close();}}
 }
 
-export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),local?:Source,workspace=process.cwd()):Promise<Receipt>{
+export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),local?:Source|LocalWriter,workspace=process.cwd()):Promise<Receipt>{
   return withHistory(home,async(root,folder,started,current)=>{
     const sessions:Entry[]=[],failures:(Problem&{source:string})[]=[];
     const sources:SourceReport[]=[];
-    const run=async (source:Source)=>{
+    const run=async (source:Source|LocalWriter)=>{
       const report:SourceReport={source:source.name,status:'complete',complete:0,partial:0,issues:{},clients:{}};
       sources.push(report);
       try{
-        for await(const result of source.read()){
+        const accept=(result:SourceResult)=>{
           const client=report.clients[result.harness]??={sessions:0,messages:0,skipped:0};
           if('reason' in result){
             client.skipped++;
@@ -176,6 +186,13 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
             report.issues[result.reason]=(report.issues[result.reason]??0)+1;
           }else{
             const entry=saveSession(folder,source.name,result);
+            for(const message of result.messages){
+              const ms=epoch(message.time);
+              if(ms===null || Math.abs(ms)>8.64e15)continue;
+              const date=new Date(ms).toISOString();
+              if(!report.first || date<report.first)report.first=date;
+              if(!report.last || date>report.last)report.last=date;
+            }
             client.sessions++;
             client.messages+=entry.count;
             current.add(entry,result.messages);
@@ -184,7 +201,9 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
             if(result.gaps.length)report.partial++;
             else report.complete++;
           }
-        }
+        };
+        if('write' in source)await source.write(accept);
+        else for await(const result of source.read())accept(result);
       }catch(error){
         // The standalone CLI bundler can emit separate class identities
         // for the SSH and local modules. Only accept our typed source errors.

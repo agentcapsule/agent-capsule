@@ -167,11 +167,12 @@ const helpSpecs: Record<string, CommandHelp> = {
   },
   recall: {
     summary: 'Collect non-archived conversations from this machine and explicit SSH aliases into private local JSONL files.',
-    usage: ['cap recall [--local | --host <alias>] [--json]','cap recall export [-o chats.hcapsule] [--json]',
+    usage: ['cap recall [--local | --host <alias>] [--json]','cap recall export [--index] [-o chats.hcapsule] [--json]',
       'cap recall import <file> [--on-conflict keep-both] [--json]'],
     options: [
       ['--local', 'Read only this machine, without contacting SSH hosts'],
       ['--host <alias>', 'Include only this SSH host alongside this machine'],
+      ['--index','Also make this export searchable locally. Default file location: the Capsule exports directory'],
       ['-o, --output <file>', 'Export local chats to a new, unencrypted .hcapsule file'],
       ['--on-conflict keep-both','Save a separate copy of changed sessions. Default keeps existing records'],
       jsonOption,

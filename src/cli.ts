@@ -144,7 +144,7 @@ try {
     process.exit(0);
   }
   if(command==='recall'){
-    if(argument!==undefined || values.output!==undefined || values['on-conflict']!==undefined){
+    if(argument!==undefined || values.index || values.output!==undefined || values['on-conflict']!==undefined){
       const result=await transferHistory(positionals.slice(1),values,process.cwd());
       await printOutput(values.json?JSON.stringify(result):transferText(result));
       process.exit(0);

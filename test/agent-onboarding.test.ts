@@ -219,6 +219,12 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
         await expect(run('recall --local --host other',host)).rejects.toThrow('Usage');
       }
       expect(notices).toHaveLength(2);
+      for(const host of ['pi','dsh'] as const){
+        expect(await run('recall export --index',host)).toContain('/cap history');
+        expect(JSON.parse(notices.at(-1)!).lookup.args).toEqual(['history','--json']);
+        expect(notices.at(-1)).not.toContain('Fix login redirect');
+      }
+      expect(notices).toHaveLength(4);
       const reply=await run('save');
       expect(reply).toContain('/cap save <number> [-t <name>]');
       expect(reply).toContain('new session without completed turns');

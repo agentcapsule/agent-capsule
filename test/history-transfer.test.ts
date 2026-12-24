@@ -32,6 +32,7 @@ const find=(q:string,opts={})=>searchHistory(q?[q]:[],opts,home).items;
 test('portable history is local only, private, searchable, and survives a local rescan',async()=>{
   const result=await pack();
   expect(result).toMatchObject({sessions:1,messages:2,encrypted:false});
+  expect(existsSync(join(source,'history'))).toBeFalse();
   expect(statSync(file).mode&0o777).toBe(0o600);
   const data=gunzipSync(readFileSync(file)).toString();
   expect(data).not.toContain('DO_NOT_SEND');
@@ -108,4 +109,41 @@ test('packaged CLI offline operations need neither SSH nor a previous collection
   expect(searchHistory(['original'],{},join(home,'.capsule')).items).toHaveLength(1);
   expect(run(home,'import',file,'--on-conflict','overwrite').status).not.toBe(0);
   expect(run(home,'export','--host','laptop').status).not.toBe(0);
+  for(const args of [['--index'],['import',file,'--index'],['export','--index','--host','laptop']])
+    expect(run(home,...args).status).not.toBe(0);
+  const packed=run(source,'export','--index');
+  expect(packed.status,packed.stderr).toBe(0);
+  const receipt=JSON.parse(packed.stdout);
+  expect(receipt.file).toStartWith(join(source,'.capsule','exports'));
+  expect(receipt.history.sources).toMatchObject([{source:'local',clients:{pi:{sessions:1,messages:2}}}]);
+  expect(packed.stdout).not.toContain('original');
+  expect(searchHistory(['original'],{source:'local'},join(source,'.capsule')).items).toHaveLength(1);
+});
+
+test('one indexed export refreshes local history and leaves earlier files and other sources alone',async()=>{
+  const indexed=(path:string)=>exportHistory(path,root,source,{HOME:source},true);
+  const existing=join(root,'other.hcapsule');
+  log(home,'not from this device','elsewhere');
+  await pack(existing,home);
+  await importHistory(existing,false,source);
+  const archive=await indexed(file);
+  expect(archive.history?.sources[0]).toMatchObject({source:'local',complete:1});
+  expect(gunzipSync(readFileSync(file)).toString()).not.toContain('not from this device');
+  expect(searchHistory(['not from this device'],{},source).items).toHaveLength(1);
+  const first=readFileSync(file);
+  log(source,'new decision');
+  await expect(indexed(file)).rejects.toThrow();
+  expect(readFileSync(file)).toEqual(first);
+  expect(searchHistory(['original'],{},source).items).toHaveLength(1);
+  const next=join(root,'next.hcapsule');
+  await indexed(next);
+  expect(searchHistory(['original'],{},source).items).toHaveLength(0);
+  const query=searchHistory(['new decision'],{source:'local'},source);
+  expect(query.items).toHaveLength(1);
+  await importHistory(next,false,home);
+  expect(find('new decision').map(x=>x.text)).toEqual(query.items.map(x=>x.text));
+  const empty=join(root,'empty.hcapsule');
+  await expect(exportHistory(empty,root,source,{HOME:join(root,'absent')},true)).rejects.toThrow('No readable');
+  expect(existsSync(empty)).toBeFalse();
+  expect(searchHistory(['new decision'],{},source).items).toHaveLength(1);
 });

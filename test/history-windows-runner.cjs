@@ -50,6 +50,10 @@ try{
   assert.equal(run(first,['setup','--skills','--antigravity']).installed.length,0);
   const guide=readFileSync(join(first,'.codex/skills/cap/recall/README.md'),'utf8');
   assert(guide.includes("& '"+setup.command.replaceAll("'","''")+"' recall"));
+  const packed=run(first,['recall','export','--index'],true);
+  assert.equal(packed.history.complete,5);
+  assert.equal(dirname(packed.file),join(first,'.capsule','exports'));
+  assert.equal(run(first,['history',text],true).items.length,5);
   const scan=run(first,['recall','--local'],true);
   assert.equal(scan.complete,5,JSON.stringify(scan));
   assert.equal(run(first,['history',text]).items.length,5);

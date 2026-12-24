@@ -23,7 +23,7 @@ export const windowsHelp=[
   'Agent Capsule · Windows history',
   '  cap setup --skills [--antigravity]   Install conversation history skills',
   '  cap recall [--local | --host NAME]  Collect local chats and optional Unix SSH hosts',
-  '  cap recall export [-o chats.hcapsule]',
+  '  cap recall export [--index] [-o chats.hcapsule]',
   '  cap recall import FILE [--on-conflict keep-both]',
   '  cap history [text] [--json]         Browse local history',
   'Run cap recall --help or cap history --help for options. Other workflows require WSL2.',

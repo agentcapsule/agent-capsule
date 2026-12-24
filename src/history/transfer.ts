@@ -6,7 +6,7 @@ import {createGunzip,createGzip} from 'node:zlib';
 import {capsuleHome} from '../cli-paths.ts';
 import {displayText} from '../cli-ui.ts';
 import {readObservation} from '../observation-file.ts';
-import {prepareSession,withHistory} from './collect.ts';
+import {collectHistory,exportDirectory,prepareSession,withHistory} from './collect.ts';
 import {historyFrames} from './frames.ts';
 import {digest} from './messages.ts';
 import {readHistory,type SourceResult} from './read.ts';
@@ -31,37 +31,44 @@ function deviceId(home:string){
   return bytes.toString('hex');
 }
 
-export async function exportHistory(path:string,workspace:string,home=capsuleHome(),env=process.env){
+export async function exportHistory(path:string,workspace:string,home=capsuleHome(),env=process.env,index=false){
   const file=resolve(workspace,path);
   if(!file.toLowerCase().endsWith(suffix))throw new Error('Use a file ending in '+suffix);
   space(dirname(file));
   const device=deviceId(home);
   let sessions=0,partial=0,skipped=0,messages=0;
-  function* local(){
+  function* local(accept?:(row:SourceResult)=>void){
     for(const result of readHistory(env,workspace)){
       if('reason' in result)skipped++;
       else {
         sessions++;messages+=result.messages.length;
         if(result.gaps.length)partial++;
       }
+      accept?.(result);
       yield result;
     }
   }
-  function* bounded(){
+  function* bounded(accept?:(row:SourceResult)=>void){
     let size=0;
-    for(const bytes of historyFrames(local(),device)){
+    for(const bytes of historyFrames(local(accept),device)){
       size+=bytes.length;
       if(size>maxBytes)throw new Error('History exceeds the archive limit.');
       yield bytes;
     }
     if(!sessions)throw new Error('No readable local conversations to export.');
   }
-  const fd=openSync(file,'wx',0o600);
+  let created=false;
+  async function write(accept?:(row:SourceResult)=>void){
+    const fd=openSync(file,'wx',0o600);
+    created=true;
+    await pipeline(bounded(accept),createGzip({level:6}),createWriteStream(file,{fd}));
+  }
   try{
-    await pipeline(bounded(),createGzip({level:6}),createWriteStream(file,{fd}));
-    return {action:'export' as const,file,sessions,partial,skipped,messages,bytes:lstatSync(file).size,encrypted:false};
+    if(!index)await write();
+    const history=index?await collectHistory([],home,{name:'local',write},workspace):undefined;
+    return {action:'export' as const,file,sessions,partial,skipped,messages,bytes:lstatSync(file).size,encrypted:false,history};
   }catch(error){
-    unlinkSync(file);
+    if(created)unlinkSync(file);
     throw error;
   }
 }
@@ -137,17 +144,32 @@ export async function transferHistory(args:string[],values:Record<string,unknown
   const [action,file]=args;
   if(!values.local && values.host===undefined){
     if(action==='export' && args.length===1 && values['on-conflict']===undefined){
-      const output=values.output??('chats-'+new Date().toISOString().replace(/[:.]/g,'-')+suffix);
-      return exportHistory(String(output),cwd);
+      const index=values.index===true;
+      const name='chats-'+new Date().toISOString().replace(/[:.]/g,'-')+suffix;
+      let output=values.output;
+      if(index && output===undefined){
+        output=join(exportDirectory(capsuleHome()),name);
+      }
+      return exportHistory(String(output??name),cwd,undefined,undefined,index);
     }
-    if(action==='import' && args.length===2 && file && values.output===undefined &&
+    if(action==='import' && !values.index && args.length===2 && file && values.output===undefined &&
         (values['on-conflict']===undefined || values['on-conflict']==='keep-both'))
       return importHistory(resolve(cwd,file),values['on-conflict']==='keep-both');
   }
-  throw new Error('Usage: cap recall export [-o chats.hcapsule] or cap recall import <file> [--on-conflict keep-both]');
+  throw new Error('Usage: cap recall export [--index] [-o chats.hcapsule] or cap recall import <file> [--on-conflict keep-both]');
 }
 
-export function transferText(receipt:Awaited<ReturnType<typeof transferHistory>>){
+export function transferText(receipt:Awaited<ReturnType<typeof transferHistory>>,command='cap'){
+  if(receipt.action==='export' && receipt.history){
+    const {clients,first,last}=receipt.history.sources[0];
+    const names=Object.entries(clients).filter(([,c])=>c.sessions).map(([id])=>id);
+    return [
+      'Packed '+names.join(', ')+(first && last?' · '+first.slice(0,10)+' to '+last.slice(0,10):''),
+      displayText(receipt.file)+' · Private, unencrypted',
+      ...(receipt.partial||receipt.skipped?[receipt.partial+' partial · '+receipt.skipped+' skipped']:[]),
+      'Ready to search locally with '+command+' history. No import needed on this machine.',
+    ].join('\n');
+  }
   if(receipt.action==='export')return 'Exported '+receipt.sessions+' local sessions · '+receipt.messages+' messages · '+
     receipt.partial+' partial · '+receipt.skipped+' skipped\n'+displayText(receipt.file)+'\nPrivate, compressed and unencrypted.';
   return 'Imported '+receipt.imported+' sessions · '+receipt.messages+' messages · '+receipt.partial+' partial · '+
