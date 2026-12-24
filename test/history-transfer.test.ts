@@ -4,8 +4,9 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {gzipSync,gunzipSync} from 'node:zlib';
-import {exportHistory,importHistory,importSessions} from '../src/history/transfer.ts';
-import {collectHistory} from '../src/history/collect.ts';
+import {byteSize} from '../src/cli-progress.ts';
+import {exportHistory,importHistory,importSessions,transferText} from '../src/history/transfer.ts';
+import {collectHistory,historyText} from '../src/history/collect.ts';
 import {readHistory} from '../src/history/read.ts';
 import {searchHistory} from '../src/history/search.ts';
 import {planTree} from '../src/tree.ts';
@@ -29,6 +30,33 @@ function log(dir:string,text:string,id='stable'){
 }
 const pack=(dest=file,origin=source)=>exportHistory(dest,root,origin,{HOME:origin});
 const find=(q:string,opts={})=>searchHistory(q?[q]:[],opts,home).items;
+test('collection and export suggest separate web imports only in human receipts',async()=>{
+  const collected=await collectHistory([],home,{name:'local',read:()=>readHistory({HOME:source},source)});
+  const exported=await pack();
+  const indexed=await exportHistory(join(root,'indexed.hcapsule'),root,source,{HOME:source},true);
+  const imported=await importHistory(file,false,home);
+  for(const command of ['cap','/cap']){
+    const archive=transferText(exported,command);
+    const packed=transferText(indexed,command);
+    expect(packed).toContain(command+' history. No import needed here.');
+    expect(archive).not.toContain('No import needed');
+    for(const [text,path] of [[archive,file],[packed,indexed.file]]){
+      expect(text).toContain(path);
+      expect(text).toContain(byteSize(statSync(path).size));
+      expect(text).toContain('unencrypted');
+      expect(text).toContain(command+' recall import "<path to .hcapsule>"');
+    }
+    for(const text of [historyText(collected,command),historyText({...collected,status:'partial'},command),archive,packed]){
+      expect(text).toContain('conversations.json');
+      expect(text).toContain('MyActivity.json');
+      expect(text).toContain('prompts only');
+      expect(text).toContain(' '+command+' recall import "<path to JSON>"');
+    }
+    expect(transferText(imported,command)).not.toContain('Google Takeout');
+  }
+  expect(historyText({...collected,status:'failed',complete:0})).not.toContain('Google Takeout');
+  expect(JSON.stringify([collected,exported,indexed])).not.toContain('Google Takeout');
+});
 test('portable history is local only, private, searchable, and survives a local rescan',async()=>{
   const result=await pack();
   expect(result).toMatchObject({sessions:1,messages:2,encrypted:false});

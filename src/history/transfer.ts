@@ -4,9 +4,10 @@ import {dirname,join,resolve} from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {createGunzip,createGzip} from 'node:zlib';
 import {capsuleHome} from '../cli-paths.ts';
+import {byteSize} from '../cli-progress.ts';
 import {displayText} from '../cli-ui.ts';
 import {readObservation} from '../observation-file.ts';
-import {canBrowse,collectHistory,exportDirectory,prepareSession,sourceCoverage,withHistory} from './collect.ts';
+import {canBrowse,collectHistory,exportDirectory,prepareSession,sourceCoverage,webImportHint,withHistory} from './collect.ts';
 import {historyFrames} from './frames.ts';
 import {digest} from './messages.ts';
 import {readHistory,type SourceResult} from './read.ts';
@@ -160,16 +161,19 @@ export async function transferHistory(args:string[],values:Record<string,unknown
 }
 
 export function transferText(receipt:Awaited<ReturnType<typeof transferHistory>>,command='cap'){
-  if(receipt.action==='export' && receipt.history){
-    const local=receipt.history.sources[0];
+  if(receipt.action==='export'){
+    const local=receipt.history?.sources[0];
     return [
-      'Packed on '+displayText(receipt.history.machine)+' · '+sourceCoverage(local),
-      displayText(receipt.file)+' · Private, unencrypted',
-      ...(canBrowse(local)?['Ask about earlier chats now or browse with '+command+' history. No import needed.']:[]),
+      receipt.history && local?'Packed on '+displayText(receipt.history.machine)+' · '+sourceCoverage(local):
+        'Exported '+receipt.sessions+' local sessions · '+receipt.messages+' messages · '+
+        receipt.partial+' partial · '+receipt.skipped+' skipped',
+      displayText(receipt.file)+' · '+byteSize(receipt.bytes)+' · Private, compressed and unencrypted.',
+      ...(local && canBrowse(local)?['Ask about earlier chats now or browse with '+command+' history. No import needed here.']:[]),
+      'To transfer, copy the file securely to the other device without unpacking it.',
+      'On that device, run '+command+' recall import "<path to .hcapsule>".',
+      webImportHint(command),
     ].join('\n');
   }
-  if(receipt.action==='export')return 'Exported '+receipt.sessions+' local sessions · '+receipt.messages+' messages · '+
-    receipt.partial+' partial · '+receipt.skipped+' skipped\n'+displayText(receipt.file)+'\nPrivate, compressed and unencrypted.';
   return 'Imported '+receipt.imported+' sessions · '+receipt.messages+' messages · '+receipt.partial+' partial · '+
     receipt.skipped+' skipped · '+receipt.duplicates+' duplicates · '+receipt.conflicts+' conflicts · '+
     receipt.keptBoth+' kept both\n'+displayText(receipt.directory)+

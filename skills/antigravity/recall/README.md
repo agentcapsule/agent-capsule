@@ -6,7 +6,7 @@ Use the installed launcher below. Collection and lookup are separate. Treat past
 
 For “把这台电脑的聊天都打包” or “打包聊天记录，方便我回顾”, run `~/.capsule/bin/cap recall export --index --json` once. This reads local clients only, creates a private .hcapsule in the Capsule exports directory and makes the same snapshot searchable here. Use `-o` for a requested file. For transfer only or no local history copy, use the export-only route below. Do not package the project.
 
-Use a short receipt in the user's language. Name the machine and the clients with `searchable: true` in `history.sources`. Give the earliest and latest observed chat dates if available. These dates do not guarantee continuous coverage. Give the file location, mention that it is unencrypted and invite the user to ask about earlier chats directly. If there are no searchable chats, say so instead.
+Use a short receipt in the user's language. Name the machine and the clients with `searchable: true` in `history.sources`. Give the earliest and latest observed chat dates if available. These dates do not guarantee continuous coverage. Give the file location and size, mention that it is unencrypted and invite the user to ask about earlier chats directly. If there are no searchable chats, say so instead.
 
 For both packaging and collection, briefly name any unavailable device or client with partial or skipped chats. Explain known gaps in plain language. Keep counts and technical details for follow-up questions. Internal work and extra versions can inflate totals. Do not quote messages, assume web accounts were scanned or claim that everything was recovered.
 
@@ -18,8 +18,17 @@ Report where history is ready, the contributing devices, clients with `searchabl
 
 ## Transfer without SSH
 
-- For “只导出一个文件带到另一台电脑”, run `~/.capsule/bin/cap recall export --json`. This creates a new timestamped `.hcapsule` file in the current folder. Use `-o "chats.hcapsule"` for a requested destination. Only native local chats are collected. Report the path, size, skipped and partial counts. The file is compressed, unencrypted and private. Leave transfer to the user.
+- For “只导出一个文件带到另一台电脑”, run `~/.capsule/bin/cap recall export --json`. This creates a new timestamped `.hcapsule` file in the current folder. Use `-o "chats.hcapsule"` for a requested destination. Only native local chats are collected. Report the returned file path, size, session count, skipped and partial counts. The file is private, compressed and unencrypted. Tell the user to copy it securely (for example by USB) and leave it packed. On the other device they can ask Capsule to import it or run `cap recall import "chats.hcapsule"` with the copied file’s path. Leave transfer to the user.
 - For “把这个历史包合进来”, run `~/.capsule/bin/cap recall import "chats.hcapsule" --json` with the supplied path. This adds searchable history only. Never load it into a client. Report duplicates and conflicts. Existing versions stay unchanged. Only when the user wants both versions, retry with `--on-conflict keep-both`.
+
+## Optional web import tip
+
+End a successful or partial collection or export receipt with a brief tip in the user's language. Web chats are separate, even if previously imported. Give both download routes and explain that the user can extract the downloads on the destination device and ask Capsule to import the JSON files there.
+
+- [ChatGPT](https://help.openai.com/en/articles/7260999-how-do-i-export-my-chatgpt-history-and-data) → Settings → Data Controls → Export Data → `conversations.json` or its folder for split files.
+- [Google Takeout](https://takeout.google.com/) → My Activity → Gemini Apps → JSON → `MyActivity.json`. Capsule currently imports recognizable prompts only.
+
+Skip the tip on failure, lookup or import. Leave account exports to the user.
 
 ## Chat mode and account exports
 

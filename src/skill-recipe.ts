@@ -12,6 +12,7 @@ function renderSkill(relativePath:string, command:string){
     '---',relativePath.includes('/antigravity/')?'name: cap':'name: capsule',
     'description: Collect, package, import or search chat history across clients. Use for prior conversations, decisions or changes over time (汇总、打包本机聊天记录，回顾以前聊了什么、上次怎么决定的).',
     '---','','# Capsule history','','Use PowerShell for local history and .hcapsule files. For follow-up questions use existing history. Follow [the recall instructions](recall/README.md) relative to this file.',
+    'Include the optional web import tip after a complete or partial collection or export.',
     'Use '+bound+' for history. Other Capsule workflows require WSL2.','',
   ].join('\n');
   const template=readFileSync(new URL(relativePath,import.meta.url),'utf8');

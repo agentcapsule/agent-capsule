@@ -206,6 +206,9 @@ test('setup binds both chat hosts and Codex aliases to an executable even on a G
       const guide=readFileSync(resolve(file,'..',target!),'utf8');
       expect(guide).toContain(call+' recall --json');
       expect(guide).toContain(call+' recall export --index --json');
+      expect(guide).toContain('conversations.json');
+      expect(guide).toContain('MyActivity.json');
+      expect(guide).toContain('https://takeout.google.com/');
       expect(guide).toContain('--source local');
       expect(guide).toContain('searchable: true');
       expect(guide).toContain(call+' history --json');

@@ -260,8 +260,19 @@ export function sourceCoverage(row:SourceReport){
     row.lastComplete?'Last complete scan '+row.lastComplete.slice(0,10):''].filter(Boolean).join(' · ');
 }
 
+export function webImportHint(command:string){
+  return [
+    'Optional · Add web chats separately on the device where you want to search.',
+    '  ChatGPT → Settings → Data Controls → Export Data (conversations.json)',
+    '  Google Takeout → My Activity → Gemini Apps → JSON (MyActivity.json, prompts only)',
+    'Extract the web exports and run '+command+' recall import "<path to JSON>" for each.',
+  ].join('\n');
+}
+
 export function historyText(receipt:Receipt,command='cap'){
   return ['History on '+displayText(receipt.machine)+' · '+displayText(receipt.directory),
     ...receipt.sources.map(row=>(row.source==='local'?'This computer':row.source.replace(/^ssh:/,''))+' · '+sourceCoverage(row)),
-    ...(receipt.sources.some(canBrowse)?['Ask about earlier chats now or browse with '+command+' history.']:[])].join('\n');
+    ...(receipt.sources.some(canBrowse)?['Ask about earlier chats now or browse with '+command+' history.']:[]),
+    ...(receipt.status==='failed'?[]:[webImportHint(command)]),
+  ].join('\n');
 }

@@ -9,7 +9,7 @@ Launcher: `~/.capsule/bin/cap`
 
 Run the matching `~/.capsule/bin/cap` command directly in the current project with `--json`.
 
-When the user wants to revisit prior chats, collect or package chat history across clients, or use a .hcapsule file, follow [the recall instructions](recall/README.md). For these requests skip the project save and restore workflows. For follow-up questions use existing local history, even when the user doesn't name Capsule.
+For past conversations, collecting or packaging chat history, .hcapsule files, and ChatGPT or Gemini exports, follow [the recall instructions](recall/README.md). Skip project save and restore for these requests. Include the optional web import tip after a complete or partial collection or export. For follow-up questions use existing local history, even when the user doesn't name Capsule.
 
 ## Rules
 
