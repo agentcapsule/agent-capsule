@@ -2,7 +2,7 @@ import {logPluginCommand} from '../../src/run-log.ts';
 import {retainHostIO,hostCommandError} from '../host-io.ts';
 import {ChatSelections} from '../../src/chat-pull.ts';
 import {chatCommand,chatCommandDescription,chatHelp,chatPrimaryCommands} from '../chat-command.ts';
-import {capsuleSkill,pluginHint} from '../plugin-skill.ts';
+import {capsuleSkill,dshPluginHint} from '../plugin-skill.ts';
 import type {} from '@deepseek-ai/dsh-skill';
 import type {RegisterDsh} from '../../src/desktop-restore.ts';
 import {installDesktopImports} from './desktop.ts';
@@ -287,7 +287,7 @@ export function apply(ctx: Context): void {
   ctx.systemPrompt.context?.({
     name:'capsule:guide',order:899,interpolate:false,
     // DSH can provide the registry without enabling the model's skill tool.
-    text:context=>ctx.get('skills')?.register && ctx.tools.get?.('skill',context.agent)?'':pluginHint,
+    text:context=>ctx.get('skills')?.register && ctx.tools.get?.('skill',context.agent)?'':dshPluginHint,
   });
   ctx.systemPrompt.context?.({
     name:'capsule:history',order:900,interpolate:false,

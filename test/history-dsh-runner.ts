@@ -78,6 +78,14 @@ try{
   assert(!first.includes('recall/README.md') && !first.includes('HIDDEN_DETAIL'));
   assert(!first.includes('recall --list-hosts --json'));
   assert(loaded.includes('skill_content') && loaded.includes('recall --list-hosts --json'));
+  // The model must get the same one-shot approval rule with either loader.
+  for(const instructions of [b,waiting,loaded]){
+    assert(instructions.includes('sandbox_permissions') && instructions.includes('justification'));
+    assert(instructions.includes('ENOENT on mkdir'));
+    assert(instructions.includes('exact same command') && instructions.includes('--list-id'));
+    assert(instructions.includes('unavailable, declined or cancelled, explain and stop'));
+    assert(!instructions.includes('/cap recall --local'));
+  }
   await plugin.dispose();
   assert.equal(await ctx.skills.get('capsule'),undefined);
 }finally{await ctx.fiber.dispose();}

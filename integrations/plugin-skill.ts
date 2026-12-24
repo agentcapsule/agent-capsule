@@ -29,6 +29,15 @@ export const pluginHint=[
   sessions,
 ].join('\n');
 
+// DSH may expose the skill through its registry or directly in the prompt.
+const dshHistoryWrite=
+  'In DSH, use normal permissions first. If the sandbox blocks a user-approved recall while opening the local index, request approval once for the exact same command, including any host choices and --list-id. '+
+  'In workspace-write this can appear as EROFS, or even ENOENT on mkdir for ~/.capsule or its history directory. Never escalate a missing input, lookup or host listing. '+
+  'Use the narrowest sufficient Bash sandbox_permissions and a justification in the user’s language explaining where the chats will be stored. '+
+  'If approval is unavailable, declined or cancelled, explain and stop. Otherwise check the result before continuing the original request.';
+
+export const dshPluginHint=pluginHint+'\n'+dshHistoryWrite;
+
 export function capsuleSkill(){
   return {
     name:'capsule',source:'runtime',description,
@@ -36,6 +45,7 @@ export function capsuleSkill(){
     invocation:{modelInvocable:true,userInvocable:false},
     content:[
       'Run cap commands via `'+launcher+'` with --json. '+sessions,
+      dshHistoryWrite,
       readFileSync(guide,'utf8').replaceAll('~/.capsule/bin/cap',()=>launcher),
     ].join('\n\n'),
   };
