@@ -48,8 +48,12 @@ try{
   const setup=run(first,['setup','--skills','--antigravity']);
   assert.equal(setup.command,join(first,'.capsule','bin','cap.cmd'));
   assert.equal(run(first,['setup','--skills','--antigravity']).installed.length,0);
+  const main=readFileSync(join(first,'.codex','skills','capsule','SKILL.md'),'utf8');
+  assert.ok(main.includes('回顾以前聊了什么'));
+  assert.match(readFileSync(join(first,'.gemini','config','skills','cap','SKILL.md'),'utf8'),/^name: cap$/m);
   const guide=readFileSync(join(first,'.codex/skills/cap/recall/README.md'),'utf8');
   assert(guide.includes("& '"+setup.command.replaceAll("'","''")+"' recall"));
+  assert.ok(guide.includes("cap.cmd' recall export --index --json"));
   const packed=run(first,['recall','export','--index'],true);
   assert.equal(packed.history.complete,5);
   assert.equal(dirname(packed.file),join(first,'.capsule','exports'));

@@ -68,15 +68,17 @@ https://github.com/user-attachments/assets/6635ae79-0a4d-490d-9d07-9dd327295ec6
 
 ## 安装
 
-支持 macOS 与 Linux。原生 Windows 的历史功能需要 Node.js 22.13 或更新版本，推荐 Node 24。在 PowerShell 中运行 `cap setup --skills`，再用 `cap recall --local` 和 `cap history`。支持从这台电脑读取 Unix SSH 远端，也能在两台 Windows 电脑之间用 `.hcapsule` 交换历史。默认存放在当前用户的 `.capsule\history` 目录，访问权限继承自父目录。请选用私有目录。原生 Windows 暂不安装 Pi 和 DSH 插件，其他工作流请在 WSL2 中运行。
+### 直接告诉 Agent 你想做什么
 
-### 方式一：直接让你的 Agent 帮你装（推荐）
+Windows、Linux 和 macOS 都可以在 Codex、Claude Code 或 Antigravity 里依次说这三句话。安装后如果客户端还没发现新 Skill，先新开一个对话。
 
-把下面这句话发给 **DeepSeek Harness**、**Codex**、**Claude Code**、**Pi** 或 **Antigravity** 里的任意一个 Agent：
+1. **安装**　请按 `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` 帮我安装 Agent Capsule，已有版本升级前先问我。
+2. **打包**　用 cap 把这台电脑的聊天都打包，方便我回顾。
+3. **回顾**　回顾我们之前的聊天，哪些决定后来改了，为什么？
 
-> 请按 `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` 帮我配置 Agent Capsule。没装就帮我安装。如果已经装过，先检查有没有新版，等我确认后再升级。完成后告诉我哪些客户端可以用，以及新开对话怎么试。
+第二步会把本机可读的未归档对话打成一份未加密的 `.hcapsule`，同时建立本机检索索引。收到回执就能问，不用手动解压、导入或恢复聊天。只想检索时可以改说「帮我汇总本机的聊天记录」，不会额外生成压缩包。
 
-Agent 会根据所在客户端自动走合适路线：先检查当前安装状态，按需执行 `npm` 安装 + `cap setup` + `cap doctor`（DSH Web 若受沙箱限制会发起一次性授权，其他客户端内置无写入权限与 `npmmirror` 兜底），或在 DSH 桌面端引导通过「插件 → 添加插件」安装。
+原生 Windows 需要 Node.js 22.13+，推荐 Node 24。安装引导用 PowerShell 设置历史 Skill。其他工作流和 Pi、DSH 插件使用 WSL2。历史和压缩包默认分别在当前用户的 `.capsule/history` 和 `.capsule/exports`，请保持目录私密。Linux 和 macOS 也支持让 DeepSeek Harness 或 Pi 按上述安装说明配置客户端。
 
 如果你只想先在单个客户端内部直接装上，也可以用各家原生入口：
 
@@ -85,7 +87,9 @@ Agent 会根据所在客户端自动走合适路线：先检查当前安装状�
 - **Claude Code**：执行 `/plugin marketplace add agentcapsule/agent-capsule` 与 `/plugin install agent-capsule@agent-capsule`（详见 [Claude 插件说明](integrations/claude/README.md)）。
 - **Antigravity**：安装或加载插件包 [integrations/antigravity](integrations/antigravity/README.md)。
 
-### 方式二：在终端安装 CLI 并一键接入
+### 在终端安装 CLI 并一键接入
+
+原生 Windows 在 PowerShell 中先运行 `npm.cmd install -g agent-capsule`，然后运行 `cap.cmd setup --skills`。下方命令适用于 Linux、macOS 和 WSL2。
 
 准备好 **Node.js 22+**（或 **Bun 1.4+**）后，在终端执行：
 
@@ -177,7 +181,9 @@ Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity 的 `cap sessions` �
 
 **一句话开始。** 在 Codex 里说「$cap 帮我汇总所有客户端的聊天记录」。收到回执后，直接接着问想回顾的事。只想收本机，就在第一句话里加上「只收本机」。
 
-**两台机器之间没有 SSH？** 在第一台说「帮我把本机聊天打包」，或运行 `cap recall export`。把生成的 `.hcapsule` 文件安全地传到第二台，再说「帮我导入这个历史包」，或运行 `cap recall import chats.hcapsule`，换成实际文件名。包只含本机可读的会话，经过压缩，**没有加密**。重复内容会跳过，冲突默认保留原件。希望另存新版本时，加 `--on-conflict keep-both` 再导入。Pi 和 DSH 聊天框中把 `cap` 换成 `/cap` 即可。
+**打包后直接回顾。** 在终端运行 `cap recall export --index`。只需要文件时用 `cap recall export`。
+
+**两台机器之间没有 SSH？** 在第一台说「只导出一个文件带到另一台电脑」，或运行 `cap recall export`。把生成的 `.hcapsule` 文件安全地传到第二台，再说「帮我导入这个历史包」，或运行 `cap recall import chats.hcapsule`，换成实际文件名。包只含本机可读的会话，经过压缩，**没有加密**。重复内容会跳过，冲突默认保留原件。希望另存新版本时，加 `--on-conflict keep-both` 再导入。Pi 和 DSH 聊天框中把 `cap` 换成 `/cap` 即可。
 
 **网页版聊天。** 从 [ChatGPT 官方导出](https://help.openai.com/en/articles/7260999-how-do-i-export-my-chatgpt-history-and-data)解压出 `conversations.json`，用 `cap recall import conversations.json` 导入。多个编号文件可以传入所在目录。只读取当前分支，跳过已标记归档的对话。[Google Takeout](https://support.google.com/gemini/answer/16920332?hl=en) 请选择「我的活动」下的 Gemini Apps 和 JSON 格式。用 `cap recall import MyActivity.json` 导入对应文件。Gemini 目前仅收录可识别的提问，标为 `prompt-only`，没有可靠的回复和会话分组。分别用 `cap history --harness chatgpt` 或 `cap history --harness gemini` 查找。两者都只读用户提供的文件。
 

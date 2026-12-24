@@ -39,17 +39,17 @@ interface ChatHost {
   activate(recovery:Recovery,message:string,attach:boolean):Promise<{accepted:boolean;text:string}>;
 }
 
-export const chatCommandDescription='Save, move, share, load or collect Capsule sessions';
+export const chatCommandDescription='Collect, package or search past chats, save, move, share or load sessions';
 export const chatPrimaryCommands=['sessions','recall','history','images','image','save','load','move','export','import','rm','remote','audit','update','help'] as const;
 export const chatCommands=['sessions','recall','history','images','image','save','load','move','export','import','rm','remote','push','pull','setup','update',
   'plan','fork','inspect','diff','audit','store','status','help'];
 
 export function chatHelp(harness:'pi'|'dsh',all=false):string{
   const lines=[
-    'Capsule — save, move, share, or load sessions (zero model tokens).',
+    'Capsule — search and package chat history, save, move, share or load sessions (zero model tokens).',
     'Core workflow:',
     '  /cap recall [--local | --host <alias>] · Collect local and SSH conversations here',
-    '  /cap recall export [--index] [-o chats.hcapsule] · Package local conversations',
+    '  /cap recall export [--index] [-o chats.hcapsule] · Package local chats and optionally index them for follow-up questions',
     '  /cap recall import <file> [--on-conflict keep-both] · Add offline conversations',
     '  /cap history [text] [--role user|assistant] [--since YYYY-MM-DD] · Search offline',
     '  /cap history --session <id> [-n <limit>] [--offset <n>] · Read in order',

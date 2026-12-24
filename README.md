@@ -68,15 +68,17 @@ That is why we built **Agent Capsule**. If `SKILL.md` is a `Dockerfile`, a **`.c
 
 ## Installation
 
-Use macOS or Linux. Native Windows supports history with Node.js 22.13 or newer (Node 24 recommended). In PowerShell run `cap setup --skills`, then `cap recall --local` and `cap history`. Collect from Unix SSH hosts or exchange `.hcapsule` files between Windows PCs. Keep the default user profile directory `.capsule\history` private. Windows inherits permissions from the parent directory. Native Windows skips Pi and DSH plugin installation. Run other workflows inside WSL2.
+### Ask your agent
 
-### Option 1: Ask your Agent to install it (Recommended)
+On Windows, Linux or macOS, send these three messages in Codex, Claude Code or Antigravity. Open a new chat after installation if your client needs to reload Skills.
 
-Paste this prompt into **DeepSeek Harness**, **Codex**, **Claude Code**, **Pi**, or **Antigravity**:
+1. **Install** — Follow `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` to install Agent Capsule and ask before upgrading an existing installation.
+2. **Package** — Use cap to package this computer’s chats so I can look back on them.
+3. **Recall** — Looking back at our earlier chats, which decisions changed and why?
 
-> Follow `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` to set up Agent Capsule. If it’s already installed, check for updates and ask me before upgrading. Otherwise, install it. Then tell me which clients are ready and what to try in a new chat.
+Packaging collects readable, non-archived local conversations, writes an unencrypted `.hcapsule` file and makes those chats searchable immediately. You can ask your next question without unpacking, importing or restoring sessions. To skip the extra file, ask to collect local chat history instead.
 
-Your agent picks the right path for its host automatically—inspecting any existing setup first, running the CLI + `cap setup` + `cap doctor` flow (with `EACCES` and `npmmirror` fallbacks, and a one-time approval prompt if DSH Web’s sandbox restricts global writes), or guiding you through DSH Desktop’s Plugins menu.
+Native Windows supports history Skills with Node.js 22.13 or newer (24 recommended). Use WSL2 for Pi and DSH plugins and other workflows. Keep the user profile's `.capsule/history` and `.capsule/exports` private. DeepSeek Harness and Pi can also use the installation guide on Linux and macOS.
 
 Prefer installing straight inside one client without running `npm` first?
 
@@ -85,7 +87,9 @@ Prefer installing straight inside one client without running `npm` first?
 - **Claude Code**: `/plugin marketplace add agentcapsule/agent-capsule` then `/plugin install agent-capsule@agent-capsule` ([Claude plugin guide](integrations/claude/README.md)).
 - **Antigravity**: Copy or load the plugin bundle at [integrations/antigravity](integrations/antigravity/README.md).
 
-### Option 2: Install from the terminal (CLI + all clients)
+### Install from the terminal
+
+On native Windows, run `npm.cmd install -g agent-capsule` followed by `cap.cmd setup --skills` in PowerShell. The commands below apply to Linux, macOS and WSL2.
 
 With **Node.js 22+** (or **Bun 1.4+**) installed, run:
 
@@ -176,6 +180,8 @@ Visible user and assistant text is stored as private **plaintext JSONL** on the 
 In Codex, Claude Code or Antigravity, ask the existing Capsule skill to collect or search past conversations. In Pi and DSH, type `/cap recall --local` and `/cap history "cache"`. No sessions are added to your sidebar.
 
 **Start with one request.** In Codex, say “$cap collect my chats across all clients”. After the receipt, ask about any past conversation. Add “on this machine only” to skip SSH.
+
+**Package and look back locally.** Use `cap recall export --index` in a terminal or `cap recall export` for a file only.
 
 **No SSH between computers?** Ask Capsule to package this machine’s chats, or run `cap recall export`. Transfer the resulting `.hcapsule` file privately. On the other computer, ask Capsule to import that file or run `cap recall import chats.hcapsule` with its actual name. The file contains only local conversations and is **compressed and unencrypted**. Duplicates are skipped and conflicts keep existing versions. Repeat with `--on-conflict keep-both` to save changed versions separately. In Pi or DSH chats, use `/cap` in place of `cap`.
 

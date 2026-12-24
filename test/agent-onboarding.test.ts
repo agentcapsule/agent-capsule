@@ -111,6 +111,7 @@ test('skill recipes guide agents to list sessions and ask scope in new chats ins
   } as const;
   for(const [path,popup] of Object.entries(popups)){
     const text=read(path);
+    expect(text).toMatch(/^description: .*回顾以前聊过什么/m);
     expect(text).toContain('CALLER_NO_HISTORY');
     expect(text).toContain('do NOT self-capture this empty chat');
     expect(text).toContain('~/.capsule/bin/cap sessions --json');
@@ -147,6 +148,12 @@ test('skill recipes guide agents to list sessions and ask scope in new chats ins
   expect(read('integrations/antigravity/skills/cap/SKILL.md')).toBe(read('skills/antigravity/SKILL.md'));
   expect(read('integrations/claude/commands/cap.md')).toContain('AskUserQuestion');
   const installGuide=read('INSTALL.md');
+  const windows=installGuide.split('## Route by Host')[0];
+  expect(windows).toContain('npm.cmd install -g');
+  expect(installGuide).toContain('Only report verified clients as ready');
+  expect(installGuide).toContain('/cap recall export --index');
+  expect(windows).toContain('& $cap setup --skills --json');
+  expect(windows).toContain('& $setup.command recall --help');
   expect(installGuide).toContain('check for updates or upgrade an existing installation');
   expect(installGuide).toContain('installed `agent-capsule/package.json`');
   expect(installGuide).toContain('agent-capsule@VERSION');
