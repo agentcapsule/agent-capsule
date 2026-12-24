@@ -275,7 +275,12 @@ export function selectedChat(store:Store,source:string,image:Image,options:Proje
   if(!unanswered)complete();
   if(automatic){
     turn=automatic.total;
-    if(!selectedTurns.length)throw new Error('No answered text to share. Wait for a reply or choose another session with cap sessions.');
+    if(!selectedTurns.length){
+      const hint=turn===1 && image.notes.includes(unansweredNote)
+        ?'Use --turns 1 to share just the submitted question.'
+        :'Wait for a reply or choose another session with cap sessions.';
+      throw new Error('No answered text to share. '+hint);
+    }
   }
   if(!messages.length||!selectedTurns.length||ranges.some(range=>range.last>turn))throw new Error('Turn selection lies outside the teaching session');
   const messagesFor=(turn?:number)=> (function*(){
