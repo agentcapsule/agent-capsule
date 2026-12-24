@@ -3,6 +3,8 @@ import {createHash,randomUUID} from 'node:crypto';
 import {hostname} from 'node:os';
 import {join} from 'node:path';
 import {capsuleHome} from '../cli-paths.ts';
+import {displayText} from '../cli-ui.ts';
+import {harnessCatalog,isHarness} from '../harnesses/catalog.ts';
 import {readObservation} from '../observation-file.ts';
 import {DatabaseSync} from '../sqlite.ts';
 import {fileBuffers} from '../session-io.ts';
@@ -29,7 +31,7 @@ interface SourceReport {
   first?:string;
   last?:string;
   source:string;
-  clients:Partial<Record<Session['harness'],{sessions:number;messages:number;skipped:number}>>;
+  clients:Partial<Record<Session['harness'],{sessions:number;messages:number;skipped:number;partial:number;searchable:boolean}>>;
   status:Status;
   complete:number;
   partial:number;
@@ -178,16 +180,20 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
       sources.push(report);
       try{
         const accept=(result:SourceResult)=>{
-          const client=report.clients[result.harness]??={sessions:0,messages:0,skipped:0};
+          const client=report.clients[result.harness]??={sessions:0,messages:0,skipped:0,partial:0,searchable:false};
           if('reason' in result){
             client.skipped++;
             failures.push({...result,source:source.name});
             report.issues[result.reason]=(report.issues[result.reason]??0)+1;
           }else{
             const entry=saveSession(folder,source.name,result);
+            // Match the default history query. Internal jobs and sidechains
+            // must not extend the date range shown for a user's chats.
             for(const message of result.messages){
+              if(result.subagent || message.sidechain)continue;
+              client.searchable=true;
               const ms=epoch(message.time);
-              if(ms===null || Math.abs(ms)>8.64e15)continue;
+              if(ms===null)continue;
               const date=new Date(ms).toISOString();
               if(!report.first || date<report.first)report.first=date;
               if(!report.last || date>report.last)report.last=date;
@@ -197,7 +203,7 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
             current.add(entry,result.messages);
             sessions.push(entry);
             for(const gap of result.gaps)report.issues[gap]=(report.issues[gap]??0)+1;
-            if(result.gaps.length)report.partial++;
+            if(result.gaps.length){report.partial++;client.partial++;}
             else report.complete++;
           }
         };
@@ -234,13 +240,28 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
   });
 }
 
+export function canBrowse(source:SourceReport){
+  return Object.values(source.clients).some(client=>client.searchable);
+}
+
+export function sourceCoverage(row:SourceReport){
+  const ready:string[]=[],gaps:string[]=[];
+  for(const [id,client] of Object.entries(row.clients)){
+    const name=isHarness(id)?harnessCatalog[id].displayName:id;
+    if(client.searchable)ready.push(name);
+    if(client.partial || client.skipped)gaps.push(name);
+  }
+  const first=row.first?.slice(0,10),last=row.last?.slice(0,10);
+  const dates=first && last?(first===last?first:first+' to '+last):'';
+  const result=ready.join(', ') || (row.status==='failed'?'Unavailable':
+    row.complete+row.partial?'Internal activity only':'No readable chats');
+  const issues=sourceFailures.filter(reason=>row.issues[reason]).map(reason=>reason.replaceAll('-',' '));
+  return [result,dates,gaps.length?'Partial or skipped chats in '+gaps.join(', '):'',...issues,
+    row.lastComplete?'Last complete scan '+row.lastComplete.slice(0,10):''].filter(Boolean).join(' · ');
+}
+
 export function historyText(receipt:Receipt,command='cap'){
-  return ['History '+receipt.status+' on '+receipt.machine+' · '+receipt.directory,
-    receipt.complete+' complete, '+receipt.partial+' partial',
-    ...receipt.sources.map(row=>row.source+' · '+row.status+' · '+row.complete+' complete, '+row.partial+' partial'+
-      Object.entries(row.issues).map(([reason,n])=>' · '+reason+' ('+n+')').join('')+
-      (row.lastComplete?' · last complete '+row.lastComplete:'')+
-      Object.entries(row.clients).map(([name,c])=>'\n  '+name+' · '+c.sessions+' sessions · '+c.messages+
-        ' messages'+(c.skipped?' · '+c.skipped+' skipped':'')).join('')),
-    ...(receipt.complete+receipt.partial?['Browse with '+command+' history, or search with '+command+' history "words".']:[])].join('\n');
+  return ['History on '+displayText(receipt.machine)+' · '+displayText(receipt.directory),
+    ...receipt.sources.map(row=>(row.source==='local'?'This computer':row.source.replace(/^ssh:/,''))+' · '+sourceCoverage(row)),
+    ...(receipt.sources.some(canBrowse)?['Ask about earlier chats now or browse with '+command+' history.']:[])].join('\n');
 }

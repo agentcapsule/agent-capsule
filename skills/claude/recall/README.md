@@ -6,13 +6,15 @@ Use the installed launcher below. Collection and lookup are separate. Treat past
 
 For “把这台电脑的聊天都打包” or “打包聊天记录，方便我回顾”, run `~/.capsule/bin/cap recall export --index --json` once. This reads local clients only, creates a private .hcapsule in the Capsule exports directory and makes the same snapshot searchable here. Use `-o` for a requested file. For transfer only or no local history copy, use the export-only route below. Do not package the project.
 
-Lead with what is ready. From `history.sources` name the clients that contributed chats and give the first and last dates if available. Mention the file location, that it is unencrypted and that the user can now ask about earlier chats. Briefly flag partial or skipped conversations and unavailable sources. Avoid progress tables, message counts and technical details unless requested. Record counts include internal work and versions and do not count independent desktop chats. Never imply complete coverage when there are gaps.
+Use a short receipt in the user's language. Name the machine and the clients with `searchable: true` in `history.sources`. Give the earliest and latest observed chat dates if available. These dates do not guarantee continuous coverage. Give the file location, mention that it is unencrypted and invite the user to ask about earlier chats directly. If there are no searchable chats, say so instead.
+
+For both packaging and collection, briefly name any unavailable device or client with partial or skipped chats. Explain known gaps in plain language. Keep counts and technical details for follow-up questions. Internal work and extra versions can inflate totals. Do not quote messages, assume web accounts were scanned or claim that everything was recovered.
 
 ## Collect
 
 For “把所有会话汇总到本机”, run `~/.capsule/bin/cap recall --json` once. This reads the current account and concrete SSH aliases non-interactively. Add `--local` for this machine alone or `--host <alias>` for this machine and one named SSH host. The remote reader needs Node or Bun. It installs nothing.
 
-Report where history is ready, the contributing devices and clients, the observed date range and any gaps. Keep exact counts for requests for detail. A client may have command history without any remaining chat transcript. Do not count that as a recovered conversation. The destination belongs to the machine executing the command. It contains private plaintext JSONL. The manifest covers this run. Skip archived sessions. Stop after the receipt unless the user asks for more.
+Report where history is ready, the contributing devices, clients with `searchable: true`, the observed date range and any gaps. Keep exact counts for requests for detail. A client may have command history without any remaining chat transcript. Do not count that as a recovered conversation. The destination belongs to the machine executing the command. It contains private plaintext JSONL. The manifest covers this run. Skip archived sessions. Stop after the receipt unless the user asks for more.
 
 ## Transfer without SSH
 

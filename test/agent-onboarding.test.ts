@@ -227,7 +227,10 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
       }
       expect(notices).toHaveLength(2);
       for(const host of ['pi','dsh'] as const){
-        expect(await run('recall export --index',host)).toContain('/cap history');
+        const packed=await run('recall export --index',host);
+        expect(packed).toContain('/cap history');
+        expect(packed).toContain('Codex · 2025-01-01');
+        expect(packed).not.toContain('Fix login redirect');
         expect(JSON.parse(notices.at(-1)!).lookup.args).toEqual(['history','--json']);
         expect(notices.at(-1)).not.toContain('Fix login redirect');
       }

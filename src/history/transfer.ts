@@ -6,7 +6,7 @@ import {createGunzip,createGzip} from 'node:zlib';
 import {capsuleHome} from '../cli-paths.ts';
 import {displayText} from '../cli-ui.ts';
 import {readObservation} from '../observation-file.ts';
-import {collectHistory,exportDirectory,prepareSession,withHistory} from './collect.ts';
+import {canBrowse,collectHistory,exportDirectory,prepareSession,sourceCoverage,withHistory} from './collect.ts';
 import {historyFrames} from './frames.ts';
 import {digest} from './messages.ts';
 import {readHistory,type SourceResult} from './read.ts';
@@ -161,13 +161,11 @@ export async function transferHistory(args:string[],values:Record<string,unknown
 
 export function transferText(receipt:Awaited<ReturnType<typeof transferHistory>>,command='cap'){
   if(receipt.action==='export' && receipt.history){
-    const {clients,first,last}=receipt.history.sources[0];
-    const names=Object.entries(clients).filter(([,c])=>c.sessions).map(([id])=>id);
+    const local=receipt.history.sources[0];
     return [
-      'Packed '+names.join(', ')+(first && last?' · '+first.slice(0,10)+' to '+last.slice(0,10):''),
+      'Packed on '+displayText(receipt.history.machine)+' · '+sourceCoverage(local),
       displayText(receipt.file)+' · Private, unencrypted',
-      ...(receipt.partial||receipt.skipped?[receipt.partial+' partial · '+receipt.skipped+' skipped']:[]),
-      'Ready to search locally with '+command+' history. No import needed on this machine.',
+      ...(canBrowse(local)?['Ask about earlier chats now or browse with '+command+' history. No import needed.']:[]),
     ].join('\n');
   }
   if(receipt.action==='export')return 'Exported '+receipt.sessions+' local sessions · '+receipt.messages+' messages · '+
