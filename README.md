@@ -113,15 +113,24 @@ Run `cap update` to upgrade the global CLI and sync enabled plugins and Skills i
 
 ### Ask your agent for a year in review
 
-After installation, open a new chat in Codex, Claude Code or Antigravity and send this message.
+**Install Capsule and ask for a letter in one message.** Open Codex, Claude Code or Antigravity and send this prompt.
 
-> Use cap to package this computer’s chats so I can look back on them.
+> Follow `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` to install Agent Capsule (if already installed, check for updates and ask before upgrading), then use cap to look back over our chats throughout 2026 and write a year-end letter just for me. Look beyond our most recent conversations.
 
-Once you get the receipt, continue in the same chat.
+**Want to set the tone yourself?** Send the installation prompt above, then send the following message in the same chat. If Capsule is already installed, start here.
 
-> Review my chats month by month and write a report on this year. Use specific conversations to show what I accomplished, which decisions I changed and why. Note any months with missing records. End with a short letter to my future self.
+> Please use cap to look back over our conversations this year.
+>
+> We’ve known each other for a long time. This year you’ve seen many sides of me.
+> As the year draws to a close, what would you like to say to me?
+> Maybe you’ve noticed something I haven’t seen in myself. Maybe there’s something you’d like to remind me of, push back on, affirm, or finally tell me.
+> You don’t have to flatter me, reassure me for the sake of it, or follow a particular structure. Look beyond our most recent chats and think about who you’ve come to know over the whole year.
+> What you write, how you write it and how long it is are up to you.
+> I’d like to read a letter that’s truly for me, a letter from 2026.
 
-By default, Capsule saves readable, non-archived local conversations in `.capsule/history` and writes an unencrypted `.hcapsule` file in `.capsule/exports`. Keep both folders in your home directory private. To skip the extra file, start with “Use cap to collect chat history on this computer only.”
+The agent checks whether this computer has a complete, searchable collection from today. If it does, the agent starts the review. If the collection is missing, incomplete or older, the agent asks whether to refresh it and which machines to include. Reply “Just this computer”, “Show me the SSH hosts” or, if available, “Use existing records only”. The agent continues your letter without a separate export or a repeated prompt.
+
+Keep the plaintext records in `.capsule/history` under your home directory private. To include messages since today’s last collection, add “Refresh this computer first.”
 
 ### In DeepSeek Harness Desktop
 
@@ -181,7 +190,7 @@ For Codex, Claude Code, DeepSeek Harness, Pi and Antigravity, `cap sessions` mat
 
 If the project was deleted, pass its recorded path to `cap sessions --dir ./old-project` or find it with `cap sessions --all`. Capsule searches client session stores and indexes. It excludes archived conversations and checks up to 500 recent candidates per search scope. Save the displayed number with `cap save 1` for the first row.
 
-**Collect conversation history across projects.** Run `cap recall` to read non-archived sessions from all five clients on this machine and each explicit OpenSSH `Host` alias. Wildcards add no hosts. Use `cap recall --local` to stay on this machine or `cap recall --host devbox` to include just one remote alongside it. Remote collection needs non-interactive SSH access, a trusted host key and compatible Node.js or Bun. It installs nothing.
+**Collect conversation history across projects.** Run `cap recall` in an interactive terminal to search and select SSH hosts to include alongside this computer. With no hosts selected, with `--json` or without an interactive prompt, the default is just the five clients’ non-archived chats on this computer. Use `cap recall --list-hosts` to list aliases without connecting, `cap recall --local` to skip the picker, `cap recall --host laptop --host devbox` to add two hosts or `cap recall --all-hosts` to add every listed host. Remote collection needs non-interactive SSH access, a trusted host key and compatible Node.js or Bun. It installs nothing.
 
 Visible user and assistant text is stored as private **plaintext JSONL** on the machine running the command, normally under `~/.capsule/history/`. This scan has no 500-session limit and creates no images. Check `manifest.json` for the current results and any gaps. Older files can remain when a host is offline. Use `--json` for a receipt without message text.
 
@@ -189,7 +198,7 @@ Visible user and assistant text is stored as private **plaintext JSONL** on the 
 
 In Codex, Claude Code or Antigravity, ask the existing Capsule skill to collect or search past conversations. In Pi and DSH, type `/cap recall --local` and `/cap history "cache"`. No sessions are added to your sidebar.
 
-**Start with one request.** In Codex, say “$cap collect my chats across all clients”. After the receipt, ask about any past conversation. Add “on this machine only” to skip SSH.
+**Lots of machines?** Ask the agent to list SSH hosts and reply “2,5,9-12” or “All except 3 and 8”. Both include this computer. Reply “0” for this computer alone. Run `cap history --status` to check the last local collection without reading message text.
 
 **Package and look back locally.** Use `cap recall export --index` in a terminal or `cap recall export` for a file only.
 

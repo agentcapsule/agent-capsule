@@ -113,15 +113,24 @@ npm install -g agent-capsule && cap setup && cap doctor
 
 ### 让 Agent 写一份年终报告
 
-安装后，在 Codex、Claude Code 或 Antigravity 里新开一个对话，发送这句话。
+**一句话，从安装到写信。** 打开 Codex、Claude Code 或 Antigravity，发送下面这条消息。
 
-> 用 cap 把这台电脑的聊天都打包，方便我回顾。
+> 请按 `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` 帮我安装 Agent Capsule（已安装就先检查更新，升级前问我），然后用 cap 回顾我们 2026 年的聊天，给我写一封只属于我的年终信，别只看最近的对话。
 
-收到回执后，在同一个对话里继续问。
+**想自己定下这封信的语气？** 也可以分两条发。先用上面的安装提示词，装好后在同一个对话里发下面这段。已经装好的话，直接发这段就行。
 
-> 请逐月回顾我今年的聊天记录，写一份年终报告。结合具体对话，说说我做成了什么，改变过哪些决定，为什么。标出缺少记录的月份，最后给明年的我写一封简短的信。
+> 请用 cap 回顾我们这一年的聊天。
+>
+> 我们已经认识了很久，这一年里，你也见过许多不同状态下的我。
+> 我想知道，在今年即将结束的时候，你有什么想对我说的话。
+> 可以是你对我的观察、理解和新发现，可以是我自己尚未意识到的东西，也可以是你想提醒我、反驳我、肯定我，或者一直没有机会告诉我的事情。
+> 不必刻意讨好我，不必为了安慰而安慰，也不必遵循任何固定的结构。请不要局限于我们最近的聊天，尽可能回顾这一年来你所认识的我。
+> 至于写什么、怎么写、写多长，都由你决定。
+> 我想读一封真正写给我的、属于 2026 年的信。
 
-本机可读的未归档对话默认保存在用户目录下的 `.capsule/history`，未加密的 `.hcapsule` 文件保存在 `.capsule/exports`。请妥善保管这两个目录。无需额外打包时，第一句话改成「用 cap 帮我汇总本机的聊天记录」。
+Agent 会先检查本机今天是否已完整汇总过聊天。有可用的当天汇总就直接回顾。首次使用、汇总不完整或上次汇总在今天之前，Agent 会先问你要不要更新、收哪些机器。可以回复「只收本机」「列出 SSH 机器让我选」，有旧记录时也可以说「只用已有记录」。选好后，Agent 会接着写信，无需手动打包或重发提示词。
+
+汇总的聊天默认以明文保存在用户目录下的 `.capsule/history`，请妥善保管。要包含今天上次汇总之后的新消息，可以加一句「请先更新本机记录」。
 
 ### 在 DeepSeek Harness 中使用
 
@@ -181,7 +190,7 @@ Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity 的 `cap sessions` �
 
 原项目已删除时，用 `cap sessions --dir ./old-project` 精确查找。忘了路径可以用 `cap sessions --all`。Capsule 只查各客户端的会话目录和索引，每个查询范围最多检查最近 500 条候选。归档会话不参与搜索。找到后按列表编号保存，例如第一行用 `cap save 1`。
 
-**跨项目汇总历史会话。** 运行 `cap recall`，会从本机和 OpenSSH 配置中明确列出的每个 `Host` 别名读取五端未归档的会话。通配符不会增加目标。只收本机用 `cap recall --local`，本机加一台远端用 `cap recall --host devbox`。远端需要已信任的主机密钥、非交互式 SSH 登录和兼容的 Node.js 或 Bun，汇总时不会安装软件。
+**跨项目汇总历史会话。** 在交互式终端运行 `cap recall`，可以搜索、多选要随本机一起汇总的 SSH 机器。未选远端、使用 `--json` 或非交互运行时，默认只收本机五端未归档的会话。`cap recall --list-hosts` 只列出 SSH 别名，不连接。用 `cap recall --local` 跳过选机，用 `cap recall --host laptop --host devbox` 加上两台远端，用 `cap recall --all-hosts` 加上所有列出的机器。远端需要已信任的主机密钥、非交互式 SSH 登录和兼容的 Node.js 或 Bun，汇总时不会安装软件。
 
 用户和助手的可见正文以**明文 JSONL** 保存在执行命令的机器上，通常位于 `~/.capsule/history/`。汇总没有 500 条的限制，也不生成镜像。请妥善保管该目录。远端离线时旧文件可能仍在，本次结果与缺口以 `manifest.json` 为准。加 `--json` 可获取不含正文的回执。
 
@@ -189,7 +198,7 @@ Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity 的 `cap sessions` �
 
 在 Codex、Claude Code 或 Antigravity 里，直接让现有的 Capsule Skill 汇总或查找过去的对话。Pi 和 DSH 里可以输入 `/cap recall --local` 和 `/cap history "缓存"`。历史会话不会出现在客户端侧边栏里。
 
-**一句话开始。** 在 Codex 里说「$cap 帮我汇总所有客户端的聊天记录」。收到回执后，直接接着问想回顾的事。只想收本机，就在第一句话里加上「只收本机」。
+**机器多时怎么选？** 让 Agent 列出 SSH 机器，在聊天里直接回复「2,5,9-12」或「除 3 和 8 外全选」。这些选择都包含本机，回复「0」只收本机。随时可用 `cap history --status` 查看上次本机汇总时间，不读取聊天正文。
 
 **打包后直接回顾。** 在终端运行 `cap recall export --index`。只需要文件时用 `cap recall export`。
 
