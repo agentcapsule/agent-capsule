@@ -76,7 +76,7 @@ Paste this prompt into **DeepSeek Harness**, **Codex**, **Claude Code**, **Pi**,
 
 > Follow `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` to set up Agent Capsule. If it’s already installed, check for updates and ask me before upgrading. Otherwise, install it. Then tell me which clients are ready and what to try in a new chat.
 
-Your agent checks the existing installation and chooses the setup steps for your client. On native Windows, it uses PowerShell to configure history Skills. In DSH Desktop, it guides you through **Plugins → Add Plugin**.
+Your agent checks the existing installation first. On native Windows, it uses PowerShell to configure history Skills. In DSH Desktop or Web, agents with access to the plugin manager can install the plugin in chat or update it after you confirm. If DSH requires removing the old version first, the agent asks before replacing it.
 
 Prefer installing straight inside one client without running `npm` first?
 

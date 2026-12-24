@@ -76,7 +76,7 @@ https://github.com/user-attachments/assets/6635ae79-0a4d-490d-9d07-9dd327295ec6
 
 > 请按 `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` 帮我配置 Agent Capsule。没装就帮我安装。如果已经装过，先检查有没有新版，等我确认后再升级。完成后告诉我哪些客户端可以用，以及新开对话怎么试。
 
-Agent 会先检查当前安装状态，再根据所在客户端选择安装方式。原生 Windows 通过 PowerShell 配置历史 Skill。DSH 桌面端会引导你通过「插件 → 添加插件」安装。
+Agent 会先检查当前安装状态。原生 Windows 通过 PowerShell 配置历史 Skill。在 DSH 桌面端或 Web 端，如果当前对话能使用插件管理工具，Agent 可以直接帮你安装插件，或在你确认后更新。部分版本需要先移除旧插件再安装，Agent 会先征得你的同意。
 
 如果你只想先在单个客户端内部直接装上，也可以用各家原生入口：
 

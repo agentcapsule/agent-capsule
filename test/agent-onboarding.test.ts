@@ -31,6 +31,24 @@ test('all skill and plugin entry points check local history before a review and 
   expect(guide).not.toContain(' recall --json');
 });
 
+test('DSH installation guidance uses current-profile tools and gates live bundle replacement',()=>{
+  const guide=read('INSTALL.md');
+  const steps=guide.split('### Manage the current DSH plugin')[1].split('## Updating Capsule')[0];
+  const calls=[...steps.matchAll(/`(\{"action":.*?\})`/g)].map(match=>JSON.parse(match[1]));
+  expect(calls).toEqual([
+    {action:'list_bundles',limit:100},
+    {action:'install_bundle',target:'agent-capsule@VERSION',enabled:true},
+    {action:'remove_bundle',target:'agent-capsule'},
+  ]);
+  expect(steps).toContain('nextOffset');
+  expect(steps).toContain('Preserve disabled plugins');
+  expect(steps).toContain('ask whether to update');
+  expect(steps).toMatch(/already-installed[\s\S]+explicit approval for replacement[\s\S]+remove_bundle/);
+  expect(steps).toContain('pendingBuilds');
+  expect(steps).toContain('restart-required');
+  expect(guide).toContain('cap setup --dsh-profile web --json && cap doctor --json');
+});
+
 test('Claude Code marketplace and plugin bundle stay aligned with skills/claude',()=>{
   const marketplace=JSON.parse(read('.claude-plugin/marketplace.json'));
   expect(marketplace.name).toBe('agent-capsule');
@@ -152,6 +170,8 @@ test('skill recipes guide agents to list sessions and ask scope in new chats ins
     expect(text).toContain('Update includes setup');
     expect(text).toContain('syncs integrations to the current CLI version');
     expect(text).toContain('minimumReleaseAge');
+    expect(text).toContain('plugin_manager');
+    expect(text).toContain('INSTALL.md#manage-the-current-dsh-plugin');
     expect(text).toContain('~/.capsule/bin/cap setup --json && ~/.capsule/bin/cap doctor --json');
     expect(text).toContain('更新 cap');
     expect(text).toContain('agent-capsule@next');

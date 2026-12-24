@@ -368,7 +368,9 @@ console.log(await chatCommand(process.argv[2],{cwd:process.cwd(),harness:'dsh',s
   const result=chat('update');
   expect(result.status,result.stderr).toBe(0);
   expect(result.stdout).toContain(version);
+  expect(result.stdout).toContain('update this plugin to agent-capsule@999.0.0 with the plugin manager');
   expect(result.stdout).toContain('Add Plugin: agent-capsule@999.0.0');
+  expect(existsSync(f.installs)).toBe(false);
   expect(readdirSync(f.home)).toEqual([]);
   mkdirSync(join(f.home,'.codex','sessions'),{recursive:true});
   const desktop=join(f.home,'.dsh','profiles','desktop');
