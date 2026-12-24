@@ -74,6 +74,7 @@ function cliOptions(){
   options['list-hosts']={type:'boolean'};
   options['all-hosts']={type:'boolean'};
   options.index={type:'boolean'};
+  options.status={type:'boolean'};
   for(const key of lookupStrings)options[key]={type:'string'};
   options.include={type:'string',multiple:true,short:'I'};
   options.exclude={type:'string',multiple:true,short:'X'};

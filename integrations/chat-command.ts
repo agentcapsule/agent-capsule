@@ -53,6 +53,7 @@ export function chatHelp(harness:'pi'|'dsh',all=false):string{
     '  /cap recall --host laptop --host devbox · Collect this computer and two hosts',
     '  /cap recall export [--index] [-o chats.hcapsule] · Package local chats and optionally index them for follow-up questions',
     '  /cap recall import <file> [--on-conflict keep-both] · Add offline conversations',
+    '  /cap history --status · Check when local chats were last collected',
     '  /cap history [text] [--role user|assistant] [--since YYYY-MM-DD] · Search offline',
     '  /cap history --session <id> [-n <limit>] [--offset <n>] · Read in order',
     '  /cap sessions [-a] [--harness <id>] [--grep <text>]',
@@ -122,7 +123,7 @@ function parse(text:string){
   const {positionals:[raw='',...args],values,tokens}=parseArgs({args:argv,allowPositionals:true,tokens:true,options:{
     tag:{type:'string',short:'t'},local:{type:'boolean'},'list-hosts':{type:'boolean'},'all-hosts':{type:'boolean'},
     since:{type:'string'},until:{type:'string'},offset:{type:'string'},source:{type:'string'},
-    project:{type:'string'},role:{type:'string'},session:{type:'string'},
+    project:{type:'string'},role:{type:'string'},session:{type:'string'},status:{type:'boolean'},
     ...workflowFlags,store:{type:'string'},resources:{type:'string'},target:{type:'string'},to:{type:'string'},
     from:{type:'string'},host:{type:'string'},image:{type:'string'},harness:{type:'string'},ref:{type:'string'},expected:{type:'string'},
     dir:{type:'string',multiple:true},grep:{type:'string'},limit:{type:'string',short:'n'},recent:{type:'string'},
@@ -146,7 +147,7 @@ function parse(text:string){
     if(typeof value==='string')values[flag]=harnessId(value)??value;
   }
   const allowed:Record<string,string[]>={
-    ...Object.fromEntries([...lookupStrings,'session'].map(key=>[key,['history']])),
+    ...Object.fromEntries([...lookupStrings,'session','status'].map(key=>[key,['history']])),
     'list-hosts':['recall'],'all-hosts':['recall'],
     resources:['plan','save','fork','move'],target:['load','move','migrate'],to:['load','move','migrate','push','sync'],
     from:['save','move','pull','sync'],host:['move','recall'],local:['recall'],image:['move'],harness:['sessions','save','move','history'],dir:['sessions','save','move','plan','load'],

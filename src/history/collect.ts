@@ -232,9 +232,10 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     priorSuccess(manifest,sources);
     // A damaged tail is a partial conversation, not an incomplete directory
     // walk. An enumerated source can retire obsolete paths in this case too.
+    const finished=new Date().toISOString();
     current.finish(sources.filter(s=>!Object.keys(s.issues).some(reason=>
-      reason!=='no-visible-text' && !gaps.includes(reason as Gap))).map(s=>s.source));
-    atomic(manifest,JSON.stringify({version:1,started,finished:new Date().toISOString(),
+      reason!=='no-visible-text' && !gaps.includes(reason as Gap))).map(s=>s.source),{finished,status:sources[0].status});
+    atomic(manifest,JSON.stringify({version:1,started,finished,
       status,complete,partial,sources,sessions,failures},null,2)+'\n');
     return {directory:root,machine:hostname(),status,complete,partial,sources};
   });

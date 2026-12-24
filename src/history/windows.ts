@@ -28,5 +28,6 @@ export const windowsHelp=[
   '  cap recall export [--index] [-o chats.hcapsule]',
   '  cap recall import FILE [--on-conflict keep-both]',
   '  cap history [text] [--json]         Browse local history',
+  '  cap history --status [--json]       Check the last local collection',
   'Run cap recall --help or cap history --help for options. Other workflows require WSL2.',
 ].join('\n');

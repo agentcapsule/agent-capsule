@@ -227,6 +227,8 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
       }
       for(const host of ['pi','dsh'] as const){
         const receipt=await run('recall --local',host);
+        expect(await run('history --status',host)).toContain('Local chats were collected today');
+        await expect(run('history --status --role user',host)).rejects.toThrow('without search terms');
         const directory=join(home,'.capsule','history');
         expect(receipt).toContain(directory);
         expect(receipt).toContain('/cap recall import "<path to JSON>"');

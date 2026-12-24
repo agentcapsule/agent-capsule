@@ -189,8 +189,9 @@ const helpSpecs: Record<string, CommandHelp> = {
   },
   history: {
     summary:'Browse or search conversations collected by cap recall. Works offline.',
-    usage:['cap history [text] [options]','cap history --session <id> [options]'],
+    usage:['cap history [text] [options]','cap history --session <id> [options]','cap history --status [--json]'],
     options:[
+      ['--status','Check for a local collection today without reading chat text or contacting SSH hosts'],
       ['--session <id>','Read a conversation in original line order'],
       ['--since <YYYY-MM-DD>','Include messages from this UTC date'],
       ['--until <YYYY-MM-DD>','Stop before this UTC date'],

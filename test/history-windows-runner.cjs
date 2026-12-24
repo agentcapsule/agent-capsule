@@ -60,7 +60,9 @@ try{
   writeFileSync(join(first,'.ssh','config'),'Host laptop devbox\r\nHost *\r\n');
   assert.deepEqual(run(first,['recall','--list-hosts'],true).hosts.slice(0,2),['laptop','devbox']);
   assert(!existsSync(join(first,'.capsule','history')));
+  assert.equal(run(first,['history','--status'],true).status,'missing');
   const packed=run(first,['recall','export','--index'],true);
+  assert.equal(run(first,['history','--status'],true).status,'current');
   assert.equal(packed.history.complete,5);
   assert.equal(dirname(packed.file),join(first,'.capsule','exports'));
   assert.equal(run(first,['history',text],true).items.length,5);

@@ -23,7 +23,7 @@ import * as render from './cli-render.ts';
 import {terminal,displayText,type Display} from './cli-ui.ts';
 import {renderMainHelp,commandHelp} from './cli-help.ts';
 import {collectHistory,historyText} from './history/collect.ts';
-import {searchHistory,searchText} from './history/search.ts';
+import {historyOutput} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
 import {transferHistory,transferText} from './history/transfer.ts';
 import {windowsHelp} from './history/windows.ts';
@@ -140,8 +140,7 @@ try {
     return value;
   };
   if(command==='history'){
-    const result=searchHistory(positionals.slice(1),values);
-    await printOutput(values.json?JSON.stringify(result):searchText(result));
+    await printOutput(historyOutput(positionals.slice(1),values));
     process.exit(0);
   }
   if(command==='recall'){
