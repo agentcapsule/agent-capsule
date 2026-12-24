@@ -113,11 +113,13 @@ Run `cap update` to upgrade the global CLI and sync enabled plugins and Skills i
 
 ### Ask your agent for a year in review
 
-**Install Capsule and ask for a letter in one message.** Open Codex, Claude Code or Antigravity and send this prompt.
+**Two prompts for your AI year in review.** Send these messages in the same chat in Codex, Claude Code or Antigravity. If you already have the latest release, start with the second prompt.
 
-> Follow `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` to install Agent Capsule (if already installed, check for updates and ask before upgrading), then use cap to look back over our chats throughout 2026 and write a year-end letter just for me. Look beyond our most recent conversations.
+**① Install or update Agent Capsule**
 
-**Want to set the tone yourself?** Send the installation prompt above, then send the following message in the same chat. If Capsule is already installed, start here.
+> Follow `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` to install the latest Agent Capsule. If it’s already installed, check for updates and ask before upgrading.
+
+**② Ask for a letter just for you**
 
 > Please use cap to look back over our conversations this year.
 >

@@ -113,11 +113,13 @@ npm install -g agent-capsule && cap setup && cap doctor
 
 ### 让 Agent 写一份年终报告
 
-**一句话，从安装到写信。** 打开 Codex、Claude Code 或 Antigravity，发送下面这条消息。
+**两句话，生成你的 AI 年终报告。** 打开 Codex、Claude Code 或 Antigravity，在同一个对话里依次发下面两条消息。已经装好最新版的用户可以直接发第二条。
 
-> 请按 `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` 帮我安装 Agent Capsule（已安装就先检查更新，升级前问我），然后用 cap 回顾我们 2026 年的聊天，给我写一封只属于我的年终信，别只看最近的对话。
+**① 安装或更新 Agent Capsule**
 
-**想自己定下这封信的语气？** 也可以分两条发。先用上面的安装提示词，装好后在同一个对话里发下面这段。已经装好的话，直接发这段就行。
+> 请按 `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` 帮我安装最新版 Agent Capsule。如果已经装过，先检查更新，升级前问我。
+
+**② 写一封属于你的年终信**
 
 > 请用 cap 回顾我们这一年的聊天。
 >
