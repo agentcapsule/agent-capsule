@@ -156,7 +156,7 @@ To use a shared workflow **inside** Antigravity, run `cap load team.capsule --to
 
 ### A year-end letter from your chats
 
-Send the [installation prompt](#installation), then send the message below in the same chat. If Capsule is already installed, skip the first step (in Pi or DSH, run `/cap recall` to choose machines first, then send the prompt below directly without a leading `/cap`). If your history needs a refresh, the agent will ask which machines to include.
+Send the [installation prompt](#installation) and follow any reload instructions. Once Capsule is ready, send the message below as written. If Capsule is already installed, start here. The agent will ask which machines to include if your history needs a refresh.
 
 <details>
 <summary>Show the full “We’ve known each other for a long time” prompt</summary>
@@ -191,7 +191,7 @@ Visible user and assistant text is stored as private **plaintext JSONL** on the 
 
 **Find a past conversation.** Try `cap recall --local` once, then `cap history` to browse or `cap history "cache" --role user` to search your messages. Open a result with `cap history --session SESSION_ID`. Filter by project, client, SSH alias or UTC date range with `--project`, `--harness`, `--source`, `--since` and `--until` (exclusive). Results link to the original JSONL line. The private SQLite index works offline. It retains earlier results for unselected or unavailable hosts and marks them as such. Delegated chats are hidden by default.
 
-In Codex, Claude Code or Antigravity, ask the existing Capsule skill to collect or search past conversations. In Pi and DSH, type `/cap recall --local` and `/cap history "cache"`. No sessions are added to your sidebar.
+In Codex, Claude Code, Antigravity, Pi or DSH, ask “Use cap to collect chats from this computer” or “Use cap to find our earlier discussion about caching.” The Pi and DSH plugins include the CLI and also accept `/cap recall --local` and `/cap history "cache"`. No sessions are added to your sidebar.
 
 **Lots of machines?** Ask the agent to list SSH hosts and reply “2,5,9-12” or “All except 3 and 8”. Both include this computer. Reply “0” for this computer alone. Run `cap history --status` to check the last local collection without reading message text.
 

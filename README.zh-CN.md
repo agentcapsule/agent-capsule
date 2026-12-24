@@ -156,7 +156,7 @@ npm install -g agent-capsule && cap setup && cap doctor
 
 ### 用聊天记录写一封年终信
 
-先发[安装提示词](#安装)，再在同一对话里发送下面的请求；已安装的用户可以直接发第二条（在 Pi 或 DSH 中请先运行 `/cap recall` 选机汇总，再直接发送下面的提示词，不要在开头加 `/cap`）。需要更新历史时，Agent 会先问你要汇总哪些机器。
+先发[安装提示词](#安装)，如果客户端提示重载，按提示操作。装好后直接发送下面这段话。已经装过的用户可以跳过第一步。需要更新历史时，Agent 会先问你要汇总哪些机器。
 
 <details>
 <summary>展开「我们已经认识了很久」完整提示词</summary>
@@ -191,7 +191,7 @@ Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity 的 `cap sessions` �
 
 **查找过去的对话。** 第一次可以先用 `cap recall --local` 收集本机记录。运行 `cap history` 浏览，或用 `cap history "缓存" --role user` 查自己说过的话。拿到结果后用 `cap history --session SESSION_ID` 按原顺序阅读。可按项目名、客户端、来源和日期筛选，分别用 `--project`、`--harness`、`--source`、`--since` 和 `--until`（UTC，不含结束日）。结果可定位到 JSONL 行号。私有 SQLite 索引可离线检索，未选中或离线来源的旧记录会标明来自上次采集，默认隐藏子 Agent 任务。
 
-在 Codex、Claude Code 或 Antigravity 里，直接让现有的 Capsule Skill 汇总或查找过去的对话。Pi 和 DSH 里可以输入 `/cap recall --local` 和 `/cap history "缓存"`。历史会话不会出现在客户端侧边栏里。
+在 Codex、Claude Code、Antigravity、Pi 或 DSH 里，直接说「用 cap 汇总本机的聊天记录」或「用 cap 找找我们之前聊过的缓存方案」。Pi 和 DSH 插件自带命令行工具，也可以输入 `/cap recall --local` 和 `/cap history "缓存"`。历史会话不会出现在客户端侧边栏里。
 
 **机器多时怎么选？** 让 Agent 列出 SSH 机器，在聊天里直接回复「2,5,9-12」或「除 3 和 8 外全选」。这些选择都包含本机，回复「0」只收本机。随时可用 `cap history --status` 查看上次本机汇总时间，不读取聊天正文。
 

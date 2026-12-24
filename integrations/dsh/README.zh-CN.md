@@ -19,6 +19,8 @@ cap setup --dsh-profile desktop   # Web 端使用 --dsh-profile web
 dsh plugin --profile tui add agent-capsule@VERSION   # TUI 端使用
 ```
 
+插件启用后，新开对话就能说「用 cap 汇总各台机器上的聊天记录，让我选一下机器」。汇总后可以直接追问。插件自带命令行工具，无需全局安装。自然语言请求直接发给 Agent，使用下表中的命令时再加 `/cap`。
+
 ## 常用命令
 
 | 在聊天框输入 | 会做什么 |

@@ -211,13 +211,19 @@ test('skill recipes guide agents to list sessions and ask scope in new chats ins
   expect(installGuide).toContain('Wait for the user\'s choice');
   expect(installGuide).toContain('Continue the original request without asking the user to repeat it');
   expect(installGuide).toContain('Save or hand off a coding session');
-  expect(installGuide).toContain('Collect and review chat history');
+  const historyExample=installGuide.split('Collect and review chat history')[1]?.split('\n')[0]??'';
+  for(const client of ['Codex','Claude Code','Antigravity','Pi','DSH'])expect(historyExample).toContain(client);
   expect(installGuide).toContain('without a leading `/cap`');
   expect(installGuide).toContain('/cap recall export --index');
-  expect(read('README.md')).toContain('Use cap to look beyond our most recent chats');
-  expect(read('README.md')).not.toContain('> /cap\n');
-  expect(read('README.zh-CN.md')).toContain('使用 cap 尽可能回顾这一年来你所认识的我');
-  expect(read('README.zh-CN.md')).not.toContain('> /cap\n');
+  for(const [file,request] of [
+    ['README.md','Use cap to look beyond our most recent chats'],
+    ['README.zh-CN.md','使用 cap 尽可能回顾这一年来你所认识的我'],
+  ]){
+    const example=read(file).split(/^### /m).find(section=>section.includes(request));
+    expect(example).toBeDefined();
+    expect(example).not.toContain('> /cap\n');
+    expect(example).not.toContain('/cap recall');
+  }
   expect(windows).toContain('& $cap setup --skills --json');
   expect(windows).toContain('& $setup.command recall --help');
   expect(installGuide).toContain('check for updates or upgrade an existing installation');

@@ -19,6 +19,8 @@ cap setup --dsh-profile desktop   # or --dsh-profile web
 dsh plugin --profile tui add agent-capsule@VERSION   # for DSH TUI
 ```
 
+Once the plugin is active, you can ask in a new chat, “Use cap to collect chats across my machines. Let me choose which ones.” The plugin includes the CLI, so you can search those chats without a global install. Send requests directly to the agent and reserve `/cap` for the commands below.
+
 ## Common commands
 
 | Type in chat | What it does |

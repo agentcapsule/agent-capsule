@@ -33,7 +33,9 @@ if ($LASTEXITCODE -ne 0) { throw 'History launcher verification failed' }
 
 Only after a successful installation or update check, use the verified CLI in this chat, even if a newly installed Skill has not loaded yet. Read the installed Skill's `recall/README.md` when available. Use the verified launcher for every command below.
 
-**Standalone DSH plugin.** In a host shell with Node.js 22+, check that `DSH_PROFILE_DIR` points to the active profile and that `node_modules/agent-capsule/package.json` there matches the verified plugin. Use `node "$DSH_PROFILE_DIR/node_modules/agent-capsule/lib/bin.cjs"` in place of `cap` below. This requires no global install. If the launcher is unavailable, explain the limitation and offer the native `/cap history --status` after any required restart.
+**Standalone Pi or DSH plugin.** Use the launcher in the loaded Pi instructions or DSH Capsule skill in place of `cap` below. Both plugins include the CLI. If the plugin needs a reload, follow the host's instructions first (`/reload` in Pi). If shell access is unavailable, offer the native `/cap history --status` command.
+
+If the DSH skill has not loaded yet and the host shell has Node.js 22+, check that `DSH_PROFILE_DIR` points to the active profile and that `node_modules/agent-capsule/package.json` there matches the verified plugin. Use `node "$DSH_PROFILE_DIR/node_modules/agent-capsule/lib/bin.cjs"` in place of `cap` below.
 
 1. Run `cap history --status --json` (PowerShell `& $setup.command history --status --json`). This reads metadata only. If unsupported, explain the version limitation. Never fall back to an unscoped collection.
 2. If `needsRecall` is false, use the available history directly unless the user requested new sources or a refresh. Otherwise explain the gap and ask whether to update just this computer, add selected SSH hosts, use existing records if `hasHistory` is true, or stop. Wait for the user's choice. Skip collection if declined.
@@ -164,7 +166,7 @@ If the user requested a history search, briefly report setup results and [contin
 3. **Reload / New Chat:** Remind the user that **Codex, Claude Code, and Antigravity require opening a new chat** for newly installed Skills to appear, while **DSH Desktop and Pi** require a one-time restart (or `/reload` in Pi) when `restartRequired` is `true`.
 4. **First prompts to try.** In the user’s language, offer two ready-to-try examples covering both core workflows—never collect or capture during installation:
    - **Save or hand off a coding session:** e.g. “用 cap 把当前对话存到桌面 / 转去 DeepSeek Harness” (“Use cap to save this conversation to Desktop or move it to DeepSeek Harness”; `$cap` also works in Codex) for Codex, Claude Code and Antigravity, or `/cap sessions` and `/cap move --to <client>` in Pi and DSH.
-   - **Collect and review chat history:** e.g. “用 cap 汇总我所有机器上的聊天记录，方便我回顾” (“Use cap to collect my chat history across machines so I can look back on it”) for Codex, Claude Code and Antigravity. In Pi or DSH, `/cap history --status` checks local history, `/cap recall` offers machine choices (use `/cap recall export --index` only for a local `.hcapsule` file), and follow-up review prompts are sent directly without a leading `/cap`.
+   - **Collect and review chat history** in Codex, Claude Code, Antigravity, Pi or DSH. Try “用 cap 汇总我所有机器上的聊天记录，方便我回顾” (“Use cap to collect my chat history across machines so I can look back on it”). In Pi and DSH, send natural language requests without a leading `/cap`. Native commands are optional. Use `/cap recall` to choose machines or `/cap recall export --index` for a local `.hcapsule` file and searchable copy.
 
 ## Refresh skills and plugins
 
