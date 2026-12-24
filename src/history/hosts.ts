@@ -97,6 +97,8 @@ export function configuredHosts(home=process.env.HOME||homedir(),
             conditional=!args.includes('*')||args.some(arg=>arg.startsWith('!'));
             for(const alias of args){
               if(alias.startsWith('!')||/[*?]/.test(alias))continue;
+              // systemd-ssh-proxy ships these selectors for the local machine.
+              if(alias==='.host'||alias==='machine/.host')continue;
               if(!validHost(alias)){incomplete=true;continue;}
               if(!hosts.has(alias.toLowerCase()))hosts.set(alias.toLowerCase(),alias);
             }

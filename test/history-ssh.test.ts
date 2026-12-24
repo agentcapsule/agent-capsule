@@ -19,6 +19,19 @@ beforeEach(()=>{
   mkdirSync(join(home,'.ssh','parts'),{recursive:true});
 });
 afterEach(()=>rmSync(root,{recursive:true,force:true}));
+test('systemd local SSH endpoints do not flag a complete list of remote aliases as incomplete',()=>{
+  const system=join(root,'ssh_config');
+  writeFileSync(join(home,'.ssh','config'),'Host laptop\n');
+  writeFileSync(system,'Include *.conf\n');
+  const proxy=join(root,'proxy.conf');
+  for(const endpoint of ['.host','machine/.host','.host machine/.host']){
+    writeFileSync(proxy,'Host '+endpoint+'\nHost machine/* vsock/*\nHost lab\n');
+    expect(configuredHosts(home,system)).toEqual({hosts:['laptop','lab'],incomplete:false});
+  }
+  writeFileSync(proxy,'Host .host machine/.host\nHost -invalid\n');
+  expect(configuredHosts(home,system)).toEqual({hosts:['laptop'],incomplete:true});
+});
+
 test('SSH enumeration handles nested includes, comments, duplicates and ignores patterns and Match conditions',()=>{
   const system=join(root,'ssh_config');
   const config=join(home,'.ssh','config');
