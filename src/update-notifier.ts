@@ -1,10 +1,11 @@
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {existsSync,lstatSync,mkdirSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
-import {networkInterfaces} from 'node:os';
+import {homedir,networkInterfaces} from 'node:os';
 import {basename,dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import semver from 'semver';
+import {remotePrefix} from './ssh-login.ts';
 import {capsuleHome} from './cli-paths.ts';
 import {cliVersion,packageRoot} from './integration-files.ts';
 
@@ -46,6 +47,7 @@ function readJson(file:string):any {
 // A global CLI can be invoked inside either host without being its plugin.
 export function updateInstallSource(root:string,read=readJson,exists=existsSync,env:Environment=process.env):InstallSource {
   if(exists(join(root,'.git')))return 'checkout';
+  if(root===join(env.HOME||homedir(),remotePrefix,'lib','node_modules','agent-capsule'))return 'cli';
   let projectInstall=false;
   for(let child=root,dir=dirname(root);dir!==child;child=dir,dir=dirname(dir)){
     const manifest=read(join(dir,'package.json'));

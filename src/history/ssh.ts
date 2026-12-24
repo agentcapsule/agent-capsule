@@ -16,7 +16,7 @@ import {problems,type Problem,type SourceResult} from './read.ts';
 const setupFailed='CAPSULE_HISTORY_SETUP_FAILED';
 const readerCommand=[
   'for minimum in 22 20; do',
-  '  for runtime in "$HOME/'+remotePrefix+'/runtime/bin/node" node "$HOME/.bun/bin/bun" bun "$HOME/.local/bin/node" "$HOME"/.nvm/versions/node/*/bin/node; do',
+  '  for runtime in "$HOME/'+remotePrefix+'/runtime/bin/node" node "$HOME/'+remotePrefix+'/bun/bun" "$HOME/.bun/bin/bun" bun "$HOME/.local/bin/node" "$HOME"/.nvm/versions/node/*/bin/node; do',
   '    "$runtime" -e \'process.exit(process.versions.bun || parseInt(process.versions.node)>=Number(process.argv[1]) ? 0 : 1)\' "$minimum" </dev/null >/dev/null 2>&1 || continue',
   '    case "$runtime" in *bun) exec "$runtime" run - ;; *) exec "$runtime" --input-type=module - ;; esac',
   '  done',
@@ -89,7 +89,7 @@ function readerProgram(){
 async function* remoteHistory(host:string):AsyncGenerator<SourceResult>{
   if(!validHost(host))throw new SourceError('ssh-config');
   const program=readerProgram();
-  const command=prepareRemote()+'prepare_capsule </dev/null >/dev/null 2>&1 || echo '+setupFailed+' >&2\n'+readerCommand;
+  const command=prepareRemote('prepare_capsule </dev/null >/dev/null 2>&1 || echo '+setupFailed+' >&2\n'+readerCommand);
   const child=spawn('ssh',['-T','-oBatchMode=yes','-oStrictHostKeyChecking=yes','-oConnectTimeout=8',
     '-oConnectionAttempts=1','-oForwardAgent=no','-oClearAllForwardings=yes','-oForwardX11=no',
     '-oPermitLocalCommand=no','-oRemoteCommand=none','--',host,command],{stdio:'pipe'});

@@ -81,13 +81,26 @@ test('SSH bootstraps a verified private runtime and reuses it without a system n
 
 test('SSH rejects a bad checksum before extraction, cleans staging and allows a retry',()=>{
   const f=fixture();
+  f.script('unzip','exit 9');
   const failed=f.run(remoteTransport(true));
   expect(failed.status).toBe(1);
   expect(failed.stdout).toBe('');
   expect(failed.stderr).toContain('SHA-256');
+  expect(readFileSync(join(f.home,'downloads'),'utf8').trim().split('\n')).toHaveLength(1);
   expect(readdirSync(f.prefix)).toEqual([]);
   expect(existsSync(join(f.home,'installed'))).toBe(false);
   expect(f.run().status).toBe(0);
+});
+
+test('SSH verifies the fallback Bun archive before invoking unzip',()=>{
+  const f=fixture();
+  f.script('curl','case "$7" in *nodejs.org*) exit 7 ;; *) cp "$HOME/node.tar.gz" "$6" ;; esac');
+  f.script('unzip','echo bad > "$HOME/unzipped"');
+  const failed=f.run(remoteTransport(true));
+  expect(failed.status).toBe(1);
+  expect(failed.stderr).toContain('bun archive failed SHA-256');
+  expect(existsSync(join(f.home,'unzipped'))).toBe(false);
+  expect(readdirSync(f.prefix)).toEqual([]);
 });
 
 test('SSH rejects unavailable downloads and unsupported targets before npm runs',()=>{
@@ -206,7 +219,8 @@ test('SSH upgrades an existing user npm install in its own prefix without touchi
   mkdirSync(join(pkg,'lib'),{recursive:true});
   writeFileSync(join(pkg,'package.json'),JSON.stringify({name:'agent-capsule',version:'0.1.0'}));
   const entry=join(pkg,'lib','bin.cjs');
-  writeFileSync(entry,'#!'+shell+'\necho 0.1.0\n',{mode:0o700});
+  // Early package releases did not implement --version.
+  writeFileSync(entry,'#!'+shell+'\nexit 1\n',{mode:0o700});
   symlinkSync(entry,join(bin,'capsule'));
   symlinkSync(node,join(bin,'node'));
   symlinkSync(join(f.home,f.base,'bin','npm'),join(bin,'npm'));
@@ -254,3 +268,60 @@ process.exit(result.status??1);
   writeFileSync(join(f.runtime,'bin','npm'),'#!'+shell+'\n[ "$1" = --version ] || exit 1\n');
   expect(collect()).toMatchObject({status:'partial',complete:1,issues:{'remote-setup-failed':1}});
 },30000);
+
+test('Bun prepares a private CLI from an isolated registry, including fallback after a Node download failure',async()=>{
+  const f=fixture(),pkg=join(f.home,'package');
+  const bin={cap:'lib/bin.cjs',capsule:'lib/bin.cjs'};
+  mkdirSync(join(pkg,'lib'),{recursive:true});
+  writeFileSync(join(pkg,'package.json'),JSON.stringify({name:'agent-capsule',version,bin}));
+  writeFileSync(join(pkg,'lib','bin.cjs'),`#!/usr/bin/env node
+const fs=require('node:fs');
+if(process.argv[2]==='--version')console.log(require('../package.json').version);
+else if(process.argv[2]==='setup')fs.appendFileSync(process.env.HOME+'/setup-log','setup');
+else console.log(process.argv[2]+' '+fs.readFileSync(0,'utf8').trim());
+`,{mode:0o700});
+  const body=execFileSync('tar',['-czf','-','-C',f.home,'package']);
+  const integrity='sha512-'+createHash('sha512').update(body).digest('base64');
+  const registry=Bun.serve({port:0,hostname:'127.0.0.1',fetch(request){
+    const url=new URL(request.url);
+    if(url.pathname==='/package.tgz')return new Response(body);
+    const item={name:'agent-capsule',version,bin,dist:{tarball:url.origin+'/package.tgz',integrity}};
+    return Response.json({name:item.name,versions:{[version]:item},'dist-tags':{latest:version}});
+  }});
+  try{
+    for(const fallback of [false,true]){
+      const host=fixture();
+      if(fallback){
+        host.script('curl',`case "$7" in
+  *nodejs.org*) exit 7 ;;
+  *bun-linux-x64-baseline.zip) cp "$HOME/node.tar.gz" "$6" ;;
+  *) exit 8 ;;
+esac`);
+        host.script('unzip',`mkdir -p "$4/bun-linux-x64-baseline"
+"${node}" -e 'require("node:fs").symlinkSync(process.argv[1],process.argv[2])' "${process.execPath}" "$4/bun-linux-x64-baseline/bun"`);
+      }else{
+        symlinkSync(process.execPath,join(host.bin,'bun'));
+        // Upgrade a private npm install on a host that no longer has Node.
+        const old=join(host.prefix,'lib','node_modules','agent-capsule');
+        mkdirSync(join(old,'lib'),{recursive:true});
+        mkdirSync(join(host.prefix,'bin'));
+        writeFileSync(join(old,'package.json'),JSON.stringify({name:'agent-capsule',version:'0.1.0',bin}));
+        writeFileSync(join(old,bin.cap),'#!/usr/bin/env node\nprocess.exit(1)\n',{mode:0o700});
+        for(const name of Object.keys(bin))symlinkSync(join(old,bin.cap),join(host.prefix,'bin',name));
+      }
+      const command=remoteTransport(true).replace(/expected=[0-9a-f]{64}/g,'expected='+host.digest);
+      for(let i=0;i<2;i++){
+        const child=Bun.spawn([shell,'-c',command],{cwd:host.home,env:{HOME:host.home,PATH:host.bin,
+          BUN_CONFIG_REGISTRY:registry.url.href,npm_config_registry:registry.url.href},stdin:Buffer.from('hello\n'),stdout:'pipe',stderr:'pipe'});
+        const [code,out,err]=await Promise.all([child.exited,new Response(child.stdout).text(),new Response(child.stderr).text()]);
+        expect(code,err).toBe(0);
+        expect(out).toBe('transport-stdio hello\n');
+      }
+      expect(readFileSync(join(host.home,'setup-log'),'utf8')).toBe('setup');
+      expect(host.run('. "$HOME/.profile"; cap --version').stdout.trim()).toBe(version);
+      expect(existsSync(join(host.prefix,'bin','cap'))).toBe(true);
+      expect(existsSync(join(host.prefix,'bun','bun'))).toBe(fallback);
+      expect(existsSync(join(host.home,'.bun','install','global'))).toBe(false);
+    }
+  }finally{registry.stop(true);}
+},20000);

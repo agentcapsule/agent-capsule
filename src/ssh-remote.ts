@@ -4,13 +4,15 @@ import {remotePrefix} from './ssh-login.ts';
 import {selectRuntime} from './ssh-runtime.ts';
 import {cliVersion} from './integration-files.ts';
 
-export const remoteSetupNotice='Selected SSH hosts automatically install or upgrade Capsule to the local version when needed, download private Node.js if necessary, configure login commands and run cap setup. Newer versions are kept.';
+export const remoteSetupNotice='Selected SSH hosts automatically install or upgrade Capsule to the local version and run cap setup if missing or older. Newer versions are kept. Setup may download private Node.js or Bun and add login commands to PATH.';
 
 // The first protocol frames or the history reader may already be on stdin.
 // Keep all probes and installer output off both protocol descriptors.
-export function prepareRemote(){
+export function prepareRemote(operation:string){
   const installer=readFileSync(new URL('../lib/ssh-bootstrap.cjs',import.meta.url),'utf8');
-  return `
+  // SSH uses the account's login shell. Run globs and functions under sh
+  // even when that shell is zsh with unmatched glob errors enabled.
+  return 'exec /bin/sh -c '+shellWord(`
 prefix="$HOME/${remotePrefix}"
 prepare_capsule() {
   case "$HOME" in /*) ;; *) echo 'Remote installation needs an absolute HOME.'; return 1 ;; esac
@@ -19,17 +21,17 @@ prepare_capsule() {
     "$1" -e ${shellWord(installer)} ${shellWord(cliVersion)}
   }
   ${selectRuntime}
-  cli=$(run_installer node) || return 1
 }
-`;
+${operation}`);
 }
 
 // Only explicit push/pull and selected recall hosts opt into setup. Other
 // operations (including move and sync) retain their existing lookup only.
 export function remoteTransport(install:boolean){
-  if(install)return prepareRemote()+`
+  if(install)return prepareRemote(`
 prepare_capsule </dev/null >&2 || exit 1
-exec "$cli" transport-stdio`;
+case "$cli" in bun:*) exec "$engine" "\${cli#bun:}" transport-stdio ;; esac
+exec "$cli" transport-stdio`);
   return `if command -v capsule >/dev/null 2>&1; then exec capsule transport-stdio; fi
 if command -v agent-go >/dev/null 2>&1; then exec agent-go transport-stdio; fi
 prefix="$HOME/${remotePrefix}"
