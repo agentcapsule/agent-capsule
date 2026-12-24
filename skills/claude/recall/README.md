@@ -12,7 +12,7 @@ For a new search that needs current records or broad coverage, run `~/.capsule/b
 
 ## Choose sources before collecting
 
-Every collection includes this computer. If the user excludes it, explain and wait for approval. Export only when asked for a file.
+Every collection includes this computer. If the user excludes it, explain and wait for approval. Even if the user casually says “打包” for multi-machine chats, collecting into the local history index finishes the request—export an `.hcapsule` only when explicitly asked for a local archive file, and never zip, tar or script a custom archive of `~/.capsule/history`.
 
 - **Local only** (“只汇总本机”). Run `~/.capsule/bin/cap recall --local --json` without listing hosts.
 - **Named machines**. Use one `--host` per requested alias, e.g. `~/.capsule/bin/cap recall --host laptop --host devbox --json`.
@@ -38,7 +38,7 @@ For a standalone collection, report where history is ready, contributing devices
 
 ## Package chats on this computer
 
-Only for a requested local package such as “把这台电脑的聊天都打包，方便我回顾”, run `~/.capsule/bin/cap recall export --index --json` once. This reads local clients only, creates a private .hcapsule in the Capsule exports directory and makes the same snapshot searchable here. Use `-o` for a requested file. For transfer only or no local history copy, use the export-only route below. Do not package the project.
+Only for an explicit local `.hcapsule` archive request on this computer (such as “把这台电脑的聊天打包成 .hcapsule 文件，方便我回顾”), run `~/.capsule/bin/cap recall export --index --json` once. This reads local clients only, creates a private .hcapsule in the Capsule exports directory and makes the same snapshot searchable here. Use `-o` for a requested file. For transfer only or no local history copy, use the export-only route below. Do not package the project or create `.zip` or `.tar` archives.
 
 Use a short receipt in the user's language. Name the machine and the clients with `searchable: true` in `history.sources`. Give the earliest and latest observed chat dates if available. These dates do not guarantee continuous coverage. Give the file location and size, mention that it is unencrypted and invite the user to ask about earlier chats directly. If there are no searchable chats, say so instead.
 

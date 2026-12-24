@@ -9,7 +9,7 @@ Launcher: `~/.capsule/bin/cap`
 
 Run the matching `~/.capsule/bin/cap` command directly in the current project with `--json`.
 
-To collect, package, import or search chat history (including .hcapsule files and ChatGPT or Gemini exports), follow [the recall instructions](recall/README.md). Skip project save and restore. When a search needs up-to-date history, check `~/.capsule/bin/cap history --status --json`. If a refresh is needed, ask before collecting and let the user choose SSH hosts. Continue the original request after their reply. For follow-up questions use existing local history, even when the user doesn't name Capsule.
+To continue, hand off, save or attach a coding session or `.capsule` archive (even from an earlier chat), use the `sessions`, `move`, `save` and `load` rules below. To collect, package, import or search read-only chat history across projects or machines (including .hcapsule files and ChatGPT or Gemini exports), follow [the recall instructions](recall/README.md) instead and skip project save and restore. When a search needs up-to-date history, check `~/.capsule/bin/cap history --status --json`. If a refresh is needed, ask before collecting and let the user choose SSH hosts. Continue the original request after their reply. For follow-up questions use existing local history, even when the user doesn't name Capsule.
 
 ## Rules
 

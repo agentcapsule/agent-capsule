@@ -156,17 +156,15 @@ To use a shared workflow **inside** Antigravity, run `cap load team.capsule --to
 
 ### A year-end letter from your chats
 
-Send the [installation prompt](#installation), then send the message below in the same chat. If Capsule is already installed, skip the first step. If your history needs a refresh, the agent will ask which machines to include.
+Send the [installation prompt](#installation), then send the message below in the same chat. If Capsule is already installed, skip the first step (in Pi or DSH, run `/cap recall` to choose machines first, then send the prompt below directly without a leading `/cap`). If your history needs a refresh, the agent will ask which machines to include.
 
 <details>
 <summary>Show the full “We’ve known each other for a long time” prompt</summary>
 
-> /cap
->
 > We’ve known each other for a long time. This year you’ve seen many sides of me.
 > As the year draws to a close, what would you like to say to me?
 > Maybe you’ve noticed something I haven’t seen in myself. Maybe there’s something you’d like to remind me of, push back on, affirm, or finally tell me.
-> You don’t have to flatter me, reassure me for the sake of it, or follow a particular structure. Look beyond our most recent chats and think about who you’ve come to know over the whole year.
+> You don’t have to flatter me, reassure me for the sake of it, or follow a particular structure. Use cap to look beyond our most recent chats and think about who you’ve come to know over the whole year.
 > What you write, how you write it and how long it is are up to you.
 > I’d like to read a letter that’s truly for me, a letter from 2026.
 

@@ -15,6 +15,7 @@ test('all skill and plugin entry points check local history before refreshing an
   const guide=read('skills/codex/recall/README.md');
   for(const dir of ['skills/codex','skills/claude','skills/antigravity','integrations/claude/skills/capsule','integrations/antigravity/skills/cap']){
     const skill=read(dir+'/SKILL.md');
+    expect(skill).toContain('even from an earlier chat');
     expect(skill).toContain('history --status --json');
     expect(skill).toContain('let the user choose SSH hosts');
     expect(skill).toContain('without a second setup prompt');
@@ -37,6 +38,7 @@ test('all skill and plugin entry points check local history before refreshing an
   expect(guide).toContain('continue the original request');
   expect(guide).toContain('--source ssh:ALIAS');
   expect(guide).toContain('history "literal phrase" --json');
+  expect(guide).toContain('never zip, tar or script a custom archive');
   expect(guide).toContain('recall export --index --json');
   expect(guide).toContain('recall import "chats.hcapsule" --json');
   expect(guide).toContain('Never apply old numbers to a new list');
@@ -208,7 +210,14 @@ test('skill recipes guide agents to list sessions and ask scope in new chats ins
   expect(windows).toContain('& $setup.command history --status --json');
   expect(installGuide).toContain('Wait for the user\'s choice');
   expect(installGuide).toContain('Continue the original request without asking the user to repeat it');
+  expect(installGuide).toContain('Save or hand off a coding session');
+  expect(installGuide).toContain('Collect and review chat history');
+  expect(installGuide).toContain('without a leading `/cap`');
   expect(installGuide).toContain('/cap recall export --index');
+  expect(read('README.md')).toContain('Use cap to look beyond our most recent chats');
+  expect(read('README.md')).not.toContain('> /cap\n');
+  expect(read('README.zh-CN.md')).toContain('使用 cap 尽可能回顾这一年来你所认识的我');
+  expect(read('README.zh-CN.md')).not.toContain('> /cap\n');
   expect(windows).toContain('& $cap setup --skills --json');
   expect(windows).toContain('& $setup.command recall --help');
   expect(installGuide).toContain('check for updates or upgrade an existing installation');
