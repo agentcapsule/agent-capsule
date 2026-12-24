@@ -154,7 +154,9 @@ test('packaged CLI sends its reader to Node and Bun, keeps partial results and n
   const listed=run('--list-hosts');
   expect(listed.status,listed.stderr).toBe(0);
   expect(JSON.parse(listed.stdout).hosts.slice(0,5)).toEqual(['peer','laptop','denied','offline','missing']);
-  const {listId}=JSON.parse(listed.stdout);
+  const {listId,setupNotice}=JSON.parse(listed.stdout);
+  expect(setupNotice).toContain('Newer versions are kept');
+  expect(setupNotice).toContain('private Node.js or Bun');
   expect(listId).toMatch(/^[a-f0-9]{16}$/);
   const config=join(home,'.ssh','config'),original=readFileSync(config,'utf8');
   writeFileSync(config,'Host laptop peer\n');

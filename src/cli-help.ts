@@ -1,6 +1,5 @@
 import {displayText,pairs,theme,wrap,type Display,type Pair as Row} from './cli-ui.ts';
-import {remoteSetupNotice} from './ssh-remote.ts';
-import {recallUsage,numberedUsage} from './history/hosts.ts';
+import {remoteSetupNotice,recallUsage,numberedUsage} from './history/hosts.ts';
 
 // Keep the overview brief. Detailed signatures and less common options
 // belong to the individual command pages below.

@@ -14,7 +14,7 @@ import {displayText} from '../src/cli-ui.ts';
 import type {RegisterDsh} from '../src/desktop-restore.ts';
 import {harnessId,isHarness,requireReceiver,restorableHarnesses,type Harness} from '../src/harnesses/catalog.ts';
 import type {CaptureRecords,load} from '../src/image.ts';
-import {recallScope,recallUsage,numberedFlags,numberedUsage} from '../src/history/hosts.ts';
+import {remoteSetupNotice,recallScope,recallUsage,numberedFlags,numberedUsage} from '../src/history/hosts.ts';
 import {isHistoryClient} from '../src/history/options.ts';
 import {historyFlags,lookupStrings} from '../src/history/options.ts';
 import {resolveTarget} from '../src/remotes.ts';
@@ -80,6 +80,7 @@ export function chatHelp(harness:'pi'|'dsh',all=false):string{
     'Advanced workflow:',
     workflowHelp.split('\n').slice(6).join('\n'),
     'Options & notes:',
+    '  '+remoteSetupNotice,
     '  Use --store <dir> with any command. Quote paths containing spaces.',
     '  load/move accept --target-tools name,name and --no-tool-rewrite for dialect debugging.',
     `  save generates a project and time tag by default. Use -t/--tag or --ref to name it. Use -o to export the saved image. Load creates a new ${target} session.`,

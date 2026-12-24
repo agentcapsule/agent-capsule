@@ -4,8 +4,6 @@ import {remotePrefix} from './ssh-login.ts';
 import {selectRuntime} from './ssh-runtime.ts';
 import {cliVersion} from './integration-files.ts';
 
-export const remoteSetupNotice='Selected SSH hosts automatically install or upgrade Capsule to the local version and run cap setup if missing or older. Newer versions are kept. Setup may download private Node.js or Bun and add login commands to PATH.';
-
 // The first protocol frames or the history reader may already be on stdin.
 // Keep all probes and installer output off both protocol descriptors.
 export function prepareRemote(operation:string){

@@ -3,7 +3,6 @@ import {isIP} from 'node:net';
 import {homedir} from 'node:os';
 import {dirname,join,parse,resolve} from 'node:path';
 import {createHash} from 'node:crypto';
-import {remoteSetupNotice} from '../ssh-remote.ts';
 import {rowNumbers} from '../row-numbers.ts';
 
 export function validHost(name:string){
@@ -124,6 +123,7 @@ export function configuredHosts(home=process.env.HOME||homedir(),
 }
 
 export type HostList=ReturnType<typeof configuredHosts>;
+export const remoteSetupNotice='Selected SSH hosts automatically install or upgrade Capsule to the local version if needed and run cap setup. Newer versions are kept. Setup may download private Node.js or Bun and add login commands to PATH.';
 export const incompleteHosts='Some SSH configuration could not be read. The list may be incomplete.';
 
 // Bind a numbered reply to the exact aliases the user saw. No selection file
@@ -131,7 +131,7 @@ export const incompleteHosts='Some SSH configuration could not be read. The list
 export function listedHosts(){
   const list=configuredHosts();
   const listId=createHash('sha256').update(JSON.stringify(list)).digest('hex').slice(0,16);
-  return {...list,listId};
+  return {...list,listId,setupNotice:list.hosts.length?remoteSetupNotice:undefined};
 }
 
 export function selectHostNumbers(hosts:string[],numbers:string,except=false){

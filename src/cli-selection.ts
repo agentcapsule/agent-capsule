@@ -20,8 +20,7 @@ import {byteSize} from './cli-progress.ts';
 import {defaultWorkspaceMode,chatModes,fileModes,pathModes,skillModes} from './save-options.ts';
 import {deltaInventory,isProjectMetadata,workspaceFilter} from './workspace-mode.ts';
 import {assertDistributionRef} from './distribution.ts';
-import {remoteSetupNotice} from './ssh-remote.ts';
-import {incompleteHosts,selectHostNumbers,type HostList} from './history/hosts.ts';
+import {remoteSetupNotice,incompleteHosts,selectHostNumbers,type HostList} from './history/hosts.ts';
 import {rowNumbers} from './row-numbers.ts';
 export {rowNumbers};
 
