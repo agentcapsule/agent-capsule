@@ -1,4 +1,4 @@
-import {afterEach,beforeEach,expect,test} from 'bun:test';
+import {afterEach,beforeEach,expect,setSystemTime,test} from 'bun:test';
 import {spawnSync} from 'node:child_process';
 import {existsSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -66,6 +66,17 @@ test('retains unselected and interrupted sources, updates changed postings and r
   const db=new DatabaseSync(join(root(),'index.sqlite'));
   try{db.exec('UPDATE state SET fts=0');}finally{db.close();}
   expect(search('offline').items).toMatchObject([{id}]);
+});
+
+test('two local scans in the same clock tick still mark retained sources and retire deleted sessions',async()=>{
+  setSystemTime(new Date(when));
+  try{
+    const remote={name:'ssh:peer',read:()=>[chat('b',user('remote chat'))]};
+    await collectHistory([remote],home,local(chat('a',user('removed chat'))));
+    await collectHistory([],home,local());
+    expect(search('remote chat').items[0].retained).toBe(true);
+    expect(search('removed chat').items).toHaveLength(0);
+  }finally{setSystemTime();}
 });
 
 test('search suppresses delegated work and copied fork events, not independent repetitions',async()=>{

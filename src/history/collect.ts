@@ -164,9 +164,8 @@ export async function withHistory<T>(home:string,work:(root:string,folder:string
     try{lock.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');}
     catch{throw new Error('Could not lock history. Check for another running collection.');}
     const folder=directory(root,'sessions');
-    const started=new Date().toISOString();
-    index=beginIndex(root,started);
-    return await work(root,folder,started,index);
+    index=beginIndex(root,new Date().toISOString());
+    return await work(root,folder,index.run,index);
   }finally{try{index?.close();}finally{lock.close();}}
 }
 

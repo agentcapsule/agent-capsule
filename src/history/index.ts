@@ -59,6 +59,12 @@ export function beginIndex(root:string,run:string){
       'CREATE INDEX IF NOT EXISTS chronology ON messages(at DESC);');
     const previous=db.prepare('SELECT * FROM state').get();
     if(previous && previous.version!==1)throw new Error('Unsupported history index version');
+    // seen doubles as a scan identifier. Two fast local runs can share a
+    // clock tick, especially when only a handful of sessions have changed.
+    if(typeof previous?.run==='string' && previous.run>=run){
+      const last=Date.parse(previous.run);
+      if(Number.isFinite(last) && last<8.64e15)run=new Date(last+1).toISOString();
+    }
     let fts=previous?.fts===1;
     if(!previous){
       try{
@@ -99,7 +105,7 @@ export function beginIndex(root:string,run:string){
       }
     };
     const same=db.prepare('SELECT 1 FROM sessions WHERE harness=? AND sha=? LIMIT 1');
-    return {add,has:(entry:Entry)=>!!same.get(entry.harness,entry.sha256),
+    return {run,add,has:(entry:Entry)=>!!same.get(entry.harness,entry.sha256),
       existing:(entry:Entry)=>exists.get(digest(entry.path))?.sha,
       close:()=>db.close(),finish(completeSources?:string[]){
       // Keep the last successful snapshot of offline or unselected hosts.
