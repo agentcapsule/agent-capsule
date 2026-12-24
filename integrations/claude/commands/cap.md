@@ -82,7 +82,7 @@ Restore a multi-session collection with `cap load <name|file.capsule> <harness>`
 ~/.capsule/bin/cap pull <name> <target> --json
 ```
 
-`cap push` can send the first image to an empty SSH host. `cap pull` requires an image saved on that host. If Capsule is missing, retry with `--install-remote` only with the user's permission. Explain that this installs the matching CLI version, adds `cap` and `capsule` to the user's login `PATH` and runs `cap setup --json`. If Node.js 22+ or npm is unavailable, the installer downloads a private copy of both for Capsule. The host needs access to the npm registry and, for that download, nodejs.org.
+`cap push` can send the first image to an empty SSH host. `cap pull` requires an image saved on that host. When choosing an SSH target, mention that missing or older Capsule installations automatically get the local version and run `cap setup`. Newer versions are kept. Setup may download a private runtime (Node.js first, then Bun) and add login commands to PATH. Once the target is clear, proceed without a second setup prompt.
 
 ### Move this chat to another app
 

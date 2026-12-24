@@ -17,6 +17,8 @@ test('all skill and plugin entry points check local history before refreshing an
     const skill=read(dir+'/SKILL.md');
     expect(skill).toContain('history --status --json');
     expect(skill).toContain('let the user choose SSH hosts');
+    expect(skill).toContain('without a second setup prompt');
+    expect(skill).not.toContain('--install-remote');
     expect(skill).toContain('Continue the original request after their reply');
     expect(read(dir+'/recall/README.md')).toBe(guide);
   }
@@ -25,6 +27,8 @@ test('all skill and plugin entry points check local history before refreshing an
   expect(guide).toContain('1–5 SSH aliases');
   expect(guide).toMatch(/more than 5 SSH aliases.*ask.*all machines/);
   expect(guide).toContain('Show every alias');
+  expect(guide).toContain('Newer versions are kept');
+  expect(guide).toContain('without a second setup prompt');
   expect(guide).toContain('multi_select: true');
   expect(guide).toContain('temporary Markdown');
   expect(guide).toContain('Cancel or skip stops collection');

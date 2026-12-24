@@ -19,6 +19,8 @@ Every collection includes this computer. If the user excludes it, explain and wa
 - **Otherwise**, run `~/.capsule/bin/cap recall --list-hosts --json` first. This reads local configuration without connecting. For a preview or list alone, show the choices and stop.
 - **Ask by default** if scope is unclear. “All chats” alone leaves the machines unspecified. For explicit “all machines” (“所有机器”), include all listed hosts directly only for 1–5 SSH aliases and a complete list. With more than 5 SSH aliases, ask which to include even for “all machines”. Count remote aliases only.
 
+When showing SSH choices, briefly explain that selected hosts may download a private runtime (Node.js first, Bun as fallback), install the local Capsule version if missing or older, add login commands to PATH and run `cap setup`. Newer versions are kept. If the user already named the hosts, mention this before connecting. Proceed without a second setup prompt.
+
 **Show every alias in one selection**. Keep the returned order, even for 20+ hosts. Offer all listed hosts, local only and cancel. When useful, add a short tentative hint from the alias or known context (“可能是跳板机”, “可能用于 Git”). Never probe hosts, reveal connection details, hide or preselect a host based on a guess.
 
 - Prefer the harness's native multi-select when it fits the entire list (DSH `ask_user_question` with `multi_select: true`). Provide one unchecked box per alias. If options would be truncated, use the checklist below.
@@ -30,7 +32,7 @@ Cancel or skip stops collection. A clear choice from the full list is final, inc
 - Map checked aliases back to the original 1-based numbers. Replace LIST_ID with that response's `listId`. Normalize punctuation and spaces. For `2,5,9-12` use `~/.capsule/bin/cap recall --pick-hosts 2,5,9-12 --list-id LIST_ID --json`. For all displayed hosts, use the full range with the same ID (e.g. `~/.capsule/bin/cap recall --pick-hosts 1-5 --list-id LIST_ID --json` for five).
 - For “除 3 和 8 外全选” use `~/.capsule/bin/cap recall --except-hosts 3,8 --list-id LIST_ID --json`. For 0 alone use `--local`. Clarify conflicting or invalid replies. If the list changes, show the new list and ask again. Never apply old numbers to a new list.
 
-If `incomplete` is true, mention the gap and confirm the visible selection or ask for missing aliases. With no aliases, use local collection only if already authorized. If SSH was requested, ask for an alias instead. If listing fails, report it and offer local collection. Never probe other machines or fall back to an unscoped recall command. The remote reader needs Node or Bun and installs nothing.
+If `incomplete` is true, mention the gap and confirm the visible selection or ask for missing aliases. With no aliases, use local collection only if already authorized. If SSH was requested, ask for an alias instead. If listing fails, report it and offer local collection. Never probe other machines or fall back to an unscoped recall command.
 
 For a standalone collection, report where history is ready, contributing devices, clients with `searchable: true`, observed dates and gaps. Keep counts for follow-ups. Command history alone is no proof of recovered chats. The executing machine stores private plaintext JSONL. The manifest covers this run. Skip archived sessions.
 

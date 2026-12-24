@@ -187,7 +187,7 @@ For Codex, Claude Code, DeepSeek Harness, Pi and Antigravity, `cap sessions` mat
 
 If the project was deleted, pass its recorded path to `cap sessions --dir ./old-project` or find it with `cap sessions --all`. Capsule searches client session stores and indexes. It excludes archived conversations and checks up to 500 recent candidates per search scope. Save the displayed number with `cap save 1` for the first row.
 
-**Collect conversation history across projects.** Run `cap recall` in an interactive terminal to search and select SSH hosts to include alongside this computer. With no hosts selected, with `--json` or without an interactive prompt, the default is just the five clients’ non-archived chats on this computer. Use `cap recall --list-hosts` to list aliases without connecting, `cap recall --local` to skip the picker, `cap recall --host laptop --host devbox` to add two hosts or `cap recall --all-hosts` to add every listed host. Remote collection needs non-interactive SSH access, a trusted host key and compatible Node.js or Bun. It installs nothing.
+**Collect conversation history across projects.** Run `cap recall` in an interactive terminal to search and select SSH hosts to include alongside this computer. With no hosts selected, with `--json` or without an interactive prompt, the default is just the five clients’ non-archived chats on this computer. Use `cap recall --list-hosts` to list aliases without connecting, `cap recall --local` to skip the picker, `cap recall --host laptop --host devbox` to add two hosts or `cap recall --all-hosts` to add every listed host. Remote collection needs non-interactive SSH access and a trusted host key. Selected hosts automatically install missing runtimes and install or upgrade Capsule to the local version if needed. Newer versions stay in place.
 
 Visible user and assistant text is stored as private **plaintext JSONL** on the machine running the command, normally under `~/.capsule/history/`. This scan has no 500-session limit and creates no images. Check `manifest.json` for the current results and any gaps. Older files can remain when a host is offline. Use `--json` for a receipt without message text.
 
@@ -240,11 +240,11 @@ A range such as `cap save 1-3 -t review` also uses the last list. `cap load revi
 
 `cap push paper --to backup` can send the first image to an empty SSH host. `cap pull paper --from backup` fetches an existing image. If the remote host only has a session, save it there first with `cap save -t paper`.
 
-If Capsule is missing, both commands ask before installing the same CLI version, adding `cap` and `capsule` to the login `PATH` and running `cap setup --json` for detected clients. Scripts and `--json` can preauthorize this with `cap push paper --to backup --install-remote` or `cap pull paper --from backup --install-remote`. Existing installations are reused as they are.
+**Automatic SSH setup.** Once you choose a host for `recall`, `push` or `pull`, setup proceeds without a second prompt, including in scripts and `--json` mode. If the remote CLI is missing or older, Capsule installs the exact local version and runs `cap setup --json` for detected clients. Equal or newer versions are reused as they are.
 
-The installer prefers its private Node.js and npm, then Node.js 22+ with npm on the SSH host. If neither pair works, it downloads and verifies Node.js 24 LTS with npm from nodejs.org on supported Linux and macOS hosts (x64 and arm64). The host needs access to the npm registry.
+Capsule uses Node.js 22+ with npm or Bun 1.4+ to install from the npm registry. If neither is available, it downloads and verifies a private runtime on supported Linux and macOS hosts, trying Node.js first and then Bun.
 
-Log in again to run `cap images` or `cap update`. The installer appends a command directory to your login profile. Your usual `node` and `npm` stay unchanged. To use Capsule immediately or avoid a name conflict, run `~/.local/share/agent-capsule/ssh/commands/cap`. See [SSH installation and recovery](docs/REGISTRY-PROTOCOL-V1.md#serverless-ssh-transport).
+A private install adds `cap` and `capsule` to your login `PATH` without changing the system runtime. Log in again or run `~/.local/share/agent-capsule/ssh/commands/cap` directly. See [SSH installation and recovery](docs/REGISTRY-PROTOCOL-V1.md#serverless-ssh-transport).
 
 A pathless SSH URL selects the library shown by the remote user's `cap images`. An explicit URL path selects a different library. Targets can also be an SSH Host entry or an explicit local directory like `./shared`. Use `cap remote ls` to check global aliases and `cap remote rm backup` to remove one. See the [offline walkthrough](examples/quickstart/README.md).
 

@@ -187,7 +187,7 @@ Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity 的 `cap sessions` �
 
 原项目已删除时，用 `cap sessions --dir ./old-project` 精确查找。忘了路径可以用 `cap sessions --all`。Capsule 只查各客户端的会话目录和索引，每个查询范围最多检查最近 500 条候选。归档会话不参与搜索。找到后按列表编号保存，例如第一行用 `cap save 1`。
 
-**跨项目汇总历史会话。** 在交互式终端运行 `cap recall`，可以搜索、多选要随本机一起汇总的 SSH 机器。未选远端、使用 `--json` 或非交互运行时，默认只收本机五端未归档的会话。`cap recall --list-hosts` 只列出 SSH 别名，不连接。用 `cap recall --local` 跳过选机，用 `cap recall --host laptop --host devbox` 加上两台远端，用 `cap recall --all-hosts` 加上所有列出的机器。远端需要已信任的主机密钥、非交互式 SSH 登录和兼容的 Node.js 或 Bun，汇总时不会安装软件。
+**跨项目汇总历史会话。** 在交互式终端运行 `cap recall`，可以搜索、多选要随本机一起汇总的 SSH 机器。未选远端、使用 `--json` 或非交互运行时，默认只收本机五端未归档的会话。`cap recall --list-hosts` 只列出 SSH 别名，不连接。用 `cap recall --local` 跳过选机，用 `cap recall --host laptop --host devbox` 加上两台远端，用 `cap recall --all-hosts` 加上所有列出的机器。远端需要已信任的主机密钥和非交互式 SSH 登录。选中后会按需下载私有运行时。远端没装 Capsule 或版本较旧时，会自动安装与本机相同的版本。已有的新版会保留。
 
 用户和助手的可见正文以**明文 JSONL** 保存在执行命令的机器上，通常位于 `~/.capsule/history/`。汇总没有 500 条的限制，也不生成镜像。请妥善保管该目录。远端离线时旧文件可能仍在，本次结果与缺口以 `manifest.json` 为准。加 `--json` 可获取不含正文的回执。
 
@@ -240,11 +240,11 @@ Codex、Claude Code、DeepSeek Harness、Pi 和 Antigravity 的 `cap sessions` �
 
 `cap push paper --to backup` 可以把本地镜像推送到空的远端镜像库。`cap pull paper --from backup` 拉取远端已保存的镜像。如果远端只有会话，先在远端运行 `cap save -t paper`。
 
-若远端缺少 Capsule，推拉命令会先询问是否安装与本机相同的版本、把 `cap` 和 `capsule` 加入登录时的 `PATH`，并运行 `cap setup --json` 为检测到的客户端配置 Skill 和插件。脚本和 `--json` 模式可用 `cap push paper --to backup --install-remote` 或 `cap pull paper --from backup --install-remote` 预先授权。已有安装会直接复用。
+**SSH 自动安装与升级。** 用 `recall`、`push` 或 `pull` 选定远端后，无需再次确认。远端没装 Capsule 或版本较旧时，会自动安装本机的确切版本，并运行 `cap setup --json` 配置检测到的客户端。远端同版或更新时直接复用。脚本和 `--json` 模式也一样。
 
-安装时优先复用 Capsule 私有的 Node.js 和 npm，其次使用远端已有的 Node.js 22+ 和 npm。两者都不可用时，在支持的 Linux 和 macOS 主机（x64、arm64）上会从 nodejs.org 下载并校验自带 npm 的 Node.js 24 LTS。远端需要能访问 npm 包源。
+安装时优先使用远端已有的 Node.js 22+ 和 npm，其次是 Bun 1.4+。两者都不可用时，在支持的 Linux 和 macOS 上会先尝试下载并校验私有 Node.js，下载不到或无法运行时再尝试私有 Bun。安装 Capsule 需要远端能访问 npm 包源。
 
-重新登录后就能运行 `cap images` 和 `cap update`。安装程序会在用户登录配置中追加命令目录，平时使用的 `node` 和 `npm` 保持不变。想在当前终端立即使用，或遇到同名命令时，可直接运行 `~/.local/share/agent-capsule/ssh/commands/cap`。详见 [SSH 安装和故障恢复](docs/REGISTRY-PROTOCOL-V1.md#serverless-ssh-transport)。
+私有安装会把 `cap` 和 `capsule` 加入用户登录时的 `PATH`，保留系统运行时。重新登录或直接运行 `~/.local/share/agent-capsule/ssh/commands/cap`。详见 [SSH 安装和故障恢复](docs/REGISTRY-PROTOCOL-V1.md#serverless-ssh-transport)。
 
 SSH 地址省略路径时使用远端同一用户运行 `cap images` 看到的镜像库。显式路径可以指定其他镜像库。目标也可以是 SSH 配置中的 Host 名或 `./shared` 这样的本地目录。用 `cap remote ls` 查看全局别名，用 `cap remote rm backup` 删除别名。另见[免账号离线体验](examples/quickstart/README.md)。
 
