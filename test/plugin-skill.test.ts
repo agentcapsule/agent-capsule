@@ -30,7 +30,10 @@ test('a standalone plugin can check, choose and search with its own CLI and no g
     const hosts=Array.from({length:20},(_,i)=>'machine-'+(i+1));
     writeFileSync(join(home,'.ssh','config'),'Host '+hosts.join(' ')+'\n');
     expect(run('history --status')).toMatchObject({needsRecall:true,hasHistory:false});
-    expect(run('recall --list-hosts').hosts).toEqual(hosts);
+    const choices=run('recall --list-hosts');
+    // System-wide SSH aliases may follow the disposable user's entries.
+    expect(choices.hosts.slice(0,hosts.length)).toEqual(hosts);
+    expect(choices.listId).toBeTruthy();
     expect(existsSync(join(home,'.capsule','history'))).toBeFalse();
     const logs=join(home,'.pi','agent','sessions','--example--');
     mkdirSync(logs,{recursive:true});
