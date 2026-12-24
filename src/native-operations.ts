@@ -13,7 +13,7 @@ import {transferImage} from './image-transfer.ts';
 import {collectHistory,historyText,type Receipt} from './history/collect.ts';
 import {historyOutput} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
-import {configuredHosts,hostListText,type RecallScope} from './history/hosts.ts';
+import {listedHosts,hostListText,type RecallScope} from './history/hosts.ts';
 import {transferHistory,transferText} from './history/transfer.ts';
 import {grab} from './chat-pull.ts';
 import {isMainSession, querySessions, sessionsText, sessionTitle} from './cli-sessions.ts';
@@ -87,7 +87,7 @@ export function operations(bridge:{verify():void; activate:Activate;registerDsh:
     history:(args:string[],values:Record<string,unknown>)=>historyOutput(args,values,'/cap'),
     recall:async(cwd:string,scope:RecallScope)=>{
       if(scope==='list'||scope==='choose'){
-        const list=configuredHosts();
+        const list=listedHosts();
         if(scope==='list'||list.hosts.length||list.incomplete)
           return {text:hostListText(list,'/cap'),notice:undefined};
         scope=[];

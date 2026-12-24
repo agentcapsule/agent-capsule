@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process';
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
-import {configuredHosts} from '../src/history/hosts.ts';
+import {configuredHosts,selectHostNumbers} from '../src/history/hosts.ts';
 import {receiveHistory} from '../src/history/ssh.ts';
 import {writeFrame} from '../src/binary-frames.ts';
 import {chatCommand} from '../integrations/chat-command.ts';
@@ -39,6 +39,15 @@ function log(profile:string,text:string){
     {type:'message',id:'b',message:{role:'toolResult',content:'HIDDEN'}}].map(x=>JSON.stringify(x)+'\n').join(''));
 }
 
+test('numbered replies select ranges and exclusions within the exact displayed list',()=>{
+  const hosts=Array.from({length:25},(_,i)=>'box-'+(i+1));
+  expect(selectHostNumbers(hosts,'2,5,9-12')).toEqual(['box-2','box-5','box-9','box-10','box-11','box-12']);
+  expect(selectHostNumbers(hosts,'1-4,6-24',true)).toEqual(['box-5','box-25']);
+  for(const invalid of ['0','2,','2-1','1,1','2-4,4','2-999999999','26','*','']){
+    expect(()=>selectHostNumbers(hosts,invalid,true)).toThrow();
+  }
+});
+
 test('Pi and DSH show SSH choices without collecting or sending a history notice until a scope is chosen',async()=>{
   const original={HOME:process.env.HOME,CAPSULE_HOME:process.env.CAPSULE_HOME,PATH:process.env.PATH};
   const bin=join(root,'bin'),state=join(home,'.capsule'),calls=join(home,'calls');
@@ -59,6 +68,9 @@ test('Pi and DSH show SSH choices without collecting or sending a history notice
       expect(list).toBe(await run('recall --list-hosts'));
       expect(list).toContain('box-23');
       expect(list).toContain('/cap recall --host box-1 --host box-2');
+      const listId=list.match(/--list-id ([a-f0-9]+)/)?.[1];
+      expect(listId).toBeTruthy();
+      await expect(run('recall --pick-hosts 4-8 --list-id outdated')).rejects.toThrow('list changed');
       expect(list).not.toContain('private.example.invalid');
       expect(list).not.toContain('local question');
       await expect(run('recall --host box-1 --all-hosts')).rejects.toThrow('Usage');
@@ -66,7 +78,7 @@ test('Pi and DSH show SSH choices without collecting or sending a history notice
       expect(notices).toHaveLength(0);
       expect(existsSync(calls)).toBeFalse();
       expect(existsSync(join(state,'history'))).toBeFalse();
-      const result=await run('recall --host box-23 --host box-3');
+      const result=await run(harness==='pi'?'recall --host box-23 --host box-3':'recall --pick-hosts 3,23 --list-id '+listId);
       expect(result).toContain('box-23');
       expect(result).not.toContain('box-1');
       expect(notices).toHaveLength(1);
@@ -116,7 +128,18 @@ test('packaged CLI sends its reader to Node and Bun, keeps partial results and n
   const listed=run('--list-hosts');
   expect(listed.status,listed.stderr).toBe(0);
   expect(JSON.parse(listed.stdout).hosts.slice(0,5)).toEqual(['peer','laptop','denied','offline','missing']);
+  const {listId}=JSON.parse(listed.stdout);
+  expect(listId).toMatch(/^[a-f0-9]{16}$/);
+  const config=join(home,'.ssh','config'),original=readFileSync(config,'utf8');
+  writeFileSync(config,'Host laptop peer\n');
+  const changed=run('--pick-hosts','1','--list-id',listId);
+  expect(changed.status).not.toBe(0);
+  expect(changed.stderr).toContain('list changed');
+  writeFileSync(config,original);
   for(const flags of [['--host','peer','--host=bad*'],['--host','peer','--all-hosts'],['--local','--all-hosts'],
+    ['--pick-hosts','1'],['--list-id',listId],['--pick-hosts','1','--except-hosts','2','--list-id',listId],
+    ['--pick-hosts','1,99999','--list-id',listId],['--except-hosts','0','--list-id',listId],
+    ['--host','peer','--pick-hosts','1','--list-id',listId],['export','--pick-hosts','1','--list-id',listId],
     ['--list-hosts','--host','peer'],['--list-hosts','--local'],['--list-hosts','--all-hosts'],
     ['export','--all-hosts'],['export','--list-hosts']]){
     expect(run(...flags).status,flags.join(' ')).not.toBe(0);
@@ -133,6 +156,13 @@ test('packaged CLI sends its reader to Node and Bun, keeps partial results and n
   expect(JSON.parse(selected.stdout)).toMatchObject({status:'complete',complete:3,
     sources:[{source:'local'},{source:'ssh:peer'},{source:'ssh:laptop'}]});
   expect(readFileSync(contacted,'utf8').trim().split('\n').sort()).toEqual(['laptop','peer']);
+  writeFileSync(contacted,'');
+  expect(run('--pick-hosts','1-2','--list-id',listId).status).toBe(0);
+  expect(readFileSync(contacted,'utf8').trim().split('\n').sort()).toEqual(['laptop','peer']);
+  writeFileSync(contacted,'');
+  const last=JSON.parse(listed.stdout).hosts.length;
+  expect(run('--except-hosts','1,3-'+last,'--list-id',listId).status).toBe(0);
+  expect(readFileSync(contacted,'utf8').trim()).toBe('laptop');
   const all=run('--all-hosts');
   expect(all.status,all.stderr).toBe(0);
   const receipt=JSON.parse(all.stdout);

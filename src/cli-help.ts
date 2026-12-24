@@ -1,5 +1,5 @@
 import {displayText,pairs,theme,wrap,type Display,type Pair as Row} from './cli-ui.ts';
-import {recallUsage} from './history/hosts.ts';
+import {recallUsage,numberedUsage} from './history/hosts.ts';
 
 // Keep the overview brief. Detailed signatures and less common options
 // belong to the individual command pages below.
@@ -168,11 +168,14 @@ const helpSpecs: Record<string, CommandHelp> = {
   },
   recall: {
     summary: 'Collect chats from this computer. Choose optional SSH hosts in the terminal. With --json or without a prompt, only this computer is selected by default.',
-    usage: ['cap '+recallUsage+' [--json]','cap recall export [--index] [-o chats.hcapsule] [--json]',
+    usage: ['cap '+recallUsage+' [--json]','cap '+numberedUsage+' [--json]','cap recall export [--index] [-o chats.hcapsule] [--json]',
       'cap recall import <file> [--on-conflict keep-both] [--json]'],
     options: [
       ['--local', 'Read only this machine, without contacting SSH hosts'],
       ['--list-hosts', 'List configured SSH aliases without connecting or collecting chats'],
+      ['--pick-hosts <numbers>', 'Add selected rows from --list-hosts, such as 2,5,9-12'],
+      ['--except-hosts <numbers>', 'Add all listed hosts except these rows'],
+      ['--list-id <id>', 'Required with numbered choices. Use the listId returned by --list-hosts.'],
       ['--host <alias>', 'Include this SSH host alongside this machine. Repeat for multiple hosts.'],
       ['--all-hosts', 'Include every concrete SSH alias in the configuration'],
       ['--index','Also make this export searchable locally. Default file location: the Capsule exports directory'],

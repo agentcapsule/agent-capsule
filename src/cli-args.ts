@@ -3,6 +3,7 @@ import {parseArgs} from 'node:util';
 import {contentFlags} from './save-options.ts';
 import {commandVerb} from './command-verbs.ts';
 import {historyFlags,lookupStrings} from './history/options.ts';
+import {numberedFlags} from './history/hosts.ts';
 import {harnessId} from './harnesses/catalog.ts';
 
 export class CliUsageError extends Error {}
@@ -20,7 +21,7 @@ const flags:Record<string,string[]>={
   version:['version'],
   update:['latest','next','check','yes','expected'],
   setup:['skills','pi','antigravity','dsh-desktop','dsh-profile'],
-  recall:['local','host','list-hosts','all-hosts','output','on-conflict','index'],
+  recall:['local','host','list-hosts','all-hosts',...numberedFlags,'output','on-conflict','index'],
   history:historyFlags,
   sessions:['all','limit','harness','dir','grep','include-internal','pick'],
   images:['store'],
@@ -73,6 +74,7 @@ function cliOptions(){
   options.local={type:'boolean'};
   options['list-hosts']={type:'boolean'};
   options['all-hosts']={type:'boolean'};
+  for(const key of numberedFlags)options[key]={type:'string'};
   options.index={type:'boolean'};
   options.status={type:'boolean'};
   for(const key of lookupStrings)options[key]={type:'string'};

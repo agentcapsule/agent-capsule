@@ -27,7 +27,7 @@ import {historyOutput} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
 import {transferHistory,transferText} from './history/transfer.ts';
 import {windowsHelp} from './history/windows.ts';
-import {configuredHosts,hostListText,recallScope,recallUsage} from './history/hosts.ts';
+import {configuredHosts,listedHosts,hostListText,recallScope,recallUsage,numberedUsage} from './history/hosts.ts';
 import {querySessions,sessionsText,selectedSessionsText} from './cli-sessions.ts';
 import {listStoredImages,imagesText} from './cli-images.ts';
 import {rememberCliRecent} from './cli-recent.ts';
@@ -150,9 +150,9 @@ try {
       process.exit(0);
     }
     const scope=recallScope(tokens);
-    if(!scope)throw new CliUsageError('Usage: cap '+recallUsage+' [--json]');
+    if(!scope)throw new CliUsageError('Usage: cap '+recallUsage+' or cap '+numberedUsage+' [--json]');
     if(scope==='list'){
-      const list=configuredHosts();
+      const list=listedHosts();
       await printOutput(values.json?JSON.stringify(list):hostListText(list));
       process.exit(0);
     }

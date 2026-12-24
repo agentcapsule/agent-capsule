@@ -20,7 +20,9 @@ import {byteSize} from './cli-progress.ts';
 import {defaultWorkspaceMode,chatModes,fileModes,pathModes,skillModes} from './save-options.ts';
 import {deltaInventory,isProjectMetadata,workspaceFilter} from './workspace-mode.ts';
 import {assertDistributionRef} from './distribution.ts';
-import {incompleteHosts,type HostList} from './history/hosts.ts';
+import {incompleteHosts,selectHostNumbers,type HostList} from './history/hosts.ts';
+import {rowNumbers} from './row-numbers.ts';
+export {rowNumbers};
 
 export async function selectRecallHosts({hosts,incomplete}:HostList,view:Display){
   const output=process.stderr;
@@ -36,15 +38,7 @@ export async function selectRecallHosts({hosts,incomplete}:HostList,view:Display
   }
   output.write(hosts.map((host,i)=>(i+1)+'  '+host).join('\n')+'\n');
   const answer=await terminalAnswer('Add SSH hosts by number (1,3-5) or press Enter for this computer only: ');
-  if(!answer)return [];
-  const selected:string[]=[];
-  try{
-    for(const index of rowNumbers(answer)){
-      if(index>hosts.length)throw new Error();
-      selected.push(hosts[index-1]);
-    }
-  }catch{throw new Error('Choose SSH host numbers from the list, such as 1,3-5.');}
-  return selected;
+  return answer?selectHostNumbers(hosts,answer):[];
 }
 
 interface Selection {
@@ -180,21 +174,6 @@ export async function chooseReceiver(origin:Harness,interactive:boolean,rich=fal
   }else if(installed.length===1)return installed[0];
   throw new Error('Choose a receiving harness with cap load <name> <harness>. Installed: '+
     (installed.join(', ')||'none')+'. Supported: '+restorableHarnesses.join(', ')+'.');
-}
-
-export function* rowNumbers(expression:string){
-  const seen=new Set<number>();
-  for(const part of expression.split(',')){
-    const match=part.match(/^([1-9]\d*)(?:-([1-9]\d*))?$/);
-    if(!match)throw new Error('Expected session numbers or ranges such as 1,3 or 1-5');
-    const start=Number(match[1]),end=Number(match[2]??match[1]);
-    if(!Number.isSafeInteger(end)||end<start)throw new Error('Invalid session range');
-    for(let n=start;n<=end;n++){
-      if(seen.has(n))throw new Error('Duplicate session number');
-      seen.add(n);
-      yield n;
-    }
-  }
 }
 
 export async function selectMany(options:Selection,limit?:number,recent?:number){

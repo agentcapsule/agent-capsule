@@ -6,7 +6,7 @@ import {scrubText} from '../paths.ts';
 import {MAX_SESSION_RECORD_BYTES} from '../session-io.ts';
 import {remotePrefix} from '../ssh-login.ts';
 import {SourceError,type Source} from './collect.ts';
-import {configuredHosts,validHost} from './hosts.ts';
+import {configuredHosts,resolveHostSelection,validHost,type RecallScope} from './hosts.ts';
 import {gaps,projectLabel,timestamp,type Message} from './messages.ts';
 import {problems,type Problem,type SourceResult} from './read.ts';
 
@@ -124,8 +124,9 @@ async function* remoteHistory(host:string):AsyncGenerator<SourceResult>{
   }
 }
 
-export function sshSources(selection:string[]|'all'):Source[]{
-  const {hosts,incomplete}=selection==='all'?configuredHosts():{hosts:selection,incomplete:false};
+export function sshSources(selection:Exclude<RecallScope,'choose'|'list'>):Source[]{
+  const {hosts,incomplete}=selection==='all'?configuredHosts():
+    {hosts:Array.isArray(selection)?selection:resolveHostSelection(selection),incomplete:false};
   const sources:Source[]=hosts.map(host=>({name:'ssh:'+host,read:()=>remoteHistory(host)}));
   if(incomplete)sources.push({name:'ssh-config',read(){throw new SourceError('ssh-config');}});
   return sources;

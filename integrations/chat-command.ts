@@ -14,7 +14,7 @@ import {displayText} from '../src/cli-ui.ts';
 import type {RegisterDsh} from '../src/desktop-restore.ts';
 import {harnessId,isHarness,requireReceiver,restorableHarnesses,type Harness} from '../src/harnesses/catalog.ts';
 import type {CaptureRecords,load} from '../src/image.ts';
-import {recallScope,recallUsage} from '../src/history/hosts.ts';
+import {recallScope,recallUsage,numberedFlags,numberedUsage} from '../src/history/hosts.ts';
 import {isHistoryClient} from '../src/history/options.ts';
 import {historyFlags,lookupStrings} from '../src/history/options.ts';
 import {resolveTarget} from '../src/remotes.ts';
@@ -50,6 +50,7 @@ export function chatHelp(harness:'pi'|'dsh',all=false):string{
     'Capsule — search and package chat history, save, move, share or load sessions (zero model tokens).',
     'Core workflow:',
     '  /cap '+recallUsage+' · Choose SSH hosts before collection',
+    '  /cap '+numberedUsage+' · Use the list from /cap recall --list-hosts',
     '  /cap recall --host laptop --host devbox · Collect this computer and two hosts',
     '  /cap recall export [--index] [-o chats.hcapsule] · Package local chats and optionally index them for follow-up questions',
     '  /cap recall import <file> [--on-conflict keep-both] · Add offline conversations',
@@ -122,6 +123,7 @@ function parse(text:string){
   const argv=words(text).map(token=>token==='-rn'?'--recent':token);
   const {positionals:[raw='',...args],values,tokens}=parseArgs({args:argv,allowPositionals:true,tokens:true,options:{
     tag:{type:'string',short:'t'},local:{type:'boolean'},'list-hosts':{type:'boolean'},'all-hosts':{type:'boolean'},
+    'pick-hosts':{type:'string'},'except-hosts':{type:'string'},'list-id':{type:'string'},
     since:{type:'string'},until:{type:'string'},offset:{type:'string'},source:{type:'string'},
     project:{type:'string'},role:{type:'string'},session:{type:'string'},status:{type:'boolean'},
     ...workflowFlags,store:{type:'string'},resources:{type:'string'},target:{type:'string'},to:{type:'string'},
@@ -149,6 +151,7 @@ function parse(text:string){
   const allowed:Record<string,string[]>={
     ...Object.fromEntries([...lookupStrings,'session','status'].map(key=>[key,['history']])),
     'list-hosts':['recall'],'all-hosts':['recall'],
+    ...Object.fromEntries(numberedFlags.map(key=>[key,['recall']])),
     resources:['plan','save','fork','move'],target:['load','move','migrate'],to:['load','move','migrate','push','sync'],
     from:['save','move','pull','sync'],host:['move','recall'],local:['recall'],image:['move'],harness:['sessions','save','move','history'],dir:['sessions','save','move','plan','load'],
     expected:['push','pull','import','sync'],ref:['sync','save','import','move','push','pull','load','fork'],input:['import'],
@@ -191,7 +194,7 @@ export async function chatCommand(text:string,host:ChatHost):Promise<string>{
       return reply.text;
     }
     const scope=recallScope(tokens);
-    if(args.length || !scope)throw new Error('Usage: /cap '+recallUsage);
+    if(args.length || !scope)throw new Error('Usage: /cap '+recallUsage+' or /cap '+numberedUsage);
     const receipt=await hostRequest('recall',[cwd,scope]);
     if(receipt.notice)host.historyNotice?.(receipt.notice);
     return receipt.text;
