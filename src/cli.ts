@@ -10,7 +10,7 @@ import {desktopRestore,restoreCollection} from './desktop-restore.ts';
 import {cliVerb,parseCliArgs,validateFlags,CliUsageError} from './cli-args.ts';
 import { join, resolve } from 'node:path';
 import {homedir} from 'node:os';
-import {selectMembers,chooseReceiver,selectMany,customizeCapture,selectCliSession,browseSessionsInteractive} from './cli-selection.ts';
+import {selectMembers,chooseReceiver,selectMany,customizeCapture,selectCliSession,browseSessionsInteractive,selectRecallHosts} from './cli-selection.ts';
 import {hasStoredRef,loadSource} from './load-source.ts';
 import {commandVerb,capturesCaller,saveUsage} from './command-verbs.ts';
 import {isCancelled,confirmCapture,confirmShare,confirmRemoteInstall,type Preview} from './cli-confirm.ts';
@@ -27,7 +27,7 @@ import {searchHistory,searchText} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
 import {transferHistory,transferText} from './history/transfer.ts';
 import {windowsHelp} from './history/windows.ts';
-import {validHost} from './history/hosts.ts';
+import {configuredHosts,hostListText,recallScope,recallUsage} from './history/hosts.ts';
 import {querySessions,sessionsText,selectedSessionsText} from './cli-sessions.ts';
 import {listStoredImages,imagesText} from './cli-images.ts';
 import {rememberCliRecent} from './cli-recent.ts';
@@ -150,10 +150,15 @@ try {
       await printOutput(values.json?JSON.stringify(result):transferText(result));
       process.exit(0);
     }
-    const host=optional('host');
-    if(argument!==undefined || host!==undefined && (values.local||!validHost(host)))
-      throw new CliUsageError('Usage: cap recall [--local | --host <alias>] [--json]');
-    const receipt=await collectHistory(values.local?[]:sshSources(host));
+    const scope=recallScope(tokens);
+    if(!scope)throw new CliUsageError('Usage: cap '+recallUsage+' [--json]');
+    if(scope==='list'){
+      const list=configuredHosts();
+      await printOutput(values.json?JSON.stringify(list):hostListText(list));
+      process.exit(0);
+    }
+    const selection=scope==='choose'?(interactive?await selectRecallHosts(configuredHosts(),err):[]):scope;
+    const receipt=await collectHistory(sshSources(selection));
     await printOutput(values.json?JSON.stringify(receipt):historyText(receipt));
     process.exit(receipt.status==='failed'?1:0);
   }

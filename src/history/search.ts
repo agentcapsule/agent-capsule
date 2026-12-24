@@ -77,7 +77,7 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
   if(opts.role!==undefined && opts.role!=='user' && opts.role!=='assistant')throw new Error('Use --role user or --role assistant.');
   if(opts.session!==undefined && !/^[a-f0-9]{8,64}$/.test(String(opts.session)))throw new Error('Use a session ID from cap history.');
   const path=join(home,'history');
-  const missing='No local history yet. Run cap recall --local for this device, or cap recall to include SSH hosts.';
+  const missing='No local history yet. Run cap recall --local for this device, or cap recall --list-hosts to see SSH choices.';
   const dir=lstatSync(path,{throwIfNoEntry:false});
   if(!dir)throw new Error(missing);
   if(!dir.isDirectory() || (process.getuid && process.getuid()!==dir.uid))throw new Error('Unsafe history directory');

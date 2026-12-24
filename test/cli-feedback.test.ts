@@ -79,6 +79,33 @@ function fixture(){
 const unwrapPreview=(text:string)=>text.replace(/ *│\r?\n│ +/g,'');
 
 const prompt='this session?';
+test('recall contacts only checked SSH aliases and cancellation precedes collection',()=>{
+  const f=fixture();
+  const bin=join(f.root,'bin'),contacted=join(f.root,'contacted');
+  mkdirSync(bin);
+  mkdirSync(join(f.env.HOME,'.ssh'));
+  writeFileSync(join(f.env.HOME,'.ssh','config'),'Host alpha beta gamma\nHost *\n');
+  writeFileSync(join(bin,'ssh'),'#!'+Bun.which('sh')+'\nwhile [ "$1" != -- ]; do shift; done\necho "$2" >> "$CONTACTED"\nexit 255\n',{mode:0o700});
+  const env={PATH:bin,CONTACTED:contacted};
+  const run=(keys:string,term='xterm')=>f.tty(['recall'],[['Add SSH hosts',keys]],{...env,TERM:term});
+  const cancelled=run('\x03');
+  expect(cancelled.status,cancelled.text).toBe(130);
+  expect(existsSync(join(f.env.CAPSULE_HOME,'history'))).toBeFalse();
+  const empty=run('\r');
+  expect(empty.status,empty.text).toBe(0);
+  expect(empty.text).toContain('This computer');
+  const invalid=run('1,99\r','dumb');
+  expect(invalid.status,invalid.text).toBe(1);
+  expect(existsSync(contacted)).toBeFalse();
+  const selected=run('\t\x1b[B\x1b[B\t\r');
+  expect(selected.status,selected.text).toBe(0);
+  expect(readFileSync(contacted,'utf8').trim().split('\n').sort()).toEqual(['alpha','gamma']);
+  writeFileSync(contacted,'');
+  const plain=run('2-3\r','dumb');
+  expect(plain.status,plain.text).toBe(0);
+  expect(readFileSync(contacted,'utf8').trim().split('\n').sort()).toEqual(['beta','gamma']);
+},30000);
+
 test('a private archive shows the selected session and scope before saving',()=>{
   const f=fixture();
   expect(f.tty(['sessions']).text).toContain('Review the evidence');

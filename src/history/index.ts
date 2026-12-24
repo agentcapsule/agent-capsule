@@ -36,7 +36,7 @@ export function checkedIndex(root:string,create=false){
   const file=join(root,indexName);
   if(create && !lstatSync(file,{throwIfNoEntry:false}))writeFileSync(file,'',{flag:'wx',mode:0o600});
   const stat=lstatSync(file,{throwIfNoEntry:false});
-  if(!stat)throw new Error('No history index yet. Run cap recall --local for this device, or cap recall to include SSH hosts.');
+  if(!stat)throw new Error('No history index yet. Run cap recall --local for this device, or cap recall --list-hosts to see SSH choices.');
   if(!stat.isFile() || stat.nlink!==1 || (process.getuid && stat.uid!==process.getuid()))
     throw new Error('Unsafe history index');
   if(create && process.platform!=='win32' && stat.mode&0o077)chmodSync(file,0o600);

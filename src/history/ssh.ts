@@ -124,8 +124,8 @@ async function* remoteHistory(host:string):AsyncGenerator<SourceResult>{
   }
 }
 
-export function sshSources(only?:string):Source[]{
-  const {hosts,incomplete}=only?{hosts:[only],incomplete:false}:configuredHosts();
+export function sshSources(selection:string[]|'all'):Source[]{
+  const {hosts,incomplete}=selection==='all'?configuredHosts():{hosts:selection,incomplete:false};
   const sources:Source[]=hosts.map(host=>({name:'ssh:'+host,read:()=>remoteHistory(host)}));
   if(incomplete)sources.push({name:'ssh-config',read(){throw new SourceError('ssh-config');}});
   return sources;

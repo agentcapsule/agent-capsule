@@ -1,4 +1,5 @@
 import {displayText,pairs,theme,wrap,type Display,type Pair as Row} from './cli-ui.ts';
+import {recallUsage} from './history/hosts.ts';
 
 // Keep the overview brief. Detailed signatures and less common options
 // belong to the individual command pages below.
@@ -166,20 +167,23 @@ const helpSpecs: Record<string, CommandHelp> = {
       'Setup upgrades older enabled DSH and Pi plugins to the CLI version. Disabled plugins stay disabled.'],
   },
   recall: {
-    summary: 'Collect non-archived conversations from this machine and explicit SSH aliases into private local JSONL files.',
-    usage: ['cap recall [--local | --host <alias>] [--json]','cap recall export [--index] [-o chats.hcapsule] [--json]',
+    summary: 'Collect chats from this computer. Choose optional SSH hosts in the terminal. With --json or without a prompt, only this computer is selected by default.',
+    usage: ['cap '+recallUsage+' [--json]','cap recall export [--index] [-o chats.hcapsule] [--json]',
       'cap recall import <file> [--on-conflict keep-both] [--json]'],
     options: [
       ['--local', 'Read only this machine, without contacting SSH hosts'],
-      ['--host <alias>', 'Include only this SSH host alongside this machine'],
+      ['--list-hosts', 'List configured SSH aliases without connecting or collecting chats'],
+      ['--host <alias>', 'Include this SSH host alongside this machine. Repeat for multiple hosts.'],
+      ['--all-hosts', 'Include every concrete SSH alias in the configuration'],
       ['--index','Also make this export searchable locally. Default file location: the Capsule exports directory'],
       ['-o, --output <file>', 'Export local chats to a new, unencrypted .hcapsule file'],
       ['--on-conflict keep-both','Save a separate copy of changed sessions. Default keeps existing records'],
       jsonOption,
     ],
     environment: [['CAPSULE_HOME', 'History lives under this directory (default ~/.capsule/history)']],
-    examples: ['cap recall --local', 'cap recall --json'],
-    notes: ['Uses non-interactive SSH and runs a temporary reader through Node or Bun. No remote installation.',
+    examples: ['cap recall', 'cap recall --list-hosts --json', 'cap recall --host laptop --host devbox'],
+    notes: ['Collection skips archived chats. Press Enter with no hosts selected for this machine only.',
+      'Uses non-interactive SSH and runs a temporary reader through Node or Bun. No remote installation.',
       'History is plaintext. The receipt reports unreadable sources and partial sessions without message text.',
       'Import also accepts extracted ChatGPT conversation JSON or a folder of numbered files, and Gemini Apps activity JSON (prompts only).'],
   },

@@ -7,6 +7,32 @@ export function validHost(name:string){
   return name.length<=255 && (/^[a-z0-9_][a-z0-9_.-]*$/i.test(name)||isIP(name)===6);
 }
 
+export type RecallScope='choose'|'list'|'all'|string[];
+export const recallUsage='recall [--local | --list-hosts | --host <alias> ... | --all-hosts]';
+
+// Read every --host token without changing the single-host semantics of move
+// and serve. Validate the entire selection before opening even one connection.
+export function recallScope(tokens:readonly {kind:string;name?:string;value?:string}[]):RecallScope|undefined{
+  const hosts=new Map<string,string>();
+  let scope:RecallScope='choose';
+  for(const token of tokens){
+    if(token.kind!=='option'||token.name==='json')continue;
+    if(token.name==='host'){
+      const alias=token.value;
+      if(!alias||!validHost(alias))return;
+      if(!hosts.has(alias.toLowerCase()))hosts.set(alias.toLowerCase(),alias);
+      continue;
+    }
+    if(scope!=='choose')return;
+    if(token.name==='local')scope=[];
+    else if(token.name==='list-hosts')scope='list';
+    else if(token.name==='all-hosts')scope='all';
+    else return;
+  }
+  if(!hosts.size)return scope;
+  return scope==='choose'?[...hosts.values()]:undefined;
+}
+
 function words(line:string){
   const result:string[]=[];
   let current='',quote='',escape=false;
@@ -74,4 +100,18 @@ export function configuredHosts(home=process.env.HOME||homedir(),
     try{visit(path,dirname(path));}catch{incomplete=true;}
   }
   return {hosts:[...hosts.values()],incomplete};
+}
+
+export type HostList=ReturnType<typeof configuredHosts>;
+export const incompleteHosts='Some SSH configuration could not be read. The list may be incomplete.';
+
+export function hostListText({hosts,incomplete}:HostList,command='cap'){
+  return [
+    hosts.length?'SSH aliases · no connections made':'No SSH aliases found.',
+    ...hosts.map((host,i)=>'  '+(i+1)+'  '+host),
+    ...(incomplete?[incompleteHosts]:[]),
+    'This computer only: '+command+' recall --local',
+    ...(hosts.length?['This computer and selected hosts: '+command+' recall '+hosts.slice(0,2).map(host=>'--host '+host).join(' '),
+      'This computer and every listed host: '+command+' recall --all-hosts']:[]),
+  ].join('\n');
 }

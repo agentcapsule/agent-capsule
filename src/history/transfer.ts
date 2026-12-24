@@ -143,7 +143,7 @@ export async function importHistory(file:string,keepBoth=false,home=capsuleHome(
 
 export async function transferHistory(args:string[],values:Record<string,unknown>,cwd:string){
   const [action,file]=args;
-  if(!values.local && values.host===undefined){
+  if(!values.local && values.host===undefined && !values['list-hosts'] && !values['all-hosts']){
     if(action==='export' && args.length===1 && values['on-conflict']===undefined){
       const index=values.index===true;
       const name='chats-'+new Date().toISOString().replace(/[:.]/g,'-')+suffix;

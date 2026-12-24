@@ -6,6 +6,9 @@ import {dirname,join} from 'node:path';
 import {configuredHosts} from '../src/history/hosts.ts';
 import {receiveHistory} from '../src/history/ssh.ts';
 import {writeFrame} from '../src/binary-frames.ts';
+import {chatCommand} from '../integrations/chat-command.ts';
+import {retainHostIO} from '../integrations/host-io.ts';
+import {ChatSelections} from '../src/chat-pull.ts';
 
 let root:string,home:string;
 const node=process.env.CAPSULE_NODE24??Bun.which('node')!;
@@ -35,6 +38,51 @@ function log(profile:string,text:string){
     {type:'message',id:'a',message:{role:'user',content:text}},
     {type:'message',id:'b',message:{role:'toolResult',content:'HIDDEN'}}].map(x=>JSON.stringify(x)+'\n').join(''));
 }
+
+test('Pi and DSH show SSH choices without collecting or sending a history notice until a scope is chosen',async()=>{
+  const original={HOME:process.env.HOME,CAPSULE_HOME:process.env.CAPSULE_HOME,PATH:process.env.PATH};
+  const bin=join(root,'bin'),state=join(home,'.capsule'),calls=join(home,'calls');
+  mkdirSync(bin);
+  const hosts=Array.from({length:23},(_,i)=>'box-'+(i+1));
+  writeFileSync(join(home,'.ssh','config'),'Host '+hosts.join(' ')+'\n  HostName private.example.invalid\n');
+  writeFileSync(join(bin,'ssh'),'#!'+shell+'\nwhile [ "$1" != -- ]; do shift; done\necho "$2" >> "$HOME/calls"\nexit 255\n',{mode:0o700});
+  log(home,'local question');
+  Object.assign(process.env,{HOME:home,CAPSULE_HOME:state,PATH:bin});
+  const release=retainHostIO();
+  try{
+    for(const harness of ['pi','dsh'] as const){
+      const notices:string[]=[];
+      const run=(text:string)=>chatCommand(text,{harness,cwd:root,id:'test',session:'',selections:new ChatSelections(),
+        help:'help',activeTools:async()=>[],historyNotice:notice=>notices.push(notice),
+        capture:async()=>{throw new Error('Unexpected capture');},activate:async()=>({accepted:false,text:''})});
+      const list=await run('recall');
+      expect(list).toBe(await run('recall --list-hosts'));
+      expect(list).toContain('box-23');
+      expect(list).toContain('/cap recall --host box-1 --host box-2');
+      expect(list).not.toContain('private.example.invalid');
+      expect(list).not.toContain('local question');
+      await expect(run('recall --host box-1 --all-hosts')).rejects.toThrow('Usage');
+      await expect(run('recall --host box-1 --host bad*')).rejects.toThrow('Usage');
+      expect(notices).toHaveLength(0);
+      expect(existsSync(calls)).toBeFalse();
+      expect(existsSync(join(state,'history'))).toBeFalse();
+      const result=await run('recall --host box-23 --host box-3');
+      expect(result).toContain('box-23');
+      expect(result).not.toContain('box-1');
+      expect(notices).toHaveLength(1);
+      expect(readFileSync(calls,'utf8').trim().split('\n').sort()).toEqual(['box-23','box-3']);
+      rmSync(calls);
+      rmSync(join(state,'history'),{recursive:true});
+    }
+  }finally{
+    release();
+    for(const [key,value] of Object.entries(original)){
+      if(value===undefined)delete process.env[key];
+      else process.env[key]=value;
+    }
+  }
+});
+
 test('packaged CLI sends its reader to Node and Bun, keeps partial results and never logs remote diagnostics',()=>{
   const bin=join(root,'bin'),remote=join(root,'remote');
   mkdirSync(bin);
@@ -55,6 +103,7 @@ test('packaged CLI sends its reader to Node and Bun, keeps partial results and n
     'set -eu',
     'case "$*" in *-oBatchMode=yes*-oStrictHostKeyChecking=yes*) ;; *) exit 91 ;; esac',
     'while [ "$1" != -- ]; do shift; done',
+    'echo "$2" >> "$ROOT/contacted"',
     'case "$2" in denied) echo "Permission denied HIDDEN" >&2; exit 255 ;; offline) exit 255 ;; peer|laptop|missing|nvm) ;; *) exit 92 ;; esac',
     'export HOME="$ROOT/remote" PATH="$ROOT/$2"',
     'if [ "$2" = nvm ]; then export HOME="$ROOT/nvm-user"; fi',
@@ -63,10 +112,28 @@ test('packaged CLI sends its reader to Node and Bun, keeps partial results and n
   ].join('\n'),{mode:0o700});
   const run=(...args:string[])=>spawnSync(node,[join(import.meta.dir,'../lib/cli.js'),'recall','--json',...args],{
     cwd:home,env:{HOME:home,PATH:bin,ROOT:root,SHELL:shell,CAPSULE_NO_UPDATE_CHECK:'1'},encoding:'utf8',timeout:12000});
-  const local=run('--local');
-  expect(local.status,local.stderr).toBe(0);
-  expect(JSON.parse(local.stdout).sources).toHaveLength(1);
-  const all=run();
+  const contacted=join(root,'contacted');
+  const listed=run('--list-hosts');
+  expect(listed.status,listed.stderr).toBe(0);
+  expect(JSON.parse(listed.stdout).hosts.slice(0,5)).toEqual(['peer','laptop','denied','offline','missing']);
+  for(const flags of [['--host','peer','--host=bad*'],['--host','peer','--all-hosts'],['--local','--all-hosts'],
+    ['--list-hosts','--host','peer'],['--list-hosts','--local'],['--list-hosts','--all-hosts'],
+    ['export','--all-hosts'],['export','--list-hosts']]){
+    expect(run(...flags).status,flags.join(' ')).not.toBe(0);
+  }
+  expect(existsSync(join(home,'.capsule','history'))).toBeFalse();
+  for(const flags of [[],['--local']]){
+    const local=run(...flags);
+    expect(local.status,local.stderr).toBe(0);
+    expect(JSON.parse(local.stdout).sources).toHaveLength(1);
+  }
+  expect(existsSync(contacted)).toBeFalse();
+  const selected=run('--host','peer','--host=laptop','--host','PEER');
+  expect(selected.status,selected.stderr).toBe(0);
+  expect(JSON.parse(selected.stdout)).toMatchObject({status:'complete',complete:3,
+    sources:[{source:'local'},{source:'ssh:peer'},{source:'ssh:laptop'}]});
+  expect(readFileSync(contacted,'utf8').trim().split('\n').sort()).toEqual(['laptop','peer']);
+  const all=run('--all-hosts');
   expect(all.status,all.stderr).toBe(0);
   const receipt=JSON.parse(all.stdout);
   expect(receipt,all.stdout).toMatchObject({status:'partial',complete:3,partial:0});
