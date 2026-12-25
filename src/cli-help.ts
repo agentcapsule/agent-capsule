@@ -221,7 +221,7 @@ const helpSpecs: Record<string, CommandHelp> = {
   },
   sessions: {
     summary: 'List recent main sessions at this workspace and linked worktree roots.',
-    usage: [listOnly?'cap sessions [-a] [<harness>]':'cap sessions [-a] [<harness>] [-i]'],
+    usage: [listOnly?'cap.cmd sessions [-a] [<harness>] [--remember]':'cap sessions [-a] [<harness>] [-i]'],
     options: [
       ['-a, --all', 'Search all projects instead of the current project'],
       sourceOption,
@@ -235,7 +235,7 @@ const helpSpecs: Record<string, CommandHelp> = {
       jsonOption,
     ],
     environment: [
-      ...(listOnly?[]:[['CAPSULE_HOME', 'Stores session list numbering (default ~/.capsule)'] as Row]),
+      ['CAPSULE_HOME', 'Stores session list numbering (default ~/.capsule)'],
       ['T3CODE_HOME','T3 Code profile root (default ~/.t3)']],
     examples: ['cap sessions', 'cap sessions -a -n 50', 'cap sessions --harness codex --grep login'],
     notes: [

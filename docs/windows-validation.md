@@ -5,6 +5,12 @@ Use the [CI workflow](../.github/workflows/ci.yml) for a repeatable assessment.
 Record the commit, runner image, Node version, failed steps and skipped tests.
 Only compare runs of the same commit when checking for intermittent failures.
 
+The 1.4 CLI keeps plain Windows session listings read-only. Verify that a fresh
+profile has no `store` or `recent` directory after `cap.cmd sessions`. To use
+numbers, run `cap.cmd sessions --remember` and confirm the row in that list.
+Check that a later plain listing leaves the remembered selection untouched.
+An explicit session ID can also be used without remembering a list.
+
 ## Automated coverage
 
 | Environment | Evidence required |

@@ -4,6 +4,14 @@ import {join} from 'node:path';
 import {relocateBuiltinPaths} from '../src/tool-paths.ts';
 import {workspacePath} from '../src/workspace-mode.ts';
 import {assertName} from '../src/store.ts';
+import {sourceLabelPath} from '../scripts/build-label.ts';
+
+test('Bun source labels keep drive roots when the checkout and runtime are on different volumes',()=>{
+  expect(sourceLabelPath('../../../C:/依赖 A/project.ts','win32')).toBe('C:/依赖 A/project.ts');
+  expect(sourceLabelPath('..\\..\\D:\\src\\index.ts','win32')).toBe('D:\\src\\index.ts');
+  expect(sourceLabelPath('../../other/index.ts','win32')).toBe('../../other/index.ts');
+  expect(sourceLabelPath('../C:/src/index.ts','linux')).toBe('../C:/src/index.ts');
+});
 
 test('portable bindings use source and receiver syntax independently',()=>{
   const windows='D:\\Work A', unix='/projects/目标';

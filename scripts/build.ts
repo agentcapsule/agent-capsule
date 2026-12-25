@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join, relative, isAbsolute } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {ensureRuntimes, runtimePins} from './runtime-setup.ts';
+import {sourceLabelPath} from './build-label.ts';
 
 const root = resolve(import.meta.dir, '..');
 const out = join(root, 'lib');
@@ -53,7 +54,7 @@ for (const harness of ['pi', 'dsh']) {
   if (!result.success) throw new AggregateError(result.logs, 'Extension build failed');
   let text = await result.outputs[0].text();
   text = text.replace(/^\/\/ (.+\.[cm]?[jt]s)$/gm, (line, label: string) => {
-    const absolute = resolve(process.cwd(), label);
+    const absolute = resolve(process.cwd(), sourceLabelPath(label));
     for (const [directory, prefix] of [[root, ''], [resolve(sourceRoot), `@deepseek-ai/deepseek-harness@${sourceRevision.slice(0, 7)}/`]]) {
       const local = relative(directory, absolute);
       if (local && !local.startsWith('..') && !isAbsolute(local)) return `// ${prefix}${local.split('\\').join('/')}`;

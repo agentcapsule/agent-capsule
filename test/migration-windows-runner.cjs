@@ -47,6 +47,8 @@ try{
     }finally{fs.closeSync(fd);}
   }
   assert.equal(listed.sessions[0]?.id,id,JSON.stringify(listed));
+  // A read-only query must not silently change an explicitly remembered list.
+  assert.equal(run(['sessions','--grep','no-such-session']).sessions.length,0);
   const receipt=run(['save','1','-t','demo','-w','used','-I','dir\\中文.md','-o',archive]);
   assert.ok(existsSync(archive));
   assert.match(receipt.openCommand,/cap\.cmd load .*A''s\.capsule' --to codex/);
@@ -60,6 +62,21 @@ try{
   const isolated=run(['load',only.image,'--to','codex','--isolated-state','--into',join(root,'isolated')]);
   assert.ok(existsSync(isolated.session));
   assert.ok(!existsSync(join(isolated.workspace,'dir','中文.md')));
+  // Exercise 1.4 collection selection, archive delivery and per-member receipts.
+  const second=randomUUID(),collection=join(root,'two sessions.capsule');
+  writeFileSync(session.replace(id,second),original.replaceAll(id,second).replaceAll('继续项目','第二条会话'));
+  assert.equal(run(['sessions','--remember']).sessions.length,2);
+  const pair=run(['save','1,2','-t','pair','-w','none','-s','none','-o',collection]);
+  const received=run(['load',collection,'--to','claude','--isolated-state','--into',join(root,'pair')]);
+  assert.equal(received.image,pair.image);
+  assert.equal(received.sessionCount,2);
+  assert.equal(new Set(received.restored.map(row=>row.sessionId)).size,2);
+  for(const row of received.restored){
+    assert.match(row.resume,/CLAUDE_CONFIG_DIR/);
+    assert.ok(row.resume.includes(row.sessionId));
+  }
+  const logs=received.restored.map(row=>readFileSync(row.session,'utf8'));
+  for(const message of ['继续项目','第二条会话'])assert.equal(logs.filter(log=>log.includes(message)).length,1);
   // Receive with an empty store and empty native profiles.
   const receiver=join(root,"目标 O'Brien");
   mkdirSync(receiver);

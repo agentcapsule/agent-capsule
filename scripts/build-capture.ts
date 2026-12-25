@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 import { projectionSources } from '../src/projection-sources.ts';
+import {sourceLabelPath} from './build-label.ts';
 
 const project = resolve(import.meta.dir, '..');
 const out = join(project, 'lib');
@@ -74,7 +75,7 @@ function sourcePath(input:string, file:string){
 
 function labels(text: string, input: string, prefix: string): string {
   return text.replace(/^\/\/ (.+\.[cm]?[jt]s)$/gm, (line, source: string) => {
-    const path = sourcePath(input, resolve(source));
+    const path = sourcePath(input, resolve(sourceLabelPath(source)));
     return path ? `// ${prefix}${path}` : line;
   });
 }
