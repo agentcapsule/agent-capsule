@@ -10,6 +10,7 @@ import {importSessions} from '../src/history/transfer.ts';
 import {digest,type Message} from '../src/history/messages.ts';
 import {DatabaseSync} from '../src/sqlite.ts';
 import type {Session} from '../src/history/read.ts';
+import {expectHistoryPermissions} from './history-permissions.ts';
 
 let home:string;
 beforeEach(()=>{home=mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'history-search-'));});
@@ -82,7 +83,7 @@ test('indexes UTF-8 messages by date, role and project and verifies literal hits
   expect(search('',{session:pick.id,limit:'2',offset:'2'}).items.map(row=>row.line)).toEqual([3,4]);
   expect(search('',{limit:'1'}).nextOffset).toBe(1);
   expect(search('',{offset:1}).nextOffset).toBeNull();
-  expect(statSync(join(root(),'index.sqlite')).mode&0o777).toBe(0o600);
+  expectHistoryPermissions(join(root(),'index.sqlite'),0o600);
   expect(readFileSync(join(root(),'index.sqlite')).includes(Buffer.from('选择分支 ... 选择目录'))).toBeFalse();
 });
 

@@ -1,8 +1,8 @@
 import {realpathSync,statSync} from 'node:fs';
 import {harnessDialects} from './harnesses/tool-catalog.ts';
-import {isAbsolute,relative,resolve} from 'node:path';
+import {relative,resolve,sep,win32} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {inside,relocateText} from './paths.ts';
+import {inside,mappedPath,pathDialect} from './paths.ts';
 import type {Harness,RecordValue} from './types.ts';
 
 export interface ToolPathBindings {
@@ -15,6 +15,9 @@ export interface ToolPathBindings {
 export function relocateBuiltinPaths(source:Harness,name:string,args:RecordValue,cwd:string,bindings:ToolPathBindings):
   {args:RecordValue;audit:string[];unavailable?:string} {
   const fields=harnessDialects[source].pathFields(name);
+  const origin=bindings.sourceCwd??cwd;
+  const dialect=pathDialect(origin);
+  const within=(root:string,path:string)=>mappedPath(path,[[root,root]])!==undefined;
   let result=args;
   const audit:string[]=[];
   for(const key of fields){
@@ -25,19 +28,20 @@ export function relocateBuiltinPaths(source:Harness,name:string,args:RecordValue
       path=path.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g,' ');
       if(path.startsWith('@'))path=path.slice(1);
     }
-    const homeRelative=path==='~'||path.startsWith('~/');
+    const homeRelative=path==='~'||path.startsWith('~/')||dialect===win32&&path.startsWith('~\\');
     if(homeRelative){
       if(!bindings.sourceHome)return{args,audit,unavailable:'Source home binding was not captured; historical home-relative tool path is not executable in the target.'};
-      path=resolve(bindings.sourceHome,path==='~'?'.':path.slice(2));
-      if(!bindings.pathMappings?.some(([root])=>inside(root,path)))return{args,audit,unavailable:'Source home-relative tool path is outside the captured workspace/resources; target HOME was not substituted.'};
+      path=dialect.resolve(bindings.sourceHome,path==='~'?'.':path.slice(2));
+      if(!bindings.pathMappings?.some(([root])=>within(root,path)))return{args,audit,unavailable:'Source home-relative tool path is outside the captured workspace/resources; target HOME was not substituted.'};
     }
-    if(source==='pi'&&path.startsWith('file://'))path=fileURLToPath(path);
-    const absolute=isAbsolute(path)?resolve(path):resolve(bindings.sourceCwd??cwd,path);
-    if(bindings.sourceHome&&inside(bindings.sourceHome,absolute)
-      &&!bindings.pathMappings?.some(([from,to])=>inside(from,absolute)||inside(to,absolute))){
+    if(source==='pi'&&path.startsWith('file://'))path=fileURLToPath(path,{windows:dialect===win32});
+    const targetPath=bindings.pathMappings?.some(([,to])=>within(to,path));
+    const absolute=targetPath?path:dialect.resolve(origin,path);
+    if(bindings.sourceHome&&within(bindings.sourceHome,absolute)
+      &&!bindings.pathMappings?.some(([from,to])=>within(from,absolute)||within(to,absolute))){
       return{args,audit,unavailable:'Historical tool path is inside the source home but outside captured workspace/resources; no target home path was substituted.'};
     }
-    const mapped=relocateText(absolute,bindings.pathMappings??[]);
+    const mapped=mappedPath(absolute,bindings.pathMappings??[])??absolute;
     if(mapped!==original){
       if(result===args)result={...args};
       result[key]=mapped;
@@ -60,13 +64,13 @@ export function usedWorkspacePaths(workspace:string,messages:Iterable<RecordValu
       if(![workspace,root,alias].some(base=>base && inside(base,absolute)))return;
       if(stored){
         const base=alias&&inside(alias,absolute)?alias:root;
-        const path=relative(base,absolute);
+        const path=relative(base,absolute).split(sep).join('/');
         if(stored.has(path))paths.add(path);
         return;
       }
       const actual=realpathSync(absolute);
       if(!inside(root,actual)||!statSync(actual).isFile())return;
-      const local=relative(root,actual);
+      const local=relative(root,actual).split(sep).join('/');
       if(local.split('/').some(part=>part.toLowerCase()==='.git'))return;
       paths.add(local);
     }catch{/* A referenced file may have been removed or may be inaccessible. */}

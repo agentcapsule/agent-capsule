@@ -26,10 +26,22 @@ function* descriptorChunks(descriptor: number, io?: StatCacheStats): Generator<B
   }
 }
 
+function matchesPath(path:string,handle:BigIntStats,expected:BigIntStats){
+  if(sameFileStat(handle,expected))return true;
+  if(process.platform!=='win32' || !expected.isFile())return false;
+  // Some Windows volumes report different metadata by name and by handle.
+  // Verify both observations in their original domains before accepting.
+  const check=openSync(path,'r');
+  try{
+    return sameFileStat(handle,fstatSync(check,{bigint:true})) &&
+      sameFileStat(expected,lstatSync(path,{bigint:true}));
+  }finally{closeSync(check);}
+}
+
 function unchanged(path: string, descriptor: number, before: BigIntStats) {
   const after = fstatSync(descriptor, {bigint: true});
   const current = lstatSync(path, {bigint: true});
-  if (!sameFileStat(before, after) || !sameFileStat(after, current) || !current.isFile()) throw new Error(`File changed during capture ${path}`);
+  if (!sameFileStat(before, after) || !current.isFile() || !matchesPath(path,after,current)) throw new Error(`File changed during capture ${path}`);
 }
 
 function utf8(source: Iterable<Uint8Array>): boolean {
@@ -96,7 +108,7 @@ export function hashFile(path: string, expected?:BigIntStats, io?:StatCacheStats
   try {
     const before = fstatSync(descriptor, {bigint: true});
     if (!before.isFile()) throw new Error(`Expected regular file ${path}`);
-    if (expected && !sameFileStat(expected,before)) throw new Error(`File changed during capture ${path}`);
+    if (expected && !matchesPath(path,before,expected)) throw new Error(`File changed during capture ${path}`);
     const digest = createHash('sha256');
     let observed=0;
     for (const bytes of descriptorChunks(descriptor,io)) {
@@ -126,7 +138,7 @@ export function snapshotFile(store: Pick<Store, 'put'>, path: string, report: Co
   try {
     const before = fstatSync(descriptor, {bigint: true});
     if (!before.isFile()) throw new Error(`Expected regular file ${path}`);
-    if (options.expected && !sameFileStat(options.expected,before)) throw new Error(`File changed during capture ${path}`);
+    if (options.expected && !matchesPath(path,before,options.expected)) throw new Error(`File changed during capture ${path}`);
     // For the bounded same-tick proof, classification, sanitization and the raw
     // digest must refer to exactly the same bytes even on a coarse-clock disk.
     const readExactly = () => {
@@ -168,7 +180,7 @@ export function snapshotFile(store: Pick<Store, 'put'>, path: string, report: Co
     for (const chunk of contentDefinedChunks(source)) chunks.push(store.put(chunk));
     unchanged(path, descriptor, before);
     if (captured && options.sourceWitness) options.sourceWitness.sha256=createHash('sha256').update(captured).digest('hex');
-    return {kind: 'file', mode: Number(before.mode & 0o777n), chunks};
+    return {kind: 'file', mode: Number(before.mode & (process.platform==='win32'?0o600n:0o777n)), chunks};
   } finally { closeSync(descriptor); }
 }
 

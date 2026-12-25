@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve, sep, dirname, join } from 'node:path';
+import { isAbsolute, relative, resolve, sep, dirname, join, win32, posix } from 'node:path';
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import type { Json, RecordValue } from './types.ts';
 import {quotedPemMarker} from './pem-markers.ts';
@@ -10,6 +10,7 @@ export function inside(root: string, path: string): boolean {
 
 // Preserve the component order: a symlink before ".." can change its meaning.
 function absoluteLinkTail(boundary:string,root:string,target:string):string|undefined {
+  if(sep==='\\')target=target.replaceAll('/','\\');
   for(const spelling of [boundary,resolve(root)]){
     if(target===spelling)return '';
     const prefix=spelling.endsWith(sep)?spelling:spelling+sep;
@@ -18,13 +19,14 @@ function absoluteLinkTail(boundary:string,root:string,target:string):string|unde
 }
 
 export function portableLinkTarget(root:string,path:string,target:string):string|undefined {
-  if(!isAbsolute(target))return target;
+  if(!isAbsolute(target))return target.split(sep).join('/');
   const tail=absoluteLinkTail(realpathSync(root),root,target);
   if(tail===undefined)return;
-  return [relative(dirname(path),root),tail].filter(Boolean).join(sep) || '.';
+  return [relative(dirname(path),root),tail].filter(Boolean).join(sep).split(sep).join('/') || '.';
 }
 
 export function containedLink(root: string, path: string, target: string): boolean {
+  if(sep==='\\')target=target.replaceAll('/','\\');
   const boundary = realpathSync(root);
   let current = join(boundary, relative(resolve(root), dirname(path)));
   let pending = target.split(sep);
@@ -47,7 +49,7 @@ export function containedLink(root: string, path: string, target: string): boole
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
       if (symbolic) {
         if (++expansions > 40) throw new Error('Cyclic symbolic link');
-        const nested = readlinkSync(next);
+        const nested = readlinkSync(next).split('/').join(sep);
         if (isAbsolute(nested)) {
           const tail=absoluteLinkTail(boundary,root,nested);
           if(tail===undefined)return false;
@@ -72,6 +74,26 @@ export function assertContainedLink(root: string, path: string, target: string):
   if (!containedLink(root,path,target)) throw new Error('Symbolic link escapes destination');
 }
 
+// The source OS can differ from the machine doing the restore. Only apply
+// path semantics to structured fields. Prose and command bodies stay textual.
+export function pathDialect(path:string){
+  return /^(?:[a-z]:[\\/]|\\\\)/i.test(path)?win32:posix;
+}
+export function mappedPath(path:string,mappings:[string,string][]):string|undefined {
+  const source=pathDialect(path);
+  if(!source.isAbsolute(path))return;
+  for(const [from,to] of [...mappings].sort((a,b)=>b[0].length-a[0].length)){
+    if(pathDialect(from)!==source||!source.isAbsolute(from))continue;
+    const tail=source.relative(from,path);
+    if(tail==='..'||tail.startsWith('..'+source.sep)||source.isAbsolute(tail))continue;
+    if(!tail)return to;
+    const target=pathDialect(to);
+    const parts=tail.split(source.sep);
+    if(target===win32 && parts.some(part=>/[\\:]/.test(part)))return;
+    return target.join(to,...parts);
+  }
+}
+
 export function relocateText(text: string, mappings: [string, string][]): string {
   const ordered = [...mappings].sort((a, b) => b[0].length - a[0].length);
   if (!ordered.length) return text;
@@ -88,6 +110,10 @@ export function relocate(value: Json, mappings: [string, string][]): Json {
   if (Array.isArray(value)) return value.map(item => relocate(item, mappings));
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => {
+      if(typeof item==='string' && /^(cwd|workdir|file_?path|path|workspace|project_?dir)$/i.test(key)){
+        const path=mappedPath(item,mappings);
+        if(path!==undefined)return [key,path];
+      }
       if (key === 'arguments' && typeof item === 'string') {
         try {
           const parsed = JSON.parse(item) as Json;

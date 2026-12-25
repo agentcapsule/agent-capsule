@@ -275,7 +275,10 @@ export function snapshotTree(store: Store, root: string, report: TreeReport, sco
     const after = prefix ? lstatSync(directory,{bigint:true}) : statSync(directory,{bigint:true});
     if (!after.isDirectory() || !sameFileStat(directoryStat,after)) throw new Error(`Directory changed during capture ${directory}`);
     if (prefix) allocations?.set(prefix,total);
-    return store.putJson({kind:'tree', mode:Number(directoryStat.mode & 0o777n), entries} satisfies TreeNode);
+    // The synthetic Windows directory mode (often 0666) is not traversable
+    // on Unix. A private directory is the portable default for an NTFS ACL.
+    const mode=process.platform==='win32'?0o700:Number(directoryStat.mode & 0o777n);
+    return store.putJson({kind:'tree', mode, entries} satisfies TreeNode);
   };
   const tree=visit(absoluteRoot);
   if(policy && !include){
@@ -335,8 +338,14 @@ export function restoreTree(store: Store, treeId: string, root: string, mappings
       if (!Number.isInteger(tree.mode) || tree.mode < 0 || tree.mode > 0o777) throw new Error('Invalid directory mode');
       modes.push([directory,tree.mode]);
     }
+    const names=process.platform==='win32'?new Set<string>():undefined;
     for (const entry of tree.entries) {
       assertName(entry.name);
+      if(names){
+        const key=entry.name.toUpperCase();
+        if(names.has(key))throw new Error('Duplicate Windows tree entry: '+entry.name);
+        names.add(key);
+      }
       const path = join(directory, entry.name);
       if (!inside(root, path)) throw new Error('Tree path escapes destination');
       if (entry.kind === 'tree') visit(entry.id!, path);
@@ -354,7 +363,12 @@ export function restoreTree(store: Store, treeId: string, root: string, mappings
   // All regular files exist before links become visible.
   for (const link of links) {
     if (existsSync(link.path)) throw new Error('Duplicate symbolic link');
-    symlinkSync(link.target, link.path);
+    try{symlinkSync(link.target, link.path);}
+    catch(error){
+      if(process.platform==='win32' && (error as NodeJS.ErrnoException).code==='EPERM')
+        throw new Error('Windows denied symbolic link creation. Restore on a volume with symbolic link support and permission, or use WSL2.',{cause:error});
+      throw error;
+    }
   }
   for (const link of links) assertContainedLink(root, link.path, link.target);
   if (!deferredModes) for (const [path,mode] of modes.reverse()) chmodSync(path,mode);

@@ -126,6 +126,9 @@ test('capture rejects pathname replacement while its original descriptor remains
       changed = true;
       const replacement = join(root, 'replacement.bin');
       randomFile(replacement, 2 * 1024 * 1024);
+      // Windows refuses to replace an open target directly. Move the original
+      // aside first so the reader still holds it while the name is reused.
+      if(process.platform==='win32')renameSync(path,join(root,'old.bin'));
       renameSync(replacement, path);
     }
     return id;

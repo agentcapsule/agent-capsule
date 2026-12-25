@@ -8,6 +8,8 @@ import { dirname, join } from 'node:path';
 import {appendJournal,createJournal,flushJournal,journalPath,journalStillEndsAt,readJournal,type Journal} from './graph-journal.ts';
 import {encodeTail, loadTail, tailName, TailReader, writeTail, type Tail} from './graph-tail.ts';
 import { DatabaseSync, sqliteBlob } from './sqlite.ts';
+import {onStoreIdle} from './store-activity.ts';
+import {statForHandle} from './session-io.ts';
 
 export interface VerifiedGraph {
   readonly root: string;
@@ -26,7 +28,7 @@ function fileStamp(path: string): string {
 }
 const database = (root: string) => join(root, '.graph-v1.sqlite');
 const marker = (root: string) => join(root, '.graph-v1.stamp');
-const connections = new Map<string, { stamp:string; sql:SqlSealReader; revision:string; view:SealReader; journal?:Journal }>();
+const connections = new Map<string, { stamp:string; sql:SealReader; revision:string; view:SealReader; journal?:Journal }>();
 const localFlushes = new Map<string,{epoch:string; digest:string}>();
 function rememberFlush(root:string, epoch:string, digest:string) {
   if (localFlushes.size>=16) localFlushes.delete(localFlushes.keys().next().value!);
@@ -35,8 +37,7 @@ function rememberFlush(root:string, epoch:string, digest:string) {
 const hierarchy = 'WITH RECURSIVE chain(id) AS (SELECT ? UNION ALL SELECT g.base FROM roots g JOIN chain c ON c.id=g.id WHERE g.base IS NOT NULL)';
 function forget(root: string) {
   const existing = connections.get(root);
-  // Graph iterators can outlive an individual request (streaming downloads).
-  // SQLite closes the old read-only handle at GC once all live readers finish.
+  if(existing?.sql instanceof WindowsSealReader)existing.sql.release();
   if (existing) connections.delete(root);
 }
 function tailFiles(root:string):string[] {
@@ -178,13 +179,63 @@ class SqlSealReader {
   }
 }
 
+function openSql(root:string) {
+  const db=new DatabaseSync(database(root));
+  try {
+    db.exec('PRAGMA busy_timeout=30000; PRAGMA query_only=ON');
+    return {db,reader:new SqlSealReader(db)};
+  } catch(error) {db.close();throw error;}
+}
+
+// Windows prevents deleting an open database. Cache statements inside the
+// store operation, never in a long-lived graph view. A download iterator can
+// outlive the operation, so it owns its connection until return()/completion.
+class WindowsSealReader implements SealReader {
+  private active?:ReturnType<typeof openSql>;
+  constructor(private root:string,private stamp:string){}
+  release=()=>{
+    this.active?.db.close();
+    this.active=undefined;
+  };
+  private open(){
+    if(fileStamp(database(this.root))!==this.stamp)throw new Error('Graph seal changed during read');
+    return openSql(this.root);
+  }
+  private read<T>(query:(reader:SqlSealReader)=>T):T {
+    if(this.active)return query(this.active.reader);
+    const sql=this.open();
+    const shared=onStoreIdle(this.root,this.release);
+    if(shared)this.active=sql;
+    try{return query(sql.reader);}
+    finally{if(!shared)sql.db.close();}
+  }
+  hasCopy(id:string){return this.read(r=>r.hasCopy(id));}
+  fileVerified(id:string){return this.read(r=>r.fileVerified(id));}
+  filesVerified(ids:Iterable<string>){return this.read(r=>r.filesVerified(ids));}
+  role(base:string|undefined,kind:string,id:string){return this.read(r=>r.role(base,kind,id));}
+  inheritedRoleIds(base:string,kind:string,ids:readonly string[]){return this.read(r=>r.inheritedRoleIds(base,kind,ids));}
+  path(id:string,loose:string){return this.read(r=>r.path(id,loose));}
+  audit(){return this.read(r=>r.audit());}
+  graph(root:string):VerifiedGraph|undefined {
+    const size=this.read(r=>r.graph(root)?.size);
+    if(size===undefined)return;
+    const owner=this;
+    return {root,size,has:id=>owner.read(r=>!!r.graph(root)?.has(id)),
+      *ids(base){
+        const sql=owner.open();
+        try{yield* sql.reader.graph(root)!.ids(base);}
+        finally{sql.db.close();}
+      }};
+  }
+}
+
 function stream(path: string, consume: (part: Buffer) => void) {
   const fd = openSync(path, 'r');
   try {
     const before = fstatSync(fd, { bigint: true });
     const buffer = Buffer.allocUnsafe(256 * 1024);
     for (let n; (n = readSync(fd, buffer, 0, buffer.length, null)) !== 0;) consume(buffer.subarray(0, n));
-    const after = statSync(path, { bigint:true });
+    const after = statForHandle(path);
     if (before.ino !== after.ino || before.dev !== after.dev || before.ctimeNs !== after.ctimeNs || before.size !== after.size)
       throw new Error('CAS object changed during sealing');
   } finally { closeSync(fd); }
@@ -215,7 +266,7 @@ export function readSeal(root: string): SealReader | undefined {
       if (linked) {
         digest=prefix.toString('ascii',0,64);
         if (prefix[64]!==10 || !/^[a-f0-9]{64}$/.test(digest)) return;
-        const alias=statSync(join(root,tailName+'.'+digest),{bigint:true});
+        const alias=statForHandle(join(root,tailName+'.'+digest));
         if (alias.dev!==st.dev || alias.ino!==st.ino) return;
       } else {
         const [expected, legacyDigest, extra]=prefix.toString('utf8').split('\n');
@@ -239,11 +290,8 @@ export function readSeal(root: string): SealReader | undefined {
     if (file && revision!==key+fileStamp(file)) return;
     let sql=cached?.stamp===stamp ? cached.sql : undefined;
     if (!sql) {
-      const db=new DatabaseSync(database(root));
-      try {
-        db.exec('PRAGMA busy_timeout=30000; PRAGMA query_only=ON');
-        sql=new SqlSealReader(db);
-      } catch(error) {db.close();throw error;}
+      if(cached)forget(root);
+      sql=process.platform==='win32'?new WindowsSealReader(root,stamp):openSql(root).reader;
     }
     const view=tail ? new TailReader(sql,tail,(journal?.digest ?? digest)!,fileStamp) : sql;
     if (!cached && connections.size>=16) forget(connections.keys().next().value!);
@@ -306,7 +354,9 @@ function publishStamp(root:string, value:string, durable:boolean, tailFile?:stri
       } finally {closeSync(fd);}
     }
     renameSync(temp,marker(root));
-    if (durable) {
+    // Windows cannot fsync a directory handle. Keep the file flush above
+    // and the marker checks on reopen, including the immutable tail identity.
+    if (durable && process.platform!=='win32') {
       const dir=openSync(root,'r');
       try {fsyncSync(dir);} finally {closeSync(dir);}
     }

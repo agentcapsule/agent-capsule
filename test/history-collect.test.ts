@@ -6,6 +6,7 @@ import {collectHistory,historyText,SourceError,type Source} from '../src/history
 import {readHistory} from '../src/history/read.ts';
 import {planTree,snapshotTree} from '../src/tree.ts';
 import {Store} from '../src/store.ts';
+import {expectHistoryPermissions} from './history-permissions.ts';
 
 let root:string,home:string,folder:string,local:Source;
 beforeEach(()=>{
@@ -34,8 +35,8 @@ test('the manifest only counts current sessions and never includes text or paths
   const [a,b]=manifest().sessions;
   expect(a.path).not.toBe(b.path);
   const path=join(folder,a.path),previous=join(folder,b.path);
-  expect(statSync(folder).mode&0o777).toBe(0o700);
-  expect(statSync(path).mode&0o777).toBe(0o600);
+  expectHistoryPermissions(folder,0o700);
+  expectHistoryPermissions(path,0o600);
   const original=statSync(path,{bigint:true});
   await collectHistory([remote],home,local);
   expect(statSync(path,{bigint:true}).mtimeNs).toBe(original.mtimeNs);

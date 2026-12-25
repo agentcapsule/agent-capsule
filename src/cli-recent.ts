@@ -1,6 +1,6 @@
 import {savedBoundary} from './save-boundary.ts';
 import {createHash,randomUUID} from 'node:crypto';
-import {fstatSync,mkdirSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,fstatSync,mkdirSync,readFileSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {capsuleHome} from './capsule-paths.ts';
 import {assertSessionProofUnchanged,discoverSessions,freezeSessionSelection,markChangedDuringScan,type DiscoveredSession,type SelectionStamp,type SessionSelectionProof} from './session-discovery.ts';
@@ -31,6 +31,10 @@ function listPath(cwd:string) {
     (process.stdin.isTTY?'tty-'+fstatSync(0).rdev:'');
   const key = createHash('sha256').update(JSON.stringify([cwd,terminal])).digest('hex');
   return {directory, file:join(directory,key + '.json')};
+}
+
+export function hasCliRecent(){
+  return existsSync(listPath(process.cwd()).file);
 }
 
 // Persist only identifiers needed to resolve the exact list printed by this
@@ -80,7 +84,7 @@ export async function cliRecentSelection(number:number,cwd=process.cwd()){
 export async function cliRecentSelections(numbers:Iterable<number>,cwd=process.cwd()){
   let selections:(Selection|null)[];
   try {selections=JSON.parse(readFileSync(listPath(cwd).file,'utf8'));}
-  catch {throw new Error('Run cap sessions in this directory first.');}
+  catch {throw new Error(process.platform==='win32'?'Run cap.cmd sessions --remember in this directory first.':'Run cap sessions in this directory first.');}
   const batches=new Map<string,DiscoveredSession[]>();
   const result:DiscoveredSession[]=[];
   const requested=Array.from(numbers,number=>{

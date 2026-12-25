@@ -23,7 +23,7 @@ const flags:Record<string,string[]>={
   setup:['skills','pi','pi-roam','antigravity','dsh-desktop','dsh-profile'],
   recall:['local','host','list-hosts','all-hosts',...numberedFlags,'output','on-conflict','index'],
   history:historyFlags,
-  sessions:['all','limit','harness','dir','grep','include-internal','pick'],
+  sessions:['all','limit','harness','dir','grep','include-internal','pick','remember'],
   images:['store'],
   image:['store','force'],
   save:[...capture,...archive,'from','share','chat','skills','paths','turns','force','limit','recent'],
@@ -92,6 +92,7 @@ function cliOptions(){
   options.input = {type:'string',short:'i'};
   options.limit = {type:'string',short:'n'};
   options['include-internal'] = {type:'boolean'};
+  options.remember = {type:'boolean'};
   options.browser={type:'boolean'};
   options.web={type:'boolean'};
   // sessions may inspect several directories; every other command accepts one.

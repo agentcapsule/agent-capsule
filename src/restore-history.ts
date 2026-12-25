@@ -2,7 +2,7 @@
 // its native session again. Only session artifacts travel; business files do not.
 import {createHash,randomUUID} from 'node:crypto';
 import {chmodSync,copyFileSync,existsSync,lstatSync,mkdirSync,readlinkSync,readdirSync,realpathSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
-import {dirname,isAbsolute,join,relative,resolve} from 'node:path';
+import {dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {capsuleHome} from './capsule-paths.ts';
 import {hashFile} from './file-stream.ts';
 import {harnessCatalog,isHarness,type Harness} from './harnesses/catalog.ts';
@@ -219,11 +219,13 @@ export function inheritRestoredHistory(spool:CaptureSpool,originalSession:string
   const artifacts=spool.artifactsPath??join(spool.directory,'artifacts');
   makeDirectory(artifacts,artifacts);
   const history=join(artifacts,historyDirectory);makeDirectory(artifacts,history);
-  const earlier=(origin.artifacts??[]).filter(entry=>entry.path===historyDirectory||entry.path.startsWith(historyDirectory+'/'));
+  // Local inventory paths use the host separator, including receipts from older installs.
+  const isEarlier=(entry:Witness)=>entry.path===historyDirectory||entry.path.startsWith(historyDirectory+sep);
+  const earlier=(origin.artifacts??[]).filter(isEarlier);
   // Existing history is copied at the same relative location, rather than nested
   // again for every hop. CAS file objects remain shared between later images.
   for(const entry of earlier)copyWitness(sourceArtifacts,artifacts,entry);
-  const supplemental=(origin.artifacts??[]).filter(entry=>entry.path!==historyDirectory&&!entry.path.startsWith(historyDirectory+'/'));
+  const supplemental=(origin.artifacts??[]).filter(entry=>!isEarlier(entry));
   if(origin.archive||supplemental.length){
     const directory=join(history,origin.image);makeDirectory(artifacts,directory);
     if(origin.archive)copyRegular(join(origin.directory,'source-native.jsonl'),join(directory,'native.jsonl'),origin.archive.sha256,0o600);

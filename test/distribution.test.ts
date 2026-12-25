@@ -24,15 +24,16 @@ function fixture() {
 }
 
 test('distributed tree preserves directory and file permissions, relative links and CRLF bytes',()=>{
-  const {store,image,dir}=fixture();
+  const {store,image,dir,cwd}=fixture();
   const target=new Store(join(dir,'receiver'));
   const receiver=incomingStore(target,image);
   for(const id of validateDistributionGraph(store,image)) receiver.putFile(store.objectPath(id),id);
   expect(publishIncoming(target,image,'main',null).image).toBe(image);
   const recovery=load(target,'main',join(dir,'clone'));
-  expect(lstatSync(join(recovery.workspace,'bin')).mode & 0o777).toBe(0o750);
-  expect(lstatSync(join(recovery.workspace,'bin/check')).mode & 0o777).toBe(0o751);
-  expect(readlinkSync(join(recovery.workspace,'current'))).toBe('bin/check');
+  // Compare what the host actually stores: Windows only implements the writable bit.
+  for(const path of ['bin','bin/check'])
+    expect(lstatSync(join(recovery.workspace,path)).mode & 0o777).toBe(lstatSync(join(cwd,path)).mode & 0o777);
+  expect(readlinkSync(join(recovery.workspace,'current'))).toBe(join('bin','check'));
   expect(readFileSync(join(recovery.workspace,'current'))).toEqual(readFileSync(join(dir,'work/bin/check')));
   expect(recovery.platform.changed).toBe(false);
 });

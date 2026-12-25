@@ -239,7 +239,7 @@ test('DSH migration blocks default, remembered, ID and cached explicit saves of 
     {...rows[2],seq:2}]);
   const cli=(...args:string[])=>spawnSync(process.execPath,[join(import.meta.dir,'../lib/cli.js'),...args,'--dir',f.project,'--json'],{
     encoding:'utf8',cwd:f.project,env:{...process.env,...f.env,HOME:f.home,CAPSULE_HOME:join(f.root,'home')}});
-  const list=cli('sessions','--harness','dsh');
+  const list=cli('sessions','--remember','--harness','dsh');
   expect(list.status,list.stderr).toBe(0);
   expect(JSON.parse(list.stdout).sessions[0]).toMatchObject({id,status:'ready'});
   const save=(...args:string[])=>cli('save',...args,'--harness','dsh','-w','none','-t','before');
@@ -439,7 +439,7 @@ test('Pi discovery resolves the custom sessionDir of each linked worktree',async
     expect(result.status,result.stderr).toBe(0);
     return JSON.parse(result.stdout);
   };
-  expect(run('sessions','pi').sessions).toMatchObject([{workspace:linked,session:path}]);
+  expect(run('sessions','pi','--remember').sessions).toMatchObject([{workspace:linked,session:path}]);
   expect(run('save','1','-w','none','-t','linked').source.session).toBe(path);
   mkdirSync(join(f.project,'.pi'));
   const alias=join(f.project,'alias');

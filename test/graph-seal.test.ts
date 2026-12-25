@@ -4,6 +4,7 @@ import {appendFileSync,closeSync,existsSync,openSync,readdirSync,writeSync,mkdte
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
 import {Store,sync} from '../src/store.ts';
 import {hasVerifiedGraph,verifiedGraph} from '../src/distribution.ts';
 import {validateDistributionGraph} from '../src/graph-admission.ts';
@@ -31,6 +32,26 @@ function fixture(large = false) {
   const first=checkpoint();
   return {root,source,remote,replica,blob,bytes,file,first,checkpoint};
 }
+test('graph iteration survives the end of a store operation and cache turnover',()=>{
+  const {source,first}=fixture();
+  source.publish('main',first);
+  const graph=withStoreActivity(source.root,()=>verifiedGraph(source,first));
+  const ids=graph.ids()[Symbol.iterator]();
+  const firstItem=ids.next();
+  expect(firstItem.done).toBe(false);
+  try{
+    for(let i=0;i<17;i++){
+      const other=fixture();
+      other.source.publish('main',other.first);
+      expect(hasVerifiedGraph(other.source,other.first)).toBe(true);
+    }
+    expect(graph.has(firstItem.value)).toBe(true);
+    let count=1;
+    while(!ids.next().done)count++;
+    expect(count).toBe(graph.size);
+  }finally{ids.return?.();}
+});
+
 test('confirmed ancestry offers exact set differences; same loose corruption is repaired before served or copied',async()=>{
   const f=fixture(), origin=f.source;
   const server=serveRegistry(f.remote,{readToken:'reader',writeToken:'writer',port:0});
@@ -211,6 +232,13 @@ test('a changed delta authority cannot vouch for a removed or corrupt loose obje
   expect(s.readRef('main')).toBe(next);
 });
 
+// Win32 does not report a POSIX terminating signal to the parent. Exit
+// synchronously at the same injection point, without unwinding finally blocks.
+const interrupt=process.platform==='win32'?'process.exit(87)':"process.kill(process.pid,'SIGKILL')";
+function expectInterrupted(child:ReturnType<typeof spawnSync>){
+  if(process.platform==='win32')expect(child.status,String(child.stderr)).toBe(87);
+  else expect({signal:child.signal,error:child.signal==='SIGKILL'?'':child.stderr}).toEqual({signal:'SIGKILL',error:''});
+}
 test('process death on either side of the tail marker switch preserves the prior ref', () => {
   for (const point of ['before','after']) {
     const f=fixture(), s=f.source;
@@ -221,9 +249,9 @@ test('process death on either side of the tail marker switch preserves the prior
       const fs=require('node:fs'), rename=fs.renameSync;
       const marker=process.argv[3], point=process.argv[4];
       fs.renameSync=function(from,to) {
-        if (to===marker && point==='before') process.kill(process.pid,'SIGKILL');
+        if (to===marker && point==='before') ${interrupt};
         const result=rename(from,to);
-        if (to===marker && point==='after') process.kill(process.pid,'SIGKILL');
+        if (to===marker && point==='after') ${interrupt};
         return result;
       };
       require('node:module').syncBuiltinESMExports();
@@ -236,9 +264,9 @@ test('process death on either side of the tail marker switch preserves the prior
     // and SQLite bindings. The hook cuts only the named atomic rename.
     const child=spawnSync(process.env.AGENT_GO_NODE24 ?? process.execPath,
       [...(process.env.AGENT_GO_NODE24?['--experimental-transform-types']:[]),script,
-        resolve(import.meta.dir,'../src/store.ts'),join(s.root,'.graph-v1.stamp'),point,s.root,next,f.first],
+        pathToFileURL(resolve(import.meta.dir,'../src/store.ts')).href,join(s.root,'.graph-v1.stamp'),point,s.root,next,f.first],
       {encoding:'utf8',timeout:10000});
-    expect({signal:child.signal,error:child.signal==='SIGKILL'?'':child.stderr}).toEqual({signal:'SIGKILL',error:''});
+    expectInterrupted(child);
     expect(s.readRef('main')).toBe(f.first);
     expect(hasVerifiedGraph(s,f.first)).toBe(true);
     expect(hasVerifiedGraph(s,next)).toBe(point==='after');
@@ -262,13 +290,13 @@ test('large graph journals recover interrupted appends, detect bit changes and r
     const fs=require('node:fs'), write=fs.writeSync, flush=fs.fdatasyncSync;
     const point=process.argv[3];
     fs.writeSync=function(fd,b,offset,len,pos){
-      if (point==='body' && ArrayBuffer.isView(b) && len===68 && b.readUInt32LE()>0) process.kill(process.pid,'SIGKILL');
+      if (point==='body' && ArrayBuffer.isView(b) && len===68 && b.readUInt32LE()>0) ${interrupt};
       return write.apply(this,arguments);
     };
     fs.fdatasyncSync=function(fd) {
-      if(point==='beforeflush')process.kill(process.pid,'SIGKILL');
+      if(point==='beforeflush')${interrupt};
       const result=flush(fd);
-      if(point==='flushed')process.kill(process.pid,'SIGKILL');
+      if(point==='flushed')${interrupt};
       return result;
     };
     require('node:module').syncBuiltinESMExports();
@@ -277,9 +305,9 @@ test('large graph journals recover interrupted appends, detect bit changes and r
   for (const point of ['body','beforeflush','flushed']) {
     const child=spawnSync(process.env.AGENT_GO_NODE24 ?? process.execPath,
       [...(process.env.AGENT_GO_NODE24?['--experimental-transform-types']:[]),script,
-        resolve(import.meta.dir,'../src/store.ts'),point,s.root,next,prior],
+        pathToFileURL(resolve(import.meta.dir,'../src/store.ts')).href,point,s.root,next,prior],
       {encoding:'utf8',timeout:10000});
-    expect({signal:child.signal,error:child.signal==='SIGKILL'?'':child.stderr}).toEqual({signal:'SIGKILL',error:''});
+    expectInterrupted(child);
     expect(s.readRef('main')).toBe(prior);
     expect(hasVerifiedGraph(s,prior)).toBe(true);
     expect(hasVerifiedGraph(s,next)).toBe(point!=='body');
@@ -337,7 +365,7 @@ test('a cached reader observes another journal publisher even with identical fil
   `);
   const result=spawnSync(process.env.AGENT_GO_NODE24 ?? process.execPath,
     [...(process.env.AGENT_GO_NODE24?['--experimental-transform-types']:[]),script,'reader',
-      resolve(import.meta.dir,'../src'),s.root,f.first,next],{encoding:'utf8',timeout:15000});
+      pathToFileURL(resolve(import.meta.dir,'../src')).href,s.root,f.first,next],{encoding:'utf8',timeout:15000});
   expect({code:result.status,error:result.status===0?'':result.stderr}).toEqual({code:0,error:''});
   expect(s.readRef('main')).toBe(next);
 });

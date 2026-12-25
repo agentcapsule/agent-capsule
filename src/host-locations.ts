@@ -7,8 +7,21 @@ import {harnessCatalog,harnessHome} from './harnesses/catalog.ts';
 import {read} from './integration-files.ts';
 import type {Harness} from './types.ts';
 
+// Only these fixed probes may pass through cmd.exe. Neither paths nor
+// session data are interpolated into its command string.
+export function hostProbe(binary:string,probe:'version'|'codex-index',env:NodeJS.ProcessEnv){
+  const args=probe==='version'?['--version']:['app-server','--listen','stdio://','--disable','apps'];
+  if(process.platform!=='win32'||!/\.(cmd|bat)$/i.test(binary))
+    return {binary,args,options:{env,windowsHide:true}};
+  if(/["\r\n]/.test(binary))throw new Error('Invalid client launcher path');
+  return {binary:process.env.ComSpec||'cmd.exe',
+    args:['/d','/v:off','/s','/c','""%CAPSULE_CLIENT_SHIM%" '+args.join(' ')+'"'],
+    options:{env:{...env,CAPSULE_CLIENT_SHIM:binary},windowsHide:true,windowsVerbatimArguments:true}};
+}
+
 export function hostVersion(path:string){
-  const result = spawnSync(path, ['--version'], { encoding: 'utf8', timeout: 2500, maxBuffer: 32768 });
+  const launch=hostProbe(path,'version',process.env);
+  const result = spawnSync(launch.binary, launch.args, { ...launch.options,encoding: 'utf8', timeout: 2500, maxBuffer: 32768 });
   return result.status === 0 ? (result.stdout + result.stderr).match(/\b\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?\b/)?.[0] : undefined;
 }
 

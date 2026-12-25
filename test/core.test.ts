@@ -188,7 +188,9 @@ describe('content-addressed images', () => {
     expect(readdirSync(f.root)).not.toContain('escaped');
     symlinkSync('.', join(f.workspace, 'x'));
     symlinkSync('x/../outside', join(f.workspace, 'escape'));
-    symlinkSync(f.workspace+'/x/../outside',join(f.workspace,'absolute-escape'));
+    // Win32 canonicalizes an absolute target before storing it, erasing
+    // x/.. . Keep the relative traversal above and a real absolute escape.
+    symlinkSync(process.platform==='win32'?join(f.root,'outside'):f.workspace+'/x/../outside',join(f.workspace,'absolute-escape'));
     expect(saveCapture(f.store,f.capture,f.options).report.skippedExternalSymlinks).toEqual(['absolute-escape','escape']);
     expect(() => saveCapture(f.store,f.capture,{...f.options,strictSymlinks:true})).toThrow('Symbolic link escapes destination');
   });

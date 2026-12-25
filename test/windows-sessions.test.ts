@@ -41,8 +41,16 @@ test('Windows can list and filter local sessions without preparing a migration',
     expect(help).not.toContain('--pick');
     expect(help).not.toContain('save or move');
     expect(run('sessions','-i').stderr).toContain('WSL2');
-    expect(run('save','1').status).toBe(1);
+    const absent=run('save','1');
+    expect(absent.status).toBe(1);
+    expect(absent.stderr).toContain('--remember');
     expect(readFileSync(file,'utf8')).toBe(original);
     for(const folder of ['store','recent'])expect(existsSync(join(capsule,folder))).toBe(false);
+    const remembered=run('sessions','--remember','--grep','evidence','--json');
+    expect(remembered.status,remembered.stderr).toBe(0);
+    expect(JSON.parse(remembered.stdout).sessions[0].id).toBe(result.sessions[0].id);
+    expect(existsSync(join(capsule,'recent'))).toBe(true);
+    expect(existsSync(join(capsule,'store'))).toBe(false);
+    expect(readFileSync(file,'utf8')).toBe(original);
   }finally{rmSync(temp,{recursive:true,force:true});}
 },30000);

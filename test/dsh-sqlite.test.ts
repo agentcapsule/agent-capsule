@@ -61,7 +61,23 @@ function fixture(){
   const run=(...args:string[])=>spawnSync(process.execPath,[join(import.meta.dir,'../lib/cli.js'),...args,'--json'],{
     env:{...process.env,...env,CAPSULE_NO_UPDATE_CHECK:'1'},cwd:project,encoding:'utf8',timeout:15000});
   const cli=(...args:string[])=>run(...args,'--dir',project,'--harness','dsh');
-  return {db,root,project,database,session,add,turn,discover,cli,run};
+  const restore=(input:string,name:string)=>{
+    const args=['--isolated-state','--into',join(root,name)];
+    if(process.platform==='win32'){
+      const unsupported=run('load',input,'--to','dsh',...args);
+      expect(unsupported.status).toBe(1);
+      expect(unsupported.stderr).toContain('WSL2');
+      const result=run('load',input,'--to','codex',...args);
+      expect(result.status,result.stderr).toBe(0);
+      const restored=JSON.parse(result.stdout);
+      expect(readFileSync(restored.session,'utf8')).toContain(name==='copy'?'after migration':'retained');
+      return restored.source.archive;
+    }
+    const result=run('load',input,'dsh',...args);
+    expect(result.status,result.stderr).toBe(0);
+    return JSON.parse(result.stdout).session;
+  };
+  return {db,root,project,database,session,add,turn,discover,cli,run,restore};
 }
 
 test('DSH migration lists one current session and restores both turns from an offline export',()=>{
@@ -79,21 +95,21 @@ test('DSH migration lists one current session and restores both turns from an of
   const history=[...readHistory({HOME:join(f.root,'home')},f.project)];
   expect(history).toHaveLength(1);
   expect(history[0]).toMatchObject({harness:'dsh',gaps:[],messages:[{text:'before migration'},{text:'after migration'}]});
-  const listed=json(f.cli('sessions'));
+  const listed=json(f.cli('sessions','--remember'));
   expect(listed.sessions).toHaveLength(1);
   expect(listed.sessions[0]).toMatchObject({id,status:'ready',session:f.database});
   const numbered=json(f.cli('save','1','-w','none','-t','numbered'));
   const archive=join(f.project,'session.capsule');
   const named=json(f.cli('save',id,'-w','none','-t','named','-o',archive));
   expect(named.image).toBe(numbered.image);
-  const restored=json(f.run('load',archive,'dsh','--isolated-state','--into',join(f.root,'copy')));
-  const rows=readFileSync(restored.session,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+  const rows=readFileSync(f.restore(archive,'copy'),'utf8').trim().split('\n').map(line=>JSON.parse(line));
   expect(rows.filter(row=>row.type==='user/message').map(row=>row.data.content[0].text))
     .toEqual(['before migration','after migration']);
   const stale=f.cli('save','--session',retained,'-w','none','-t','stale');
   expect(stale.status).toBe(1);
   expect(stale.stderr).toContain('SQLite');
-  expect(json(f.run('store','fsck')).refs.stale).toBeUndefined();
+  if(process.platform==='win32')expect(new Store(join(f.root,'home','capsule','store')).readRef('stale')).toBeNull();
+  else expect(json(f.run('store','fsck')).refs.stale).toBeUndefined();
 });
 
 test('DSH SQLite pins one session through WAL commits, numbered selection and capture',async()=>{
@@ -104,7 +120,7 @@ test('DSH SQLite pins one session through WAL commits, numbered selection and ca
   expect(rows.map(row=>[row.id,row.firstMessage])).toEqual([['second','newer'],['first','older']]);
   const chosen=rows[0];
   const proof=JSON.parse(JSON.stringify(freezeSessionSelection(chosen)));
-  const list=f.cli('sessions');
+  const list=f.cli('sessions','--remember');
   expect(list.status,list.stderr).toBe(0);
   expect(JSON.parse(list.stdout).sessions.map((row:any)=>row.id),list.stdout).toEqual(['second','first']);
   f.turn(1,3,'another session advanced');
@@ -136,7 +152,7 @@ test('numbered DSH SQLite saves keep the last submitted question on cancellation
   f.add(2,4,'user/message',{id:'u2',role:'user',source:{kind:'user'},content:[{type:'text',text:'pending'}]});
   for(const state of ['open','aborted']){
     if(state==='aborted')f.add(2,5,'turn/end',{turn:2,reason:{kind:state}});
-    const list=f.cli('sessions');
+    const list=f.cli('sessions','--remember');
     expect(list.status,list.stderr).toBe(0);
     expect(JSON.parse(list.stdout).sessions[0]).toMatchObject({
       id:'active',status:'ready',...(state==='open'?{previousTurn:true,lastMessage:'retained'}:{unanswered:true,lastMessage:'pending'}),
@@ -144,9 +160,7 @@ test('numbered DSH SQLite saves keep the last submitted question on cancellation
     const saved=f.cli('save','1','-w','none','-t',state);
     expect(saved.status,saved.stderr).toBe(0);
     expect(JSON.parse(saved.stdout).notes.join(' ')).toContain(state==='open'?'last completed turn':'last submitted question');
-    const loaded=f.run('load',state,'dsh','--isolated-state','--into',join(f.root,state));
-    expect(loaded.status,loaded.stderr).toBe(0);
-    const native=readFileSync(JSON.parse(loaded.stdout).session,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+    const native=readFileSync(f.restore(state,state),'utf8').trim().split('\n').map(line=>JSON.parse(line));
     const turn=['turn/start','user/message','turn/end'];
     expect(native.map(row=>row.type)).toEqual(['session',...turn,...(state==='open'?[]:turn)]);
     if(state==='aborted'){

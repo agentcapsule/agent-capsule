@@ -1,9 +1,18 @@
 import {randomUUID} from 'node:crypto';
 import {dirname} from 'node:path';
 import {resumeTarget,type RestoredSession} from './restore-receipt.ts';
+import type {Harness} from './types.ts';
+import {powerShellCommand,powerShellWord} from './history/windows.ts';
 
 export function shellWord(value: string): string {
   return /^[A-Za-z0-9_./:-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+export const localWord=process.platform==='win32'?powerShellWord:shellWord;
+export function localLoadCommand(selector:string,store?:string,target?:Harness,alias='cap'){
+  const windows=process.platform==='win32';
+  const receiver=windows?' --to '+(target==='claude'?'claude':'codex'):'';
+  return alias+(windows?'.cmd':'')+' load '+localWord(selector)+(store?' --store '+localWord(store):'')+receiver;
 }
 
 // Keep the two existing JSON shapes: single loads and collection members
@@ -33,6 +42,15 @@ export function resumeCommand(result: RestoredSession, image: string, store: str
     const action='Open '+shellWord(result.workspace)+' in DeepSeek Harness '+profile+' and select '+result.sessionId+' in Sessions.';
     const next=registration.status==='registered'?action:'Waiting for the Capsule '+profile+' plugin. '+action+' Registration receipt: '+result.registrationReceipt;
     return registration.notice?registration.notice+' '+next:next;
+  }
+  if(process.platform==='win32' && (target.kind==='claude'||target.kind==='codex')){
+    const claude=target.kind==='claude';
+    const variable=claude?'$env:CLAUDE_CONFIG_DIR':'$env:CODEX_HOME';
+    const run=launcher?powerShellCommand(launcher.binary):
+      '& (Get-Command '+target.kind+' -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source';
+    return '& { $previous = '+variable+'; Push-Location -LiteralPath '+powerShellWord(result.workspace)+' -ErrorAction Stop; try { '+
+      variable+' = '+powerShellWord(target.home)+'; '+run+(claude?' --resume ':' resume ')+powerShellWord(result.sessionId)+
+      ' } finally { '+variable+' = $previous; Pop-Location } }';
   }
   if (target.kind==='claude') {
     return 'cd '+shellWord(result.workspace)+' && CLAUDE_CONFIG_DIR='+shellWord(target.home)+' '+runtime+program+' --resume '+shellWord(result.sessionId);

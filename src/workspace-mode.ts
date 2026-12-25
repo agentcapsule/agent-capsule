@@ -18,6 +18,7 @@ export function projectSelection(exclude?:string[]){
 }
 
 export function workspacePath(path:string){
+  if(process.platform==='win32')path=path.replaceAll('\\','/');
   if(path.startsWith('/') || /^[a-z]:/i.test(path))throw new Error('Expected a relative workspace path');
   const parts=path.split('/').filter(part=>part!=='' && part!=='.');
   if(!parts.length)throw new Error('Expected a workspace file or subdirectory');
