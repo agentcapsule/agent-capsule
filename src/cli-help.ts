@@ -221,27 +221,27 @@ const helpSpecs: Record<string, CommandHelp> = {
   },
   sessions: {
     summary: 'List recent main sessions at this workspace and linked worktree roots.',
-    usage: [listOnly?'cap sessions [-a] [<harness>]':'cap sessions [-a] [<harness>] [-i]'],
+    usage: [listOnly?'cap.cmd sessions [-a] [<harness>] [--remember]':'cap sessions [-a] [<harness>] [-i]'],
     options: [
       ['-a, --all', 'Search all projects instead of the current project'],
       sourceOption,
       ['--grep <text>', 'Search title, first/last message, project, harness or ID'],
       ['-n, --limit <count>', 'Show at most this many rows (default 10, or 20 with -a)'],
       ['--dir <dir>', 'Match project paths, even after deletion (repeatable)'],
-      ...(listOnly?[]:[['-i, --pick', 'Interactively filter and select sessions in a terminal'] as Row]),
+      ...(listOnly?[['--remember', 'Remember these numbers for local migration in this terminal'] as Row]:[['-i, --pick', 'Interactively filter and select sessions in a terminal'] as Row]),
     ],
     advanced: [
       ['--include-internal', 'Also show subagents, sidebar helpers and empty sessions'],
       jsonOption,
     ],
     environment: [
-      ...(listOnly?[]:[['CAPSULE_HOME', 'Stores session list numbering (default ~/.capsule)'] as Row]),
+      ['CAPSULE_HOME', 'Stores session list numbering (default ~/.capsule)'],
       ['T3CODE_HOME','T3 Code profile root (default ~/.t3)']],
     examples: ['cap sessions', 'cap sessions -a -n 50', 'cap sessions --harness codex --grep login'],
     notes: [
       'All clients match only the workspace and linked Git worktree roots; subdirectories are not searched.',
       'Use --dir <dir> for an exact path, including a deleted project, or --all to search client histories.',
-      listOnly?'Search ignores case. Use WSL2 for session migration.':
+      listOnly?'Search ignores case. Plain listings are read-only. Only --remember replaces the saved numbering.':
         'Search ignores case. Use row numbers with save or move in the same terminal. Each new list replaces the numbering.',
       'Running follow-ups use the last completed reply. A first or stopped turn can retain its submitted question. Skipped rows show the reason.',
     ],

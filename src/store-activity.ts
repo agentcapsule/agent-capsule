@@ -4,7 +4,15 @@ import {mkdirSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {DatabaseSync} from './sqlite.ts';
 
-const readers = new Map<string,{db:DatabaseSync;users:number}>();
+const readers = new Map<string,{db:DatabaseSync;users:number;cleanup:Set<()=>void>}>();
+
+/** Share resources only for the lifetime of overlapping operations on this store. */
+export function onStoreIdle(root:string,cleanup:()=>void):boolean {
+  const state=readers.get(resolve(root));
+  if(!state)return false;
+  state.cleanup.add(cleanup);
+  return true;
+}
 
 function open(root:string):DatabaseSync {
   mkdirSync(root,{recursive:true,mode:0o700});
@@ -20,14 +28,15 @@ export function withStoreActivity<T>(root:string, operation:()=>T):T {
       db.exec('PRAGMA busy_timeout=30000; BEGIN');
       db.prepare('SELECT count(*) FROM sqlite_schema').get();
     } catch(error) {db.close();throw error;}
-    state={db,users:0};
+    state={db,users:0,cleanup:new Set()};
     readers.set(root,state);
   }
   state.users++;
   const release=()=>{
     if (--state.users===0) {
       readers.delete(root);
-      state.db.close();
+      try{for(const cleanup of state.cleanup)cleanup();}
+      finally{state.db.close();}
     }
   };
   try {

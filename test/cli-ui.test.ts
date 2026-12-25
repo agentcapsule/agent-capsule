@@ -55,8 +55,11 @@ test('session columns align across scripts, and narrowing never clips a selector
     fits(rendered,columns);
     expect(plain(rendered)).toContain('abcdef11');
     expect(plain(rendered)).toContain('skipped');
-    expect(plain(rendered)).toContain('cap save 2 -t <name>');
-    expect(sessionsText(rows,{...options,listOnly:true},{columns})).not.toContain('cap save');
+    const launcher=process.platform==='win32'?'cap.cmd':'cap';
+    expect(plain(rendered)).toContain(launcher+' save 2 -t <name>');
+    const readOnly=sessionsText(rows,{...options,listOnly:true},{columns});
+    expect(readOnly).not.toContain(launcher+' save');
+    if(process.platform==='win32')expect(readOnly.replace(/\s+/g,' ')).toContain('cap.cmd sessions --remember');
   }
 });
 

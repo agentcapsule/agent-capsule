@@ -1,7 +1,7 @@
 name: Check Capsule
 on:
   push:
-    branches: [main, dev, next/1.4]
+    branches: [main, dev, next/1.4, feature/windows-compat-1.4]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -34,6 +34,18 @@ jobs:
         env:
           CAPSULE_DEV_SETUP_SKIP_DEPS: '1'
         run: bun run build
+      - name: Pack the candidate and create a Unix session
+        run: |
+          mkdir candidate
+          npm pack --silent --ignore-scripts --pack-destination candidate
+          node test/portable-exchange.cjs send . candidate/unix.capsule
+          node -p process.platform > candidate/source.txt
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: candidate
+          path: candidate/
+          retention-days: 3
+          if-no-files-found: error
       - name: Check types, documentation and public paths
         run: |
           bun run check:static
@@ -63,8 +75,99 @@ jobs:
           bun run test:corpus
 
   windows:
-    runs-on: windows-latest
-    timeout-minutes: 20
+    needs: check
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        node: ['22.13.0', '24']
+    env:
+      CAPSULE_AUTO_REFRESH_SKILLS: '0'
+      CAPSULE_NO_UPDATE_CHECK: '1'
+      GIT_CONFIG_NOSYSTEM: '1'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: matrix.node == '24'
+        with:
+          bun-version: 1.4.5
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: candidate
+          path: candidate
+      - name: Install the tarball with npm lifecycle scripts and run both shims
+        run: |
+          $prefix = Join-Path $env:RUNNER_TEMP '用户 A'
+          $tarball = (Get-Item candidate/*.tgz).FullName
+          Set-Location $env:RUNNER_TEMP
+          npm.cmd install --global --prefix $prefix --no-audit --no-fund --foreground-scripts $tarball
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($name in 'cap.cmd','capsule.cmd') {
+            & (Join-Path $prefix $name) --version
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          "PACKAGE_ROOT=$prefix\node_modules\agent-capsule" >> $env:GITHUB_ENV
+      - run: node test/history-windows-runner.cjs "$env:PACKAGE_ROOT"
+      - name: Migrate through both Windows PowerShell and PowerShell Core
+        run: |
+          $env:CAPSULE_TEST_PWSH = (Get-Command pwsh.exe -ErrorAction Stop).Source
+          node test/migration-windows-runner.cjs "$env:PACKAGE_ROOT"
+      - name: Receive Unix archive on Windows
+        run: node test/portable-exchange.cjs receive "$env:PACKAGE_ROOT" candidate/unix.capsule (Get-Content -LiteralPath candidate/source.txt)
+      - if: matrix.os == 'windows-2025' && matrix.node == '24'
+        run: node test/portable-exchange.cjs send "$env:PACKAGE_ROOT" windows.capsule
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: matrix.os == 'windows-2025' && matrix.node == '24'
+        with:
+          name: windows-session
+          path: windows.capsule
+          retention-days: 3
+          if-no-files-found: error
+      - name: Build from pinned sources on Windows
+        if: matrix.node == '24'
+        env:
+          CAPSULE_DEV_SETUP_SKIP_DEPS: '1'
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          bun run build
+      - name: Check Windows source build, static checks and cross-platform units
+        if: matrix.node == '24'
+        run: bun run check
+      - name: Storage, Git, workspace and cross-platform paths
+        if: matrix.node == '24'
+        env:
+          AGENT_GO_TEST_TMP: ${{ runner.temp }}
+        run: >-
+          bun test --timeout 30000 test/core.test.ts test/graph-seal.test.ts test/workspace-selection.test.ts
+          test/distribution.test.ts test/windows-paths.test.ts test/harness-adapters.test.ts test/codex-shell-trace.test.ts
+          test/restore-history.test.ts test/history-transfer.test.ts test/dsh-sqlite.test.ts test/t3code-database.test.ts
+          test/history-takeout.test.ts test/store-maintenance.test.ts test/session-format-smoke.test.ts test/session-format-docs.test.ts
+          test/history-collect.test.ts test/history-search.test.ts test/history-read.test.ts test/history-web.test.ts
+          test/history-browser.test.ts test/history-agentsview.test.ts test/session-discovery.test.ts
+          test/session-stream.test.ts test/source-only-tool-history.test.ts
+          test/stat-cache.test.ts test/stream-files.test.ts test/windows-sessions.test.ts
+
+  receive-windows:
+    needs: windows
+    # Preserve the independent receiver evidence if a different matrix leg fails.
+    if: ${{ !cancelled() && needs.windows.result != 'skipped' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26-intel]
+    env:
+      CAPSULE_AUTO_REFRESH_SKILLS: '0'
+      CAPSULE_NO_UPDATE_CHECK: '1'
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -72,12 +175,14 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
         with:
           node-version: '24'
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-      - run: bun run build
-      - name: Check types, documentation, public paths and cross-platform units
-        run: bun run check
-      - name: List synthetic sessions through the Windows Node launcher
-        run: bun test test/windows-sessions.test.ts
+          name: candidate
+          path: candidate
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: windows-session
+      - name: Load the Windows session using the same installed tarball
+        run: |
+          npm install --prefix "$RUNNER_TEMP/receiver" --no-audit --no-fund "$PWD"/candidate/*.tgz
+          node test/portable-exchange.cjs receive "$RUNNER_TEMP/receiver/node_modules/agent-capsule" windows.capsule win32

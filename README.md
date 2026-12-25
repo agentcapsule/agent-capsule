@@ -24,7 +24,9 @@ https://github.com/user-attachments/assets/2b8cc570-a00d-4618-8376-2a2160abf24a
 
 ## Installation
 
-Use macOS or Linux for all workflows. Native Windows supports chat history in Codex, Claude Code and Antigravity with Node.js 22.13 or newer (24 recommended). In PowerShell, run `cap.cmd sessions -a` to browse local sessions without collecting them first. Use WSL2 for interactive selection, migration, other workflows and the Pi and DSH plugins.
+Native Windows requires Node.js 22.13 or newer (24 recommended). It supports history in Codex, Claude Code and Antigravity. Use `cap.cmd sessions -a` to browse local sessions without collecting them first.
+
+This branch previews local migration to Codex and Claude Code. In PowerShell, check `cap.cmd --help` for the preview. Run `cap.cmd sessions --remember` and confirm the row before using `cap.cmd move 1 --to claude` or `--to codex` in the same directory and terminal. Only lists with `--remember` update the numbering. For file transfer, inspect the archive before running `cap.cmd load work.capsule --to codex --into ./copy`. Git deltas require the saved base. Interactive selection, remote migration, Pi and DSH plugin setup and sandbox rebuilds require macOS, Linux or WSL2.
 
 ### Option 1: Ask your Agent to install it (Recommended)
 

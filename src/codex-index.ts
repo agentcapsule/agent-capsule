@@ -1,6 +1,6 @@
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
-import {executable} from './host-locations.ts';
+import {executable,hostProbe} from './host-locations.ts';
 
 export interface CodexIndexReceipt {
   status:'indexed'|'unavailable'|'pending';
@@ -17,7 +17,13 @@ export async function indexCodexSession(home:string,sessionId:string,cwd:string,
   const env:NodeJS.ProcessEnv={...process.env,CODEX_HOME:home};delete env.CODEX_THREAD_ID;
   // Listing history does not need connectors or model access. Do not trigger
   // codex_apps authentication while registering a locally restored session.
-  const child=spawn(binary,['app-server','--listen','stdio://','--disable','apps'],{env,stdio:['pipe','pipe','ignore']});
+  const start=()=>{
+    const launch=hostProbe(binary,'codex-index',env);
+    return spawn(launch.binary,launch.args,{...launch.options,stdio:['pipe','pipe','ignore']});
+  };
+  let child:ReturnType<typeof start>;
+  try{child=start();}
+  catch{return {status:'pending',method:'app-server',message:'Could not launch Codex. Open the imported session by its resume command.'};}
   let sequence=0,bytes=0,stopped:Error|undefined,stage='startup';
   const pending=new Map<number,{resolve:(value:unknown)=>void;reject:(error:Error)=>void}>();
   const fail=(error:Error)=>{stopped=error;for(const request of pending.values())request.reject(error);pending.clear();};

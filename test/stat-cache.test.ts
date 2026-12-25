@@ -103,10 +103,11 @@ test('policy content and mode changes invalidate the source observation',async()
   writeFileSync(join(f.workspace,'.agentgoignore'),'temporary\n');
   await age();
   const first=f.save();expect(f.save().statCache.hits).toBe(2);
-  chmodSync(path,0o755);
-  const executable=f.save();
-  expect(executable.statCache.hits).toBe(1);
-  expect(executable.image).not.toBe(first.image);
+  // Windows exposes the read-only attribute, not a POSIX execute bit.
+  chmodSync(path,process.platform==='win32'?0o444:0o755);
+  const modeChanged=f.save();
+  expect(modeChanged.statCache.hits).toBe(1);
+  expect(modeChanged.image).not.toBe(first.image);
   writeFileSync(join(f.workspace,'.agentgoignore'),'# updated rule set\ntemporary\n');
   const changed=f.save();expect(changed.statCache.hits).toBe(0);
   expect(changed.statCache.misses).toBe(2);
@@ -155,7 +156,7 @@ test('an unreadable SQLite index falls back to source hashing and leaves the cap
 test('source observations are versioned with the shipped sanitizer, chunker and workspace policy implementation',()=>{
   const digest=createHash('sha256');
   for (const name of ['cdc.ts','file-stream.ts','paths.ts','pem-markers.ts','policy.ts','stream-sanitizer.ts']) {
-    const content=readFileSync(join(import.meta.dir,'..','src',name));
+    const content=readFileSync(join(import.meta.dir,'..','src',name),'utf8').replaceAll('\r\n','\n');
     digest.update(name+'\0'+createHash('sha256').update(content).digest('hex')+'\n');
   }
   expect(fileCaptureRevision).toBe(digest.digest('hex'));
@@ -202,9 +203,9 @@ test('the metadata witness covers ignored descendants, names, modes and the full
   expect(observeWorkspace(f.workspace,layout)).toEqual(initial);
   writeFileSync(path,'bb');utimesSync(path,30,30);
   const content=observeWorkspace(f.workspace,layout)!;expect(content.digest).not.toBe(initial.digest);
-  chmodSync(path,0o755);
+  chmodSync(path,process.platform==='win32'?0o444:0o755);
   const mode=observeWorkspace(f.workspace,layout)!;expect(mode.digest).not.toBe(content.digest);
-  writeFileSync(join(git,'index'),'state');
+  writeFileSync(join(git,'index'),'state');utimesSync(join(git,'index'),40,40);
   const index=observeWorkspace(f.workspace,layout)!;expect(index.digest).not.toBe(mode.digest);
   writeFileSync(join(cache,'added'),'');expect(observeWorkspace(f.workspace,layout)!.digest).not.toBe(index.digest);
   expect(observeWorkspace(f.workspace,{...layout,common:f.root})).toBeUndefined();

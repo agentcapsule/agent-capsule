@@ -10,6 +10,7 @@ import {collectHistory,historyText} from '../src/history/collect.ts';
 import {readHistory} from '../src/history/read.ts';
 import {searchHistory} from '../src/history/search.ts';
 import {planTree} from '../src/tree.ts';
+import {expectHistoryPermissions} from './history-permissions.ts';
 
 let root:string,source:string,home:string,file:string;
 beforeEach(()=>{
@@ -61,7 +62,7 @@ test('portable history is local only, private, searchable, and survives a local 
   const result=await pack();
   expect(result).toMatchObject({sessions:1,messages:2,encrypted:false});
   expect(existsSync(join(source,'history'))).toBeFalse();
-  expect(statSync(file).mode&0o777).toBe(0o600);
+  expectHistoryPermissions(file,0o600);
   const data=gunzipSync(readFileSync(file)).toString();
   expect(data).not.toContain('DO_NOT_SEND');
   expect(data).not.toContain(source);

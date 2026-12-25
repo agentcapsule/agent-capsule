@@ -111,7 +111,11 @@ async function publishNative(store:Store,id:string,selector:string,requested:Har
         if(lstatSync(source).dev===lstatSync(staging).dev)renameSync(source,workspace);
         else cpSync(source,workspace,{recursive:true,verbatimSymlinks:true,preserveTimestamps:true,mode:constants.COPYFILE_FICLONE});
         verifyDestination();
-        mkdirSync(cwd,{mode:0o700});workspaceInode=lstatSync(cwd);
+        // Windows refuses to replace an existing directory. A losing
+        // concurrent publisher must not claim the winner's inode for rollback.
+        if(process.platform!=='win32'){
+          mkdirSync(cwd,{mode:0o700});workspaceInode=lstatSync(cwd);
+        }
         renameSync(workspace,cwd);workspaceInode=lstatSync(cwd);
         rmSync(source,{recursive:true,force:true});
       }finally{rmSync(staging,{recursive:true,force:true});}

@@ -611,8 +611,12 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     // Atomic mkdir reserves a previously absent pathname even if a competing
     // loader completed its preflight at the same time. Rename can replace only
     // this empty reservation, never an unrelated pre-existing empty directory.
-    mkdirSync(into,{mode:0o700});
-    reservation=lstatSync(into);
+    // Windows directory rename itself refuses an existing destination, even
+    // an empty one. Reserving it with mkdir would make every restore fail.
+    if(process.platform!=='win32'){
+      mkdirSync(into,{mode:0o700});
+      reservation=lstatSync(into);
+    }
     renameSync(staging, into);
     reservation=undefined;
     published=true;

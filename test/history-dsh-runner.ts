@@ -38,7 +38,9 @@ try{
   async function prompt(testAgent:any,text='Next'){
     testAgent.followup(llm.createUserMessage({content:[{type:'text',text}],source:{kind:'user'}}));
     await testAgent.whenIdle();
-    return JSON.stringify(adapter.requests.at(-1));
+    // Serialized Windows paths have escaped separators. Match paths in the
+    // same form on both platforms while still checking the full profile.
+    return JSON.stringify(adapter.requests.at(-1)).replace(/\\{2,}/g,'/');
   }
   const a=await prompt(agent);
   assert.equal(adapter.requests.length,1);
@@ -46,8 +48,9 @@ try{
   const b=await prompt(other);
   assert.equal(adapter.requests.length,2);
   assert(b.includes('lib/cli.js') && b.includes('recall/README.md'));
-  assert(!b.includes(dir));
-  assert(a.includes(dir));assert(!a.includes('HIDDEN_DETAIL'));
+  const serializedDir=dir.replaceAll('\\','/');
+  assert(!b.includes(serializedDir));
+  assert(a.includes(serializedDir));assert(!a.includes('HIDDEN_DETAIL'));
   assert(a.includes('lookup'));
   const lookup=await ctx.commands.execute(agent,'/cap history "HIDDEN_DETAIL" --role user',[],new AbortController().signal);
   assert(lookup.result.text.includes('HIDDEN_DETAIL'));
@@ -69,7 +72,7 @@ try{
   const skill=await ctx.skills.get('capsule');
   assert.equal(skill?.invocation.modelInvocable,true);
   assert.equal(skill.invocation.userInvocable,false);
-  assert(skill.content.includes('lib/cli.js'));
+  assert(skill.content.replaceAll('\\','/').includes('lib/cli.js'));
   assert(skill.content.includes('recall --list-hosts --json'));
   assert(!skill.content.includes('~/.capsule/bin/cap'));
   const loaded=await prompt(await create('fresh-skill'),'用 cap 帮我汇总所有机器上的聊天记录，如果机器太多让我选择并确认。');

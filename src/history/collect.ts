@@ -7,7 +7,7 @@ import {displayText} from '../cli-ui.ts';
 import {harnessCatalog,isHarness} from '../harnesses/catalog.ts';
 import {readObservation} from '../observation-file.ts';
 import {DatabaseSync} from '../sqlite.ts';
-import {fileBuffers} from '../session-io.ts';
+import {fileBuffers,SessionChangedError} from '../session-io.ts';
 import {digest,gaps,projectLabel,type Gap} from './messages.ts';
 import {beginIndex,epoch,sessionPath} from './index.ts';
 import {readHistory,type SourceResult,type Session,type Problem,type Reuse} from './read.ts';
@@ -94,8 +94,14 @@ function saveSession(root:string,source:string,session:Session):Entry{
   let unchanged=false;
   if(state?.isFile() && state.size===Buffer.byteLength(body) && (process.platform==='win32' || !(state.mode&0o077))){
     const hash=createHash('sha256');
-    for(const block of fileBuffers(path))hash.update(block);
-    unchanged=hash.digest('hex')===entry.sha256;
+    try{
+      for(const block of fileBuffers(path))hash.update(block);
+      unchanged=hash.digest('hex')===entry.sha256;
+    }catch(error){
+      // This file is a derived index under the history lock. If its stamp
+      // changed, atomically regenerate it from the verified session above.
+      if(!(error instanceof SessionChangedError))throw error;
+    }
   }
   if(!unchanged)atomic(path,body);
   return entry;

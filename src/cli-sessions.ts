@@ -147,7 +147,11 @@ export function sessionsText(rows:DiscoveredSession[], options:SessionListOption
     lines.push('',...wrap(message,view.columns??Infinity).map(t.dim));
   }
   const first=rows.findIndex(row=>!row.skipped)+1;
-  if(view.columns && first && !options.listOnly){
+  if(view.columns && first && process.platform==='win32'){
+    const tip=options.listOnly?'Read-only list. Run cap.cmd sessions --remember to select by number.':
+      'Tip: cap.cmd save '+first+' -t <name>  or  cap.cmd move '+first+' --to claude';
+    lines.push('',...wrap(tip,view.columns).map(t.dim));
+  }else if(view.columns && first && !options.listOnly){
     lines.push('',...wrap(`Tip: cap save ${first} -t <name>  or  cap mv ${first} <harness>`,view.columns).map(line=>line.replace('Tip:',t.dim('Tip:'))));
   }
   return lines.join('\n');

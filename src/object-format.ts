@@ -20,4 +20,7 @@ export function assertName(name: string): void {
   if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[/\\\x00-\x1f]/.test(name)) {
     throw new Error('Invalid path component');
   }
+  if(process.platform==='win32' && (/[<>:"|?*]|[. ]$/.test(name) ||
+      /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³]) *(?:\.|$)/i.test(name)))
+    throw new Error('Invalid path component on Windows: '+name);
 }
