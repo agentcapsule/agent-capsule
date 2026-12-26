@@ -10,7 +10,7 @@ test('Windows can list and filter local sessions and capture the selected sessio
   const temp=realpathSync(mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'capsule-sessions-')));
   try{
     const home=join(temp,'测试 profile'),codex=join(home,'.codex'),capsule=join(home,'.capsule');
-    const env={HOME:home,USERPROFILE:home,CODEX_HOME:codex,CAPSULE_HOME:capsule,
+    const env={CAPSULE_NO_UPDATE_CHECK:'1',HOME:home,USERPROFILE:home,CODEX_HOME:codex,CAPSULE_HOME:capsule,
       PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,TMPDIR:temp,TMP:temp,TEMP:temp,CI:'true'};
     const state=join(codex,'sessions','2025','01','01');
     mkdirSync(state,{recursive:true});

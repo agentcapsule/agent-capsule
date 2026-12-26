@@ -20,17 +20,22 @@ jobs:
     runs-on: ${{ inputs.native && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - &checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+      - &node
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
         with:
           node-version: '24'
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - &bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-      - name: Build from pinned sources before type checking
+      - &install
+        run: bun install --frozen-lockfile
+      - &build
+        name: Build from pinned sources before type checking
         env:
           CAPSULE_DEV_SETUP_SKIP_DEPS: '1'
         run: bun run build
@@ -44,9 +49,22 @@ jobs:
         env:
           AGENT_GO_TEST_TMP: ${{ runner.temp }}
         run: |
-          bun test test/core.test.ts test/cli-workflow.test.ts test/launch-entry.test.ts test/windows-sessions.test.ts \
+          bun test test/host-fs.test.ts test/indexed-migration.test.ts test/migration-paths.test.ts test/migration-modes.test.ts test/windows-launchers.test.ts \
+            test/core.test.ts test/cli-workflow.test.ts test/launch-entry.test.ts test/windows-sessions.test.ts \
             test/readme.test.ts test/release-workflow.test.ts test/skill-refresh.test.ts test/session-format-smoke.test.ts
 
+      - &send
+        name: Export synthetic sessions for the other OS
+        run: node scripts/migration-smoke.mjs send outgoing
+      - &upload
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: synthetic-sessions-${{ runner.os == 'Windows' && 'win32' || 'posix' }}
+          path: |
+            outgoing/*.capsule
+            outgoing/images.json
+          if-no-files-found: error
+          retention-days: 1
       - name: Run native regressions in the macOS sandbox
         if: inputs.native
         shell: bash
@@ -66,18 +84,56 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
-        with:
-          node-version: '24'
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: 1.4.5
-      - run: bun install --frozen-lockfile
-      - run: bun run build
+      - *checkout
+      - *node
+      - *bun
+      - *install
+      - *build
       - name: Check types, documentation, public paths and cross-platform units
         run: bun run check
-      - name: List synthetic sessions through the Windows Node launcher
-        run: bun test test/windows-sessions.test.ts
+      - name: Verify Windows paths, session selection and client discovery
+        run: bun test test/windows-sessions.test.ts test/host-fs.test.ts test/indexed-migration.test.ts test/migration-paths.test.ts test/windows-launchers.test.ts
+      - name: Verify packaged commands and PowerShell resume
+        run: ./scripts/windows-smoke.ps1
+      - name: Verify Windows history and Skills
+        run: node test/history-windows-runner.cjs
+      - *send
+      - name: Restore on Windows through a batch launcher
+        run: node scripts/migration-smoke.mjs receive outgoing
+      - *upload
+
+  exchange:
+    needs: [check, windows]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            source: posix
+          - os: ${{ inputs.native && 'macos-latest' || 'ubuntu-latest' }}
+            source: win32
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - *bun
+      - *install
+      - *build
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: synthetic-sessions-${{ matrix.source }}
+          path: incoming
+      - name: Restore Windows archives on a POSIX receiver
+        if: runner.os != 'Windows'
+        run: node scripts/migration-smoke.mjs receive incoming
+      - name: Restore POSIX archives and reopen Codex sessions on Windows without sending a turn
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tools = Join-Path $env:RUNNER_TEMP 'client-tools'
+          npm.cmd install --prefix $tools --ignore-scripts --no-audit --no-fund @openai/codex@0.135.0
+          $exe = Get-ChildItem (Join-Path $tools 'node_modules/@openai') -Recurse -File -Filter codex.exe | Select-Object -First 1
+          if (!$exe) { throw 'Missing native Codex executable' }
+          node scripts/migration-smoke.mjs receive incoming $exe.FullName (Get-Command python.exe).Source
