@@ -1,5 +1,6 @@
 import {accessSync,constants,lstatSync,readFileSync,readdirSync} from 'node:fs';
 import {join} from 'node:path';
+import {skillLauncher} from '../../history/windows.ts';
 import {capsuleHome} from '../../capsule-paths.ts';
 import {packageRoot,read,registration} from '../../integration-files.ts';
 import {setupCapsuleSkills} from '../../skill-setup.ts';
@@ -21,9 +22,17 @@ function installation(state:string){
   }
   if(lstatSync(directory,{throwIfNoEntry:false}) && readdirSync(directory).some(name=>!names.includes(name)))
     throw new Error('The Capsule plugin folder contains independent files');
+  // Node cannot execFile a .cmd shim. Bind the same runtime directly on
+  // Windows so a palette value never passes through a shell.
+  const home=capsuleHome();
+  const launcher=process.platform==='win32'
+    ?[process.execPath,join(packageRoot,'lib','cli.js')]:[join(home,'bin',skillLauncher())];
+  const settings='export const home='+JSON.stringify(home)+';\n'+
+    'export const launcher='+JSON.stringify(launcher)+';\n'+
+    'export const electron='+Boolean(process.platform==='win32'&&process.versions.electron)+';\n';
   const files=names.map(name=>({
     root:config,parts:['plugins',folder,name],
-    text:name==='home.ts'?'export const home='+JSON.stringify(capsuleHome())+';\n':
+    text:name==='home.ts'?settings:
       readFileSync(join(packageRoot,'integrations','pi-roam',name),'utf8'),
   }));
   return {instance,directory,files};
@@ -45,7 +54,7 @@ export const piRoamIntegration={
   },
   healthy(state:string){
     const {files}=installation(state);
-    const launcher=join(capsuleHome(),'bin','cap');
+    const launcher=join(capsuleHome(),'bin',skillLauncher());
     accessSync(launcher,constants.X_OK);
     return lstatSync(launcher).isFile() && files.every(file=>read(join(file.root,...file.parts))===file.text);
   },

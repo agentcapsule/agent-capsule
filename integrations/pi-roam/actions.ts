@@ -4,7 +4,7 @@ import {lstatSync,mkdirSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
-import {home} from './home.ts';
+import {home,launcher,electron} from './home.ts';
 import {keyPattern} from './history.ts';
 
 const execute=promisify(execFile);
@@ -29,9 +29,12 @@ export function argumentsFor(action:Action,value:string){
 
 export async function runAction(instance:string,action:Action,value:string,signal?:AbortSignal){
   const invoke=async(args:string[])=>{
-    const {stdout}=await execute(join(home,'bin','cap'),[...args,'--json'],{
+    const [file,...prefix]=launcher;
+    const {stdout}=await execute(file,[...prefix,...args,'--json'],{
       cwd:home,signal,timeout:120000,maxBuffer:4*1024*1024,
-      env:{HOME:process.env.HOME,PATH:process.env.PATH,CAPSULE_HOME:home,CAPSULE_PI_ROAM_HOME:instance},
+      env:{HOME:process.env.HOME,PATH:process.env.PATH,CAPSULE_HOME:home,CAPSULE_PI_ROAM_HOME:instance,
+        ...(process.platform==='win32'?{SystemRoot:process.env.SystemRoot,USERPROFILE:process.env.USERPROFILE,
+          TEMP:process.env.TEMP,TMP:process.env.TMP}:{}),...(electron?{ELECTRON_RUN_AS_NODE:'1'}:{})},
     });
     return JSON.parse(stdout);
   };
