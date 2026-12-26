@@ -15,10 +15,12 @@ type GitState=NonNullable<Image['gitState']>;
 // Never inherit a caller's index, object directory or configuration when
 // assembling a new repository. Only the source repository is queried in place.
 function repository(cwd:string,overrides:NodeJS.ProcessEnv={}){
+  // Git for Windows accepts the DOS device name, but rejects Node's device namespace path.
+  const sink=process.platform==='win32'?'NUL':devNull;
   const env:NodeJS.ProcessEnv={PATH:process.env.PATH,LANG:'C',GIT_CONFIG_NOSYSTEM:'1',
-    GIT_CONFIG_GLOBAL:devNull,GIT_OPTIONAL_LOCKS:'0',
+    GIT_CONFIG_GLOBAL:sink,GIT_OPTIONAL_LOCKS:'0',
     GIT_NO_REPLACE_OBJECTS:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0',...overrides};
-  return (...args:string[])=>execFileSync('git',['-c','core.fsmonitor=false','-c','core.hooksPath='+devNull,
+  return (...args:string[])=>execFileSync('git',['-c','core.fsmonitor=false','-c','core.hooksPath='+sink,
     '-c','gc.auto=0','-c','core.quotePath=true',...args],
     {cwd,env,encoding:'utf8',stdio:['ignore','pipe','pipe'],maxBuffer:64*1024*1024,timeout:args.includes('fetch')?30000:undefined}).trimEnd();
 }
