@@ -20,12 +20,28 @@ export function* appendPlatformNotice(rows: Iterable<RecordValue>, notice: strin
   const content=[{type:'text',text}];
   const digest=createHash('sha256').update(image).update('\0').update(text).digest('hex');
   const id='capsule-context-'+digest.slice(0,32);
-  let leaf:string|null=null, lastClaude:RecordValue|undefined;
+  const timestamp='2000-01-01T00:00:00.000Z';
+  if(harness==='claude'){
+    // Only generated imports pass through here. Keep the completed assistant
+    // leaf last so discovery can still distinguish unfinished user turns.
+    let leaf:RecordValue|undefined;
+    for(const row of rows){
+      if(row.type==='custom-title'){yield row;continue;}
+      if(leaf)yield leaf;
+      leaf=row;
+    }
+    if(!leaf)throw new Error('Cannot add receiver context to a Claude transcript without a main branch');
+    const uuid=[digest.slice(0,8),digest.slice(8,12),'8'+digest.slice(13,16),'a'+digest.slice(17,20),digest.slice(20,32)].join('-');
+    yield {type:'user',uuid,parentUuid:leaf.parentUuid,sessionId:leaf.sessionId,cwd:leaf.cwd,version:leaf.version,
+      timestamp,isSidechain:false,isMeta:true,userType:'external',agentGoImport:1,message:{role:'user',content}};
+    yield {...leaf,parentUuid:uuid};
+    return;
+  }
+  let leaf:string|null=null;
   let seq=0, turn=0, time=0, taskState:RecordValue['todos']|undefined;
   for(const row of rows) {
     yield row;
     if(harness==='pi' && row.type!=='session' && typeof row.id==='string') leaf=row.id;
-    if(harness==='claude' && !row.isSidechain && typeof row.uuid==='string') lastClaude=row;
     if(harness==='dsh') {
       if(typeof row.seq==='number') seq=row.seq+1;
       if(typeof row.time==='number') time=row.time;
@@ -34,7 +50,6 @@ export function* appendPlatformNotice(rows: Iterable<RecordValue>, notice: strin
       if(row.type==='todo/write') taskState=data?.todos;
     }
   }
-  const timestamp='2000-01-01T00:00:00.000Z';
   if(harness==='pi') {
     yield {type:'custom_message',id,parentId:leaf,timestamp,customType:'capsule:checkpoint',display:false,content};
   } else if(harness==='codex') {
@@ -43,11 +58,6 @@ export function* appendPlatformNotice(rows: Iterable<RecordValue>, notice: strin
     // response item without a user_message event stays out of the chat lane.
     if(checklist) yield {timestamp,type:'response_item',payload:{type:'message',role:'user',
       content:[{type:'input_text',text:'<environment_context>\n'+checklist+'\n</environment_context>'}]}};
-  } else if(harness==='claude') {
-    if(!lastClaude)throw new Error('Cannot add receiver context to a Claude transcript without a main branch');
-    const uuid=[digest.slice(0,8),digest.slice(8,12),'8'+digest.slice(13,16),'a'+digest.slice(17,20),digest.slice(20,32)].join('-');
-    yield {type:'user',uuid,parentUuid:lastClaude.uuid,sessionId:lastClaude.sessionId,cwd:lastClaude.cwd,version:lastClaude.version,
-      timestamp,isSidechain:false,isMeta:true,userType:'external',message:{role:'user',content}};
   } else {
     turn++;
     const step=1;

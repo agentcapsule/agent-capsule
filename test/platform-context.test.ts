@@ -56,6 +56,8 @@ for(const target of ['pi','dsh','codex','claude'] as Harness[]) {
         expect(note).toMatchObject({type:'user',isMeta:true,message:{role:'user'}});
         expect(note.message.content[0].text).toContain(JSON.stringify(todos));
         expect(transcript.some(r=>r.uuid===note.parentUuid)).toBe(true);
+        expect(transcript.at(-1)).toMatchObject({type:'assistant',parentUuid:note.uuid});
+        expect(save(store,{harness:target,session:restored.session,workspace:restored.workspace,statCache:false}).image).toBeTruthy();
       } else {
         expect(note).toMatchObject({type:'user/message',surfaceOp:'append',data:{role:'user',source:{kind:'plugin:capsule'}}});
         expect(transcript.at(-1)?.type).toBe('turn/end');
