@@ -1,3 +1,8 @@
+import {win32} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {archiveFilePath,pathSyntax,rebasePath} from './migration-paths.ts';
+import {relocateTextChunks} from './stream-sanitizer.ts';
+import {linkSpelling} from './host-fs.ts';
 import { isAbsolute, relative, resolve, sep, dirname, join } from 'node:path';
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import type { Json, RecordValue } from './types.ts';
@@ -10,29 +15,30 @@ export function inside(root: string, path: string): boolean {
 
 // Preserve the component order: a symlink before ".." can change its meaning.
 function absoluteLinkTail(boundary:string,root:string,target:string):string|undefined {
-  for(const spelling of [boundary,resolve(root)]){
+  target=linkSpelling(target);
+  for(const spelling of [boundary,resolve(root)].map(path=>linkSpelling(path))){
     if(target===spelling)return '';
-    const prefix=spelling.endsWith(sep)?spelling:spelling+sep;
+    const prefix=spelling.endsWith('/')?spelling:spelling+'/';
     if(target.startsWith(prefix))return target.slice(prefix.length);
   }
 }
 
 export function portableLinkTarget(root:string,path:string,target:string):string|undefined {
-  if(!isAbsolute(target))return target;
+  if(!isAbsolute(target))return linkSpelling(target);
   const tail=absoluteLinkTail(realpathSync(root),root,target);
   if(tail===undefined)return;
-  return [relative(dirname(path),root),tail].filter(Boolean).join(sep) || '.';
+  return [linkSpelling(relative(dirname(path),root)),tail].filter(Boolean).join('/') || '.';
 }
 
 export function containedLink(root: string, path: string, target: string): boolean {
   const boundary = realpathSync(root);
   let current = join(boundary, relative(resolve(root), dirname(path)));
-  let pending = target.split(sep);
+  let pending = linkSpelling(target).split('/');
   if (isAbsolute(target)) {
     const tail=absoluteLinkTail(boundary,root,target);
     if(tail===undefined)return false;
     current = boundary;
-    pending = tail.split(sep);
+    pending = tail.split('/');
   }
   let expansions = 0;
   while (pending.length) {
@@ -52,8 +58,8 @@ export function containedLink(root: string, path: string, target: string): boole
           const tail=absoluteLinkTail(boundary,root,nested);
           if(tail===undefined)return false;
           current = boundary;
-          pending = [...tail.split(sep), ...pending];
-        } else pending = [...nested.split(sep), ...pending];
+          pending = [...tail.split('/'), ...pending];
+        } else pending = [...linkSpelling(nested).split('/'), ...pending];
       } else current = next;
     }
     if (!inside(boundary, current)) return false;
@@ -73,14 +79,23 @@ export function assertContainedLink(root: string, path: string, target: string):
 }
 
 export function relocateText(text: string, mappings: [string, string][]): string {
-  const ordered = [...mappings].sort((a, b) => b[0].length - a[0].length);
-  if (!ordered.length) return text;
-  const pattern = ordered.map(([from]) => from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  return text.replace(new RegExp(pattern, 'g'), (match: string, offset: number) => {
-    const next = text[offset + match.length];
-    if (next && !/[/\\\s"'`)\]},:;<]/.test(next)) return match;
-    return ordered.find(([from]) => from === match)![1];
-  });
+  if(!text || !mappings.length)return text;
+  if(text.startsWith('file://')){
+    try{
+      const file=archiveFilePath(text);
+      const mapped=rebasePath(file,mappings);
+      if(mapped)return pathToFileURL(mapped,{windows:pathSyntax(mapped)===win32}).href;
+    }catch{/* Keep non-file text and malformed URLs readable. */}
+    return text;
+  }
+  // Structured path fields may contain spaces. Don't treat a list of paths
+  // or a command line as a single filename.
+  if(pathSyntax(text).isAbsolute(text) && !/[\r\n]|\s+(?:-|[a-z]:[/\\]|[/\\])/i.test(text)
+    && mappings.some(([from,to])=>pathSyntax(from)!==pathSyntax(to)||pathSyntax(from)===win32)){
+    const mapped=rebasePath(text,mappings);
+    if(mapped)return mapped;
+  }
+  return [...relocateTextChunks([text],mappings,true)].join('');
 }
 
 export function relocate(value: Json, mappings: [string, string][]): Json {

@@ -1,3 +1,4 @@
+import {publishDirectory} from './host-fs.ts';
 import {receiveT3} from './harnesses/t3code/receiver.ts';
 import {t3Provider} from './harnesses/t3code/target.ts';
 import {harnessHome} from './harnesses/catalog.ts';
@@ -111,8 +112,8 @@ async function publishNative(store:Store,id:string,selector:string,requested:Har
         if(lstatSync(source).dev===lstatSync(staging).dev)renameSync(source,workspace);
         else cpSync(source,workspace,{recursive:true,verbatimSymlinks:true,preserveTimestamps:true,mode:constants.COPYFILE_FICLONE});
         verifyDestination();
-        mkdirSync(cwd,{mode:0o700});workspaceInode=lstatSync(cwd);
-        renameSync(workspace,cwd);workspaceInode=lstatSync(cwd);
+        publishDirectory(workspace,cwd);
+        workspaceInode=lstatSync(cwd);
         rmSync(source,{recursive:true,force:true});
       }finally{rmSync(staging,{recursive:true,force:true});}
     }

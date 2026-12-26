@@ -1,6 +1,7 @@
+import {applyDirectoryMode} from './host-fs.ts';
 import {randomUUID} from 'node:crypto';
-import {constants,chmodSync,copyFileSync,cpSync,linkSync,lstatSync,mkdirSync,readdirSync,readlinkSync,realpathSync,renameSync,rmdirSync,symlinkSync,unlinkSync} from 'node:fs';
-import {basename,dirname,join,relative,resolve} from 'node:path';
+import {constants,copyFileSync,cpSync,linkSync,lstatSync,mkdirSync,readdirSync,readlinkSync,realpathSync,renameSync,rmdirSync,symlinkSync,unlinkSync} from 'node:fs';
+import {basename,dirname,join,relative,resolve,sep} from 'node:path';
 import {assertContainedLink,inside} from './paths.ts';
 import {instructions,skillRoots} from './workspace-mode.ts';
 
@@ -13,7 +14,7 @@ function realDirectory(path:string) {
 }
 function directories(root:string,path:string,create:boolean) {
   let current=root;
-  for (const part of relative(root,path).split('/').filter(Boolean)) {
+  for (const part of relative(root,path).split(sep).filter(Boolean)) {
     current=join(current,part);
     const state=stat(current);
     if (!state && create) mkdirSync(current,{mode:0o700});
@@ -113,7 +114,7 @@ export function overlay(staged:string,target:string,sidecar:string,policy:Confli
       if(identity(dest)!==installed.get(op.local))throw conflict();
     }
     for(const local of backups)if(!installed.has(local)&&stat(join(target,local)))throw conflict();
-    for(const op of added)if(op.dir)chmodSync(join(target,op.local),0o700);
+    for(const op of added)if(op.dir)applyDirectoryMode(join(target,op.local),0o700);
     for(const op of [...added].reverse()){
       const dest=join(target,op.local);
       if(op.dir)rmdirSync(dest);else unlinkSync(dest);
@@ -125,7 +126,7 @@ export function overlay(staged:string,target:string,sidecar:string,policy:Confli
       for(const name of readdirSync(join(source,prefix)).sort()){
         const local=join(prefix,name);
         if(name.toLowerCase()==='.git'||name==='.agent-go-attach.lock')throw new Error('Reserved overlay path '+local);
-        if(policy==='skip-workspace' && !bootstrap.some(path=>path===local||local.startsWith(path+'/')||path.startsWith(local+'/'))){receipt.skipped.push(local);continue;}
+        if(policy==='skip-workspace' && !bootstrap.some(path=>path===local||local.startsWith(path+sep)||path.startsWith(local+sep))){receipt.skipped.push(local);continue;}
         const item=lstatSync(join(source,local)), dest=stat(join(target,local));
         if(dest && (item.isDirectory()!==dest.isDirectory())) throw new Error('Attach file/directory conflict: '+local);
         if(dest && !item.isDirectory() && policy!=='backup')throw new Error('Attach conflict: '+local);
@@ -151,7 +152,7 @@ export function overlay(staged:string,target:string,sidecar:string,policy:Confli
       receipt.added.push(op.local);
     }
     for(const op of added)if(!op.dir && lstatSync(join(target,op.local)).isSymbolicLink())assertContainedLink(target,join(target,op.local),readlinkSync(join(target,op.local)));
-    for(const op of [...added].reverse())if(op.dir)chmodSync(join(target,op.local),modes.get(join(source,op.local))??(lstatSync(join(source,op.local)).mode&0o777));
+    for(const op of [...added].reverse())if(op.dir)applyDirectoryMode(join(target,op.local),modes.get(join(source,op.local))??(lstatSync(join(source,op.local)).mode&0o777));
     return {receipt,release,rollback:(published=false)=>undo(published?sidecar:staged)};
   }catch(error){try{undo(staged);}finally{release();}throw error;}
 }

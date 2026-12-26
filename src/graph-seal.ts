@@ -1,3 +1,4 @@
+import {syncDirectory} from './host-fs.ts';
 // The seal is an independently readable copy of verified content. A loose file
 // can change in place without changing its directory timestamp. A root-only
 // "verified" bit would consequently be insufficient for publishing that root.
@@ -33,11 +34,12 @@ function rememberFlush(root:string, epoch:string, digest:string) {
   localFlushes.set(root,{epoch,digest});
 }
 const hierarchy = 'WITH RECURSIVE chain(id) AS (SELECT ? UNION ALL SELECT g.base FROM roots g JOIN chain c ON c.id=g.id WHERE g.base IS NOT NULL)';
-function forget(root: string) {
-  const existing = connections.get(root);
-  // Graph iterators can outlive an individual request (streaming downloads).
-  // SQLite closes the old read-only handle at GC once all live readers finish.
-  if (existing) connections.delete(root);
+// Only the owner of a disposable store or exclusive maintenance can end all
+// reads. Ordinary cache eviction must leave streaming graph iterators alive.
+export function closeGraphSeal(root: string) {
+  connections.get(root)?.sql.close();
+  connections.delete(root);
+  localFlushes.delete(root);
 }
 function tailFiles(root:string):string[] {
   try { return readdirSync(root).filter(name=>/^\.graph-v1\.tail\.[a-f0-9]{64}(?:\.[a-f0-9-]{36}\.tmp)?$/.test(name) || /^\.graph-v1\.journal\.[a-f0-9]{32}$/.test(name)); }
@@ -51,9 +53,12 @@ export function graphSealBytes(root: string) {
   }
   return size;
 }
-export function discardGraphSeal(root: string) {
-  forget(root);
-  localFlushes.delete(root);
+export function discardGraphSeal(root: string, exclusive=false) {
+  if (exclusive) closeGraphSeal(root);
+  else {
+    connections.delete(root);
+    localFlushes.delete(root);
+  }
   rmSync(marker(root), { force: true });
   for (const file of tailFiles(root)) rmSync(join(root,file),{force:true});
   for (const suffix of ['', '-journal', '-shm', '-wal']) rmSync(database(root) + suffix, { force: true });
@@ -70,6 +75,7 @@ class SqlSealReader {
   private readonly file;
   private readonly blob;
   private readonly parts;
+  close(){this.db.close();}
   constructor(private db: DatabaseSync) {
     this.size = db.prepare('SELECT count FROM roots WHERE id=?');
     this.member = db.prepare(hierarchy + ' SELECT 1 FROM members m JOIN chain c ON c.id=m.root WHERE m.id=? LIMIT 1');
@@ -246,7 +252,7 @@ export function readSeal(root: string): SealReader | undefined {
       } catch(error) {db.close();throw error;}
     }
     const view=tail ? new TailReader(sql,tail,(journal?.digest ?? digest)!,fileStamp) : sql;
-    if (!cached && connections.size>=16) forget(connections.keys().next().value!);
+    if (!cached && connections.size>=16) connections.delete(connections.keys().next().value!);
     connections.set(root,{stamp,revision,sql,view,journal});
     return view;
   } catch (error) {
@@ -306,10 +312,7 @@ function publishStamp(root:string, value:string, durable:boolean, tailFile?:stri
       } finally {closeSync(fd);}
     }
     renameSync(temp,marker(root));
-    if (durable) {
-      const dir=openSync(root,'r');
-      try {fsyncSync(dir);} finally {closeSync(dir);}
-    }
+    if(durable)syncDirectory(root);
   } finally {rmSync(temp,{force:true});}
 }
 

@@ -1,3 +1,4 @@
+import {physicalBytes} from './host-fs.ts';
 import { createHash } from 'node:crypto';
 import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, posix, resolve } from 'node:path';
@@ -274,7 +275,7 @@ export function pathAllocation(root: string, path: string, validateLinks = true,
       return {logicalBytes:0, physicalBytes:0, files:0, allocationIncomplete:true};
     }
   }
-  return {logicalBytes: state.isFile() ? state.size : 0, physicalBytes: state.blocks * 512, files: state.isFile() ? 1 : 0};
+  return {logicalBytes: state.isFile() ? state.size : 0, physicalBytes: physicalBytes(state), files: state.isFile() ? 1 : 0};
 }
 
 function capturedFingerprint(root: string, item: {path: string; sha256?: string}): Fingerprint {

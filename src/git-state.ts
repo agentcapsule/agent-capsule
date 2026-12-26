@@ -208,7 +208,7 @@ export function restoreGitState(store:Store,image:Image,staging:string,existing?
   const {head,branch,format,base}=state;
   const data=join(staging,'git-state'),files=join(staging,'git-files');
   const workspace=existing??join(staging,'workspace');
-  restoreTree(store,image.git!,data);
+  restoreTree(store,image.git!,data,[],undefined,{sourceOS:image.platform?.os});
 
   const file=(name:string)=>{
     const path=join(data,name);
@@ -232,7 +232,7 @@ export function restoreGitState(store:Store,image:Image,staging:string,existing?
   if(head && !hasCommit(git,head))throw new Error('Missing Git delta tip');
   if(head && base && optional(git,'merge-base','--is-ancestor',base,head)===undefined)
     throw new Error('Git delta does not descend from its base');
-  restoreTree(store,image.workspace,files);
+  restoreTree(store,image.workspace,files,[],undefined,{sourceOS:image.platform?.os});
   const old=previous??git('hash-object','-w','-t','tree','--stdin');
   const scratch={GIT_INDEX_FILE:join(staging,'git-index')};
   const index=repository(workspace,scratch);

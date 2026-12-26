@@ -1,3 +1,5 @@
+import {assertHostName} from './host-fs.ts';
+
 // v1 object encoding and name checks are shared by writers, readers and adapters.
 export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${Array.from(value, canonical).join(',')}]`;
@@ -20,4 +22,5 @@ export function assertName(name: string): void {
   if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[/\\\x00-\x1f]/.test(name)) {
     throw new Error('Invalid path component');
   }
+  assertHostName(name);
 }

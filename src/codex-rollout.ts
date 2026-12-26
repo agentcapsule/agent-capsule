@@ -26,7 +26,11 @@ export function codexId(id: string): string {
 export function isolatedCodexDestination(destination:string, host:'Codex'|'Claude'='Codex'):void {
   let path=resolve(destination);
   const suffix:string[]=[];
-  while(!existsSync(path)){suffix.unshift(basename(path));path=dirname(path);}
+  while(!existsSync(path)){
+    const parent=dirname(path);
+    if(parent===path)throw new Error('Destination volume is unavailable');
+    suffix.unshift(basename(path));path=parent;
+  }
   const target=join(realpathSync(path),...suffix);
   const roots=host==='Codex' ? [join(homedir(),'.codex'),process.env.CODEX_HOME] : [join(homedir(),'.claude'),process.env.CLAUDE_CONFIG_DIR];
   for(const root of roots.filter((s):s is string=>!!s&&isAbsolute(s))) {
@@ -659,7 +663,7 @@ export function captureCodexSpool(session: string, directory: string, originalSe
         const dynamic=dynamicToolNames(p.dynamic_tools);
         const base=record(p.base_instructions)?field(p.base_instructions,'text'):'';
         const sessions=dirname(dirname(dirname(dirname(resolve(originalSession)))));
-        header={systemPrompt:base,...(sessions.endsWith('/sessions')?{agentGoCodexHome:dirname(sessions)}:{}),agentGoToolDialect:{version:1,harness:'codex',provenance:'pinned-rollout',builtins:[...codexBuiltinNames],custom:dynamic}};
+        header={systemPrompt:base,...(basename(sessions)==='sessions'?{agentGoCodexHome:dirname(sessions)}:{}),agentGoToolDialect:{version:1,harness:'codex',provenance:'pinned-rollout',builtins:[...codexBuiltinNames],custom:dynamic}};
         model={provider:p.model_provider??'openai',api:'openai-responses'};
       } else if(row.type==='turn_context') {
         model={...model,...(typeof p.model==='string'?{modelId:p.model}:{}),...(p.effort?{effort:p.effort}:{})};

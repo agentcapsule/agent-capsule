@@ -1,3 +1,5 @@
+import {win32} from 'node:path';
+import {pathSyntax} from './migration-paths.ts';
 import {quotedPemMarker} from './pem-markers.ts';
 
 interface Unit { decoded: string; raw: string }
@@ -169,10 +171,25 @@ export function* sanitizeText(source: Iterable<string>, report: RedactionCounter
 }
 
 /** Rewrite root paths with bounded lookahead and the same non-cascading mapping. */
-export function* relocateTextChunks(source: Iterable<string>, mappings: [string, string][]): Generator<string> {
+export function* relocateTextChunks(source: Iterable<string>, mappings: [string, string][], native=false): Generator<string> {
   const ordered = [...mappings].filter(([from]) => from.length).sort((a, b) => b[0].length - a[0].length);
   if (!ordered.length) { yield* source; return; }
-  const expression = new RegExp(ordered.map(([from]) => from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
+  const alternatives=ordered.map(([from])=>{
+    const escape=(value:string)=>value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return pathSyntax(from)===win32 ? from.split(/[/\\]/).map(escape).join('[/\\\\]') : escape(from);
+  });
+  const expression=new RegExp(alternatives.join('|'),ordered.some(([from])=>pathSyntax(from)===win32)?'gi':'g');
+  // File text uses forward slashes when crossing into Windows (including
+  // JSON and Git config). Decoded session fields use native separators.
+  let separator:string|undefined;
+  function copy(text:string){
+    if(!separator)return text;
+    const boundary=text.search(/[\s"'\x60)\]},:;<>]/);
+    if(boundary<0)return text.replaceAll(/[/\\]/g,separator);
+    const part=text.slice(0,boundary).replaceAll(/[/\\]/g,separator);
+    separator=undefined;
+    return part+text.slice(boundary);
+  }
   const overlap = Math.max(...ordered.map(([from]) => from.length)) + 2;
   let pending = '';
   function consume(final: boolean): string {
@@ -183,12 +200,21 @@ export function* relocateTextChunks(source: Iterable<string>, mappings: [string,
     expression.lastIndex = 0;
     for (let match = expression.exec(pending); match && match.index < cutoff; match = expression.exec(pending)) {
       const next = pending[match.index + match[0].length];
-      output += pending.slice(cursor, match.index);
-      output += !next || /[/\\\s"'`)\]},:;]/.test(next) ? ordered.find(([from]) => from === match![0])![1] : match[0];
+      output+=copy(pending.slice(cursor,match.index));
+      const mapping=ordered.find(([from])=>from===match![0] || pathSyntax(from)===win32 &&
+        from.replaceAll('\\','/').toLowerCase()===match![0].replaceAll('\\','/').toLowerCase());
+      if(!mapping || next && !/[/\\\s"'\x60)\]},:;<]/.test(next))output+=copy(match[0]);
+      else{
+        const [from,to]=mapping;
+        const cross=pathSyntax(from)!==pathSyntax(to);
+        const sep=native?pathSyntax(to).sep:'/';
+        output+=cross?to.replaceAll('\\',sep):to;
+        separator=cross && (next==='/'||next==='\\')?sep:undefined;
+      }
       cursor = match.index + match[0].length;
     }
     const consumed = Math.max(cursor, cutoff);
-    output += pending.slice(cursor, consumed);
+    output += copy(pending.slice(cursor, consumed));
     pending = pending.slice(consumed);
     return output;
   }

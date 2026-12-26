@@ -4,11 +4,11 @@ import {stripVTControlCharacters} from 'node:util';
 import {closeSync,mkdtempSync,openSync,rmSync,writeFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {tmpdir} from 'node:os';
-import {basename,dirname,isAbsolute,join} from 'node:path';
+import {basename,dirname,join} from 'node:path';
 import {DatabaseSync} from './sqlite.ts';
 import {assertStamp,MAX_SESSION_RECORD_BYTES,rowsFromFile,stamp,writeAll,writeJsonRows} from './session-io.ts';
 import {claudeProjectDirectory,rewriteClaudeArchive} from './claude-transcript.ts';
-import {inside} from './paths.ts';
+import {pathSyntax,withinArchive} from './migration-paths.ts';
 import {PeripheralEventLog,peripheralMetadata,versionTier} from './harness-compatibility.ts';
 import type {CaptureSpool} from './session-spool.ts';
 import type {RecordValue,Json} from './types.ts';
@@ -76,7 +76,7 @@ export function claudePeripheralKind(row:RecordValue):string|undefined {
   }
   if(auxiliary.has(String(row.type)) || ['user','assistant','attachment'].includes(String(row.type)))return;
   const kind=row.type==='system'?row.subtype:row.type;
-  if(row.cwd!==undefined && (typeof row.cwd!=='string' || !isAbsolute(row.cwd)))return;
+  if(row.cwd!==undefined && (typeof row.cwd!=='string' || !pathSyntax(row.cwd).isAbsolute(row.cwd)))return;
   // Unknown rows can be independent notifications or transparent ancestry
   // nodes. Parent/UUID pairs of the latter are validated just like messages.
   const {type,subtype,uuid,parentUuid,sessionId,cwd,...fields}=row;
@@ -102,7 +102,7 @@ export function validateClaudeRow(row:unknown): asserts row is RecordValue {
   }
   if (!compact && !peripheral && !['user','assistant','attachment'].includes(row.type)) fail('unrecognized history boundary '+row.type);
   if (typeof row.uuid !== 'string' || !uuid.test(row.uuid) || (row.parentUuid !== null && (typeof row.parentUuid !== 'string' || !uuid.test(row.parentUuid))) ||
-      typeof row.cwd !== 'string' || !isAbsolute(row.cwd) || typeof row.version !== 'string' || versionTier('claude',row.version)==='unsupported')
+      typeof row.cwd !== 'string' || !pathSyntax(row.cwd).isAbsolute(row.cwd) || typeof row.version !== 'string' || versionTier('claude',row.version)==='unsupported')
     fail('message identity, workspace or producer version');
   if (!compact && !peripheral && row.type !== 'attachment' && (!record(row.message) || row.message.role !== row.type)) fail('message role');
 }
@@ -209,7 +209,7 @@ export class ClaudeTranscript {
     }
     if(this.continuedIn)fail('history after continuation');
     this.cwd??=String(row.cwd);
-    if(!inside(this.cwd,String(row.cwd)))fail('message outside the original project');
+    if(!withinArchive(this.cwd,String(row.cwd)))fail('message outside the original project');
     const linked=row.parentUuid===this.parent;
     const root=this.parent===undefined && row.parentUuid===null;
     this.parent=row.uuid;

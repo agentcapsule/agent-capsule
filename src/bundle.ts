@@ -31,6 +31,7 @@ async function createBundleActive(store: Store, imageOrRef: string, output: stri
   const magic = format === 'agb' ? LEGACY_AGB_MAGIC : CAPSULE_MAGIC;
   const temp = join(dirname(output), `.capsule-${randomUUID()}.bundle.tmp`);
   const fd = openSync(temp, 'wx', 0o600);
+  let closed=false;
   const write = (bytes: Buffer) => writeAll(fd, bytes);
   let transferredBytes = 0;
   try {
@@ -42,10 +43,12 @@ async function createBundleActive(store: Store, imageOrRef: string, output: stri
       progress('export',index+1,transferredBytes,ids.length);
     }
     fsyncSync(fd);
+    closed=true;
+    closeSync(fd);
     if(options.force)renameSync(temp,output);
     else linkSync(temp,output);
   } finally {
-    closeSync(fd);
+    if(!closed)closeSync(fd);
     try{unlinkSync(temp);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
   }
   const collection=store.collection(image);

@@ -8,13 +8,14 @@ import {withStoreActivity} from './store-activity.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync, linkSync, unlinkSync, renameSync, openSync, closeSync, readSync, writeSync, fstatSync, statSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import {execFileSync} from 'node:child_process';
 import { DatabaseSync } from './sqlite.ts';
 import {MAX_SESSION_RECORD_BYTES} from './session-io.ts';
 import type { Collection,Image, FileNode, TreeNode } from './types.ts';
 import {validateGitState,validateHiddenUserRows} from './types.ts';
 
 function processStart(pid: number): string | undefined {
+  if(process.platform==='win32')return;
   try { return execFileSync('ps', ['-p', String(pid), '-o', 'lstart='], {encoding:'utf8', stdio:['ignore','pipe','ignore'], env:{...process.env,LC_ALL:'C'}}).trim() || undefined; }
   catch { return undefined; }
 }

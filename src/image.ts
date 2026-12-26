@@ -1,3 +1,5 @@
+import {archiveDirectory} from './migration-paths.ts';
+import {applyDirectoryMode,publishDirectory} from './host-fs.ts';
 import {t3Delivery,t3Provider,type T3Provider} from './harnesses/t3code/target.ts';
 import {getHarnessAdapter,getReceiver} from './harnesses/registry.ts';
 import {assertGitDestination,restoreGitState} from './git-state.ts';
@@ -25,7 +27,7 @@ import {instructions, skillsOnly} from './workspace-mode.ts';
 import {resourceRoot as portableResources} from './portable-paths.ts';
 import {platformTransition, appendPlatformNotice} from './platform.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync,realpathSync,rmdirSync, chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { realpathSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import {canonical} from './object-format.ts';
 import type {Store} from './store.ts';
@@ -445,7 +447,7 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
   const environment = sourceHead.agentGoEnvironment as RecordValue|undefined;
   if (environment?.version === 1 && environment.workspaceAlias !== undefined) {
     const alias = environment.workspaceAlias;
-    if (typeof alias !== 'string' || !isAbsolute(alias) || dirname(alias) === alias)
+    if (typeof alias !== 'string' || !archiveDirectory(alias))
       throw new Error('Invalid workspace alias in captured environment');
     if (alias !== image.cwd) mappings.push([alias, cwd]);
   }
@@ -453,7 +455,7 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     mappings.push([sourceHead.agentGoCodexHome,desktop?.home ?? join(into,'state','codex')]);
   }
   const claude=sourceHead.agentGoClaude as RecordValue|undefined;
-  if (image.harness==='claude' && harness==='claude' && typeof claude?.config==='string' && isAbsolute(claude.config) && dirname(claude.config)!==claude.config)
+  if (image.harness==='claude' && harness==='claude' && typeof claude?.config==='string' && archiveDirectory(claude.config))
     mappings.push([claude.config,desktop?.home ?? join(into,'state','claude')]);
   const head = relocate(sourceHead, mappings) as RecordValue;
   const sourceHome = environment?.version===1&&typeof environment.home==='string'?environment.home:undefined;
@@ -541,7 +543,7 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
   let applyingModes = false;
   let installed:Pick<ReturnType<typeof overlay>,'rollback'|'release'>|undefined;
   let published=false,activationPending=false;
-  let reservation:ReturnType<typeof lstatSync>|undefined;
+  const treeOptions={sourceOS:image.platform?.os};
   try {
     // A plain attached image keeps business files byte-exact. Only executable
     // harness context must resolve its captured paths in the receiver's project.
@@ -551,12 +553,12 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
       if(image.gitState && !attached)restoreGitState(store,image,staging);
       else{
         restoreTree(store,image.workspace,join(staging,'workspace'),image.workflow || attached ? mappings : [],
-          directoryModes,attached && !image.workflow ? importedResource : undefined);
-        if(!attached && image.git)restoreTree(store,image.git,join(staging,'workspace/.git'),mappings,directoryModes);
+          directoryModes,{...treeOptions,relocateFile:attached && !image.workflow ? importedResource : undefined});
+        if(!attached && image.git)restoreTree(store,image.git,join(staging,'workspace/.git'),mappings,directoryModes,treeOptions);
       }
     }
-    if(image.artifacts)restoreTree(store,image.artifacts,join(staging,'artifacts'),[],directoryModes);
-    if (image.resources && image.resourceRoot !== image.cwd) restoreTree(store, image.resources, join(staging, 'resources'), mappings, directoryModes);
+    if(image.artifacts)restoreTree(store,image.artifacts,join(staging,'artifacts'),[],directoryModes,treeOptions);
+    if (image.resources && image.resourceRoot !== image.cwd) restoreTree(store, image.resources, join(staging, 'resources'), mappings, directoryModes,treeOptions);
     if(!keepWorkspace && !gitTarget)recovery.activatedResources=bootstrapResources(image.resources?join(staging,image.resourceRoot===image.cwd?'workspace':'resources'):undefined,join(staging,'workspace'),harness,attached,image.harness);
     if (crossHarness) {
       const archive = openSync(join(staging,'source-native.jsonl'),'wx',0o600);
@@ -607,14 +609,8 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     writeFileSync(join(staging, 'recovery.json'), `${JSON.stringify(recovery, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
     if (existsSync(into)) throw new Error('Destination appeared during restore');
     applyingModes = true;
-    for (const [path,mode] of [...directoryModes].reverse()) if(!attached || !inside(join(staging,'workspace'),path))chmodSync(path,mode);
-    // Atomic mkdir reserves a previously absent pathname even if a competing
-    // loader completed its preflight at the same time. Rename can replace only
-    // this empty reservation, never an unrelated pre-existing empty directory.
-    mkdirSync(into,{mode:0o700});
-    reservation=lstatSync(into);
-    renameSync(staging, into);
-    reservation=undefined;
+    for (const [path,mode] of [...directoryModes].reverse()) if(!attached || !inside(join(staging,'workspace'),path))applyDirectoryMode(path,mode);
+    publishDirectory(staging,into);
     published=true;
     registerRestoredHistory(recovery,{localOnly:true});
     if(installed) {
@@ -631,13 +627,9 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
       }
     }
   } catch (error) {
-    if(reservation){
-      const found=lstatSync(into,{throwIfNoEntry:false});
-      if(found?.dev===reservation.dev&&found.ino===reservation.ino)rmdirSync(into);
-    }
     installed?.rollback(published);
     if (published) rmSync(into,{recursive:true,force:true});
-    if (!published && applyingModes) for (const [path] of directoryModes) chmodSync(path,0o700);
+    if (!published && applyingModes) for (const [path] of directoryModes) applyDirectoryMode(path,0o700);
     rmSync(staging, { recursive: true, force: true });
     throw error;
   }finally{if(!activationPending)installed?.release();}

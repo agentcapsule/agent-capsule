@@ -1,6 +1,7 @@
 import {existsSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {resolve} from 'node:path';
+import {closeGraphSeal} from './graph-seal.ts';
 import {unbundle} from './bundle.ts';
 import {Store} from './store.ts';
 import {withStoreActivity} from './store-activity.ts';
@@ -16,7 +17,7 @@ export async function withBundle<T>(file:string,base:Store|undefined,inspect:(vi
 // The overlay can read base objects but writes new ones only to its private directory.
 export async function withTemporaryStore<T>(base:Store|undefined,run:(view:Store)=>Promise<T>,parent=tmpdir()) {
   const open=async()=>{
-    const root=mkdtempSync(join(parent,'agent-go-bundle-view-'));
+    const root=mkdtempSync(resolve(parent,'agent-go-bundle-view-'));
     try{
       const view=new class extends Store {
         override objectPath(id:string) {
@@ -27,7 +28,10 @@ export async function withTemporaryStore<T>(base:Store|undefined,run:(view:Store
         }
       }(root);
       return await run(view);
-    }finally{rmSync(root,{recursive:true,force:true});}
+    }finally{
+      closeGraphSeal(root);
+      rmSync(root,{recursive:true,force:true});
+    }
   };
   return base?withStoreActivity(base.root,open):open();
 }

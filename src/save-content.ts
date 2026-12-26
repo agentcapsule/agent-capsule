@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {dirname,isAbsolute} from 'node:path';
+import {archiveDirectory} from './migration-paths.ts';
 import {rewriteClaudeArchive} from './claude-transcript.ts';
 import {defaultSaveRef} from './capsule-paths.ts';
 import {rewriteCodexLineage,validateCodexLineageArchive} from './codex-lineage.ts';
@@ -28,7 +28,7 @@ function pathTransform(store:Store,source:Image,mode:SaveContent['paths']){
   const env=environment(store,source);
   const mappings:[string,string][]=[];
   const bind=(path:unknown,target:string)=>{
-    if(typeof path==='string' && isAbsolute(path) && dirname(path)!==path)mappings.push([path,target]);
+    if(typeof path==='string' && archiveDirectory(path))mappings.push([path,target]);
   };
   if(mode!=='keep'){
     bind(source.cwd,portableWorkspace);
