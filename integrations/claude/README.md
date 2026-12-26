@@ -9,7 +9,7 @@ Install Agent Capsule natively inside Claude Code from this repository marketpla
 /plugin install agent-capsule@agent-capsule
 ```
 
-Or install the CLI globally via `npm install -g agent-capsule` and wire up every detected client at once with `cap setup` (see [INSTALL.md](../../INSTALL.md), including the generated PowerShell history Skill on native Windows).
+Or install the CLI globally via `npm install -g agent-capsule` and wire up every detected client at once with `cap setup` (see [INSTALL.md](../../INSTALL.md), including the generated PowerShell Skill on native Windows).
 
 ## Usage
 

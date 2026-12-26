@@ -76,8 +76,10 @@ Pi 和 DSH 同构请求按工作区和资源根路径映射比较。macOS 与 Li
 | 源 → 目标 | macOS | Linux | Windows |
 | --- | --- | --- | --- |
 | macOS | x64 与 Apple Silicon (darwin-arm64) 实机运行期验收 | x64 三宿主异构续写；历史 Pi/DSH 同构续写 | 未评估 |
-| Linux | x64 三宿主异构续写；历史 Pi/DSH 同构续写 | x64 Codex 同构请求对照；历史核心与 CLI 验收 | 未评估 |
-| Windows | 未评估 | 未评估 | 未评估 |
+| Linux | x64 三宿主异构续写；历史 Pi/DSH 同构续写 | x64 Codex 同构请求对照；历史核心与 CLI 验收 | Wine 下 16 路归档恢复 |
+| Windows | 未评估 | Wine 发出，Linux 16 路恢复 | Wine 下 16 路本机恢复 |
+
+当前开发分支的 [跨系统归档回归](../scripts/migration-smoke.mjs) 用 Windows 版 Node 在 Wine 下运行。每组覆盖 Codex、Claude Code、Pi 和 DSH 四进四出，检查项目文件、工具路径、重新保存和续聊入口。Linux 与 Windows 版官方 Codex 都通过了导入后的索引、读取和重新打开检查，未发送模型请求。DSH 验证到插件队列。原生 Windows 实机、桌面交互和模型续写仍需分别验收。
 
 macOS x64 与 Linux x64 双向覆盖 Pi、DSH、Codex。每个源宿主和传输方式在每个方向交付一次镜像，同一份接收图分别供另外两个宿主恢复。共 18 次跨机传输、36 次异构原生续写。每种传输的首次对象载荷为 1,060,885–1,097,999 字节，追加两轮的对象载荷为 8,719–30,534 字节。重复 Registry/SSH 传输的对象载荷为 0。增量 AGB 的完整归档大小为 9,519–31,335 字节。 迁移命令产生 0 次推理调用。回环 HTTP 驱动每次续写的两个请求，目标操作系统执行原生 write 或 apply_patch 并回传结果。[heterogeneousOS](../benchmark/capabilities/heterogeneous-os.json)
 

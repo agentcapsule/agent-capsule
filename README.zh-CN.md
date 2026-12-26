@@ -24,7 +24,7 @@ https://github.com/user-attachments/assets/6635ae79-0a4d-490d-9d07-9dd327295ec6
 
 ## 安装
 
-支持 macOS 与 Linux。原生 Windows 支持在 Codex、Claude Code 和 Antigravity 中使用历史回顾功能，需要 Node.js 22.13+（推荐 Node 24）。在 PowerShell 运行 `cap.cmd sessions -a` 可直接浏览本机会话，无需先汇总。交互选择、迁移等其他工作流和 Pi、DSH 插件请使用 WSL2。
+支持 macOS、Linux 和原生 Windows。这个开发分支可以直接在 PowerShell 中保存、迁移和恢复会话，无需 WSL2。Windows 需要 Node.js 22.13+，推荐 24。早期 npm 版本可能只支持历史回顾，请先用 `cap.cmd load --help` 确认能看到 `--into`。详见[Windows 安装与迁移](INSTALL.md#native-windows)。
 
 ### 方式一：直接让你的 Agent 帮你装（推荐）
 
@@ -32,7 +32,7 @@ https://github.com/user-attachments/assets/6635ae79-0a4d-490d-9d07-9dd327295ec6
 
 > 请按 `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` 帮我配置 Agent Capsule。没装就帮我安装。如果已经装过，先检查有没有新版，等我确认后再升级。完成后告诉我哪些客户端可以用，以及新开对话怎么试。
 
-Agent 会先检查当前安装状态。原生 Windows 通过 PowerShell 配置历史 Skill。在 DSH 桌面端或 Web 端，如果当前对话能使用插件管理工具，Agent 可以直接帮你安装插件，或在你确认后更新。部分版本需要先移除旧插件再安装，Agent 会先征得你的同意。
+Agent 会先检查当前安装状态。原生 Windows 通过 PowerShell 配置 Skill 和插件。在 DSH 桌面端或 Web 端，如果当前对话能使用插件管理工具，Agent 可以直接帮你安装插件，或在你确认后更新。部分版本需要先移除旧插件再安装，Agent 会先征得你的同意。
 
 <details>
 <summary>方式二 · 终端安装、国内镜像和单个客户端接入</summary>
@@ -43,7 +43,15 @@ Agent 会先检查当前安装状态。原生 Windows 通过 PowerShell 配置�
 npm install -g agent-capsule && cap setup && cap doctor
 ```
 
-若 npm 官方源访问超时，可改用 `npm install -g agent-capsule --registry=https://registry.npmmirror.com`，再执行 `cap setup && cap doctor`。原生 Windows 在 PowerShell 运行 `npm.cmd install -g agent-capsule` 和 `cap.cmd setup --skills`。
+若 npm 官方源访问超时，可改用 `npm install -g agent-capsule --registry=https://registry.npmmirror.com`，再执行 `cap setup && cap doctor`。原生 Windows 在 PowerShell 运行 `npm.cmd install -g agent-capsule` 和 `cap.cmd setup`。
+
+在发送端的项目目录运行前两条命令，将生成的文件复制到接收端，再在接收端运行最后一条命令。用列表中要保存的编号替换 `1`。
+
+```powershell
+cap.cmd sessions
+cap.cmd save 1 -t handoff -w all -o ..\handoff.capsule
+cap.cmd load .\handoff.capsule codex --into .\restored
+```
 
 | 客户端 | 接入后怎么用 |
 | --- | --- |

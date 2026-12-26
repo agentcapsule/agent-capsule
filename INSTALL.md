@@ -8,15 +8,15 @@ Installation alone never authorizes reading chats. If the user also asks to sear
 
 If setup cannot write a protected Skill directory, even if it reports `ENOENT` while creating it, check the target and request one-time permission for that setup command with the installed launcher. If permission is unavailable, report which clients still need setup. Never switch profiles, weaken the sandbox or reinstall to work around the restriction. Only report verified clients as ready.
 
-## Native Windows history setup
+## Native Windows
 
-Use PowerShell with Node.js 22.13+ (24 recommended) and npm. Use the `.cmd` launchers to avoid PowerShell script policy issues. Do not change the execution policy or use administrator privileges. This route installs history Skills for Codex, Claude Code and detected Antigravity clients. Leave Pi and DSH plugins and migration workflows to WSL2.
+Use PowerShell, Node.js 22.13+ (24 recommended) and npm. Use the `.cmd` launchers so the user can keep their current execution policy. Install Git for Windows for Git projects. Choose the installation environment that owns the client profile.
 
-After setup, users can run `cap.cmd sessions` in a project or `cap.cmd sessions -a --harness codex --grep login` across projects. This reads local client records directly without a prior `recall`. Use `--json` for structured output. The row numbers are for display only. Interactive selection and saving require WSL2.
+This development branch supports native migration. Older npm releases may provide only history or session browsing. Check that `cap.cmd load --help` lists `--into`. If it does not, use a trusted build of this branch for migration. Contributors can [build from source](CONTRIBUTING.md#build-on-windows-linux-or-macos) and run `node .\lib\bin.cjs` in place of `cap.cmd`, or run `npm.cmd pack --ignore-scripts` after building and install the resulting tarball.
 
 1. Check `node --version`, `npm.cmd --version`, `npm.cmd ls -g agent-capsule --depth=0` and `Get-Command cap.cmd -ErrorAction SilentlyContinue`. For an existing install, check the current version against `npm.cmd view agent-capsule@latest version`. Ask before upgrading. Do not replace a different program named cap.
 2. For a new installation, run `npm.cmd install -g agent-capsule@latest --no-audit --no-fund`. If the user supplied a trusted local npm tarball, substitute its quoted path for the package specifier. Install with npm so runtime dependencies are included. If the global prefix is not writable, set `$env:npm_config_prefix = Join-Path $env:LOCALAPPDATA 'AgentCapsule\npm'` for this process, retry and use the same environment in step 3. No system PATH change is needed.
-3. Run the installed launcher, using the prefix from `npm.cmd prefix -g` in the same shell. Stop on any command failure. Include `--antigravity` when setting up that client explicitly.
+3. Run the installed launcher, using the prefix from `npm.cmd prefix -g` in the same shell. Stop on any command failure. The example installs Skills. For all detected integrations on a migration build, use `setup --json`. For one plugin, use `setup --pi`, `setup --pi-roam` or `setup --dsh-profile web`. Include `--antigravity` when setting up that client explicitly.
 
 ```powershell
 $prefix = npm.cmd prefix -g
@@ -28,8 +28,16 @@ if ($LASTEXITCODE -ne 0 -or !$setup.command) { throw 'Capsule setup failed' }
 if ($LASTEXITCODE -ne 0) { throw 'History launcher verification failed' }
 ```
 
-4. Check that help lists `export` and `--index`. Report the ready clients from `$setup.hosts`. If history support is missing, explain the version limitation. Do not run `cap doctor` or `cap update` on native Windows. Do not collect during installation.
-5. If the user requested a history search, continue below with the verified PowerShell launcher. Otherwise suggest “用 cap 汇总这台电脑的聊天记录，方便我回顾” (“Use cap to collect this computer’s chat history so I can look back on it”) in their language and stop here.
+4. Check that recall help lists `export` and `--index`. Report the ready clients from `$setup.hosts`. On a migration build, run `& $cap doctor --json` and report any follow-up the plugin requests. DSH Desktop can also install the plugin from **Plugins → Add Plugin**. Do not collect during installation.
+5. If the user requested a history search, continue below with the verified PowerShell launcher. Otherwise stop after reporting the result.
+
+### Move a session with PowerShell
+
+When the user asks for a migration, run `cap.cmd sessions` in the source project. Choose a row from that list in the same terminal. To move just the conversation to another client in that project, run `cap.cmd move 1 --to pi`. For an offline copy, use `cap.cmd save 1 -t handoff -w all -o ..\handoff.capsule`. This includes project files and local Skills subject to capture policy. Keep the archive private.
+
+On the receiver, run `cap.cmd load .\handoff.capsule codex --into .\restored` from the directory containing the copied file. Choose an unused destination. A Git delta instead needs the matching base commit. Use `--here` in an existing project or `--isolated-state` to keep the new session outside the active client profile. Read the printed receipt and use its PowerShell command to reopen the session. For Codex, set `CAPSULE_CODEX_BIN` to a trusted CLI executable if automatic discovery misses your installation.
+
+Windows may require Developer Mode for symbolic links. The receiving filesystem must support the project names. The separate `rebuild --sandbox` command needs Linux or macOS, including Linux in WSL2. The SSH bootstrap expects a POSIX shell on the remote machine.
 
 ## Search history after setup
 

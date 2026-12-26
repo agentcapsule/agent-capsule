@@ -2,7 +2,7 @@
 
 Save or hand off Antigravity conversations to DeepSeek Harness, Codex, Pi, or Claude Code, attach shared `.capsule` rules and skills, or collect and search past chats across clients and machines.
 
-Install this bundle as an Antigravity plugin (for example by copying `integrations/antigravity/` into `~/.gemini/config/plugins/agent-capsule`), or install the CLI globally (`npm install -g agent-capsule`) and run `cap setup --antigravity` (see [INSTALL.md](../../INSTALL.md), including the generated PowerShell history Skill on native Windows).
+Install this bundle as an Antigravity plugin (for example by copying `integrations/antigravity/` into `~/.gemini/config/plugins/agent-capsule`), or install the CLI globally (`npm install -g agent-capsule`) and run `cap setup --antigravity` (see [INSTALL.md](../../INSTALL.md), including the generated PowerShell Skill on native Windows).
 
 ## Usage
 

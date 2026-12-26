@@ -24,7 +24,7 @@ https://github.com/user-attachments/assets/2b8cc570-a00d-4618-8376-2a2160abf24a
 
 ## Installation
 
-Use macOS or Linux for all workflows. Native Windows supports chat history in Codex, Claude Code and Antigravity with Node.js 22.13 or newer (24 recommended). In PowerShell, run `cap.cmd sessions -a` to browse local sessions without collecting them first. Use WSL2 for interactive selection, migration, other workflows and the Pi and DSH plugins.
+Capsule runs on macOS, Linux and native Windows. This development branch supports saving and restoring sessions in PowerShell without WSL2. Windows requires Node.js 22.13+ (24 recommended). Earlier npm releases may only support history. Check for `--into` in `cap.cmd load --help` before migrating. See [Windows installation and migration](INSTALL.md#native-windows).
 
 ### Option 1: Ask your Agent to install it (Recommended)
 
@@ -32,7 +32,7 @@ Paste this prompt into **DeepSeek Harness**, **Codex**, **Claude Code**, **Pi**,
 
 > Follow `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` to set up Agent Capsule. If it’s already installed, check for updates and ask me before upgrading. Otherwise, install it. Then tell me which clients are ready and what to try in a new chat.
 
-Your agent checks the existing installation first. On native Windows, it uses PowerShell to configure history Skills. In DSH Desktop or Web, agents with access to the plugin manager can install the plugin in chat or update it after you confirm. If DSH requires removing the old version first, the agent asks before replacing it.
+Your agent checks the existing installation first. On native Windows, it uses PowerShell to configure Skills and plugins. In DSH Desktop or Web, agents with access to the plugin manager can install the plugin in chat or update it after you confirm. If DSH requires removing the old version first, the agent asks before replacing it.
 
 <details>
 <summary>Option 2 · Terminal install, registry fallback and individual clients</summary>
@@ -43,7 +43,15 @@ On macOS, Linux or WSL2, use Node.js 22+ with npm. We recommend Node 24.
 npm install -g agent-capsule && cap setup && cap doctor
 ```
 
-If the npm registry times out, try `npm install -g agent-capsule --registry=https://registry.npmmirror.com`, then run `cap setup && cap doctor`. On native Windows, run `npm.cmd install -g agent-capsule` and `cap.cmd setup --skills` in PowerShell.
+If the npm registry times out, try `npm install -g agent-capsule --registry=https://registry.npmmirror.com`, then run `cap setup && cap doctor`. On native Windows, run `npm.cmd install -g agent-capsule` and `cap.cmd setup` in PowerShell.
+
+Run the first two commands in the source project, replacing `1` with the session number. Copy the archive to the receiving machine and run the last command there.
+
+```powershell
+cap.cmd sessions
+cap.cmd save 1 -t handoff -w all -o ..\handoff.capsule
+cap.cmd load .\handoff.capsule codex --into .\restored
+```
 
 | Client | Getting started |
 | --- | --- |
