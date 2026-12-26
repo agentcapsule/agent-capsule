@@ -2,7 +2,7 @@ import {probeCommandSync} from './host-command.ts';
 import {spawnSync} from 'node:child_process';
 import {accessSync, constants, readdirSync, statSync} from 'node:fs';
 import {homedir} from 'node:os';
-import {delimiter,isAbsolute,join,relative,sep} from 'node:path';
+import {delimiter,isAbsolute,join} from 'node:path';
 import {instances} from './harnesses/pi-roam/source.ts';
 import {harnessCatalog,harnessHome} from './harnesses/catalog.ts';
 import {read} from './integration-files.ts';
@@ -48,17 +48,23 @@ export function bundledCodex(root:string,probe=codexHelp):CodexLauncher|undefine
   const usual=join(root,'app','resources','codex.exe');
   const cli=check(usual);
   if(cli)return cli;
-  try{
-    for(const entry of readdirSync(root,{recursive:true,withFileTypes:true})){
-      if(!entry.isFile() || entry.name.toLowerCase()!=='codex.exe')continue;
-      const parts=relative(root,entry.parentPath).toLowerCase().split(sep);
-      if(!parts.some(part=>['resources','bin','cli'].includes(part)))continue;
-      const file=join(entry.parentPath,entry.name);
-      if(file.toLowerCase()===usual.toLowerCase())continue;
-      const found=check(file);
-      if(found)return found;
+  // Walk real package directories only. Recursive Dirent.parentPath can
+  // have a different spelling across Node and Bun on Windows.
+  const pending=[{dir:root,cliFolder:false}];
+  while(pending.length){
+    const {dir,cliFolder}=pending.pop()!;
+    let entries;
+    try{entries=readdirSync(dir,{withFileTypes:true});}catch{continue;}
+    for(const entry of entries){
+      const name=entry.name.toLowerCase(),file=join(dir,entry.name);
+      if(entry.isDirectory()){
+        pending.push({dir:file,cliFolder:cliFolder||['resources','bin','cli'].includes(name)});
+      }else if(cliFolder&&entry.isFile()&&name==='codex.exe'&&file.toLowerCase()!==usual.toLowerCase()){
+        const found=check(file);
+        if(found)return found;
+      }
     }
-  }catch{/* An unavailable package must not prevent standalone CLI discovery. */}
+  }
 }
 
 // Resolve once per CLI invocation. Windows changes the installation root on update.
