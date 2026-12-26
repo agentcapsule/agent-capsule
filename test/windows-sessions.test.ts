@@ -6,7 +6,7 @@ import {join,resolve} from 'node:path';
 
 const root=resolve(import.meta.dir,'..');
 
-test('Windows can list and filter local sessions without preparing a migration',()=>{
+test('Windows can list and filter local sessions and capture the selected session',()=>{
   const temp=realpathSync(mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'capsule-sessions-')));
   try{
     const home=join(temp,'测试 profile'),codex=join(home,'.codex'),capsule=join(home,'.capsule');
@@ -19,11 +19,7 @@ test('Windows can list and filter local sessions without preparing a migration',
     const file=join(state,'rollout-example.jsonl');
     copyFileSync(join(temp,'rollout.jsonl'),file);
     const original=readFileSync(file,'utf8');
-    // Exercise the shipped Node launcher directly on Windows. Elsewhere only
-    // simulate the CLI platform gate, keeping the OS filesystem semantics.
-    const prefix=process.platform==='win32'?[]:['-e',
-      'Object.defineProperty(process,"platform",{value:"win32"});require(process.argv[1])'];
-    const run=(...args:string[])=>spawnSync('node',[...prefix,join(root,'lib','bin.cjs'),...args],
+    const run=(...args:string[])=>spawnSync('node',[join(root,'lib','bin.cjs'),...args],
       {cwd:join(temp,'project'),env,encoding:'utf8'});
     const listed=run('sessions','codex','--dir',join(temp,'project'),'--grep','evidence','--json');
     expect(listed.status,listed.stderr||listed.stdout).toBe(0);
@@ -38,11 +34,11 @@ test('Windows can list and filter local sessions without preparing a migration',
     expect(all.stdout).toContain('Review the evidence');
     const help=run('sessions','--help','--all').stdout;
     expect(help).toContain('--grep');
-    expect(help).not.toContain('--pick');
-    expect(help).not.toContain('save or move');
-    expect(run('sessions','-i').stderr).toContain('WSL2');
-    expect(run('save','1').status).toBe(1);
+    expect(help).toContain('--pick');
+    const saved=run('save','1','--dir',join(temp,'project'),'-t','example','-w','all','--json');
+    expect(saved.status,saved.stderr||saved.stdout).toBe(0);
+    expect(JSON.parse(saved.stdout).ref).toBe('example');
     expect(readFileSync(file,'utf8')).toBe(original);
-    for(const folder of ['store','recent'])expect(existsSync(join(capsule,folder))).toBe(false);
+    expect(existsSync(join(capsule,'store'))).toBe(true);
   }finally{rmSync(temp,{recursive:true,force:true});}
 },30000);

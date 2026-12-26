@@ -1,4 +1,6 @@
 import {execFileSync} from 'node:child_process';
+import {executable} from './host-locations.ts';
+import {execCommandSync,probeCommandSync} from './host-command.ts';
 import {existsSync,readFileSync,realpathSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {delimiter,join,resolve} from 'node:path';
@@ -21,9 +23,14 @@ function installLocation(){
     const env={...process.env,PATH:[tools,process.env.PATH].filter(Boolean).join(delimiter)};
     return {target:packageRoot,prefixArgs:['--prefix',prefix],npm,env};
   }
-  const modules=execFileSync('npm',['root','-g'],{encoding:'utf8'}).trim();
+  const globalNpm=process.platform==='win32'?executable('npm'):'npm';
+  if(!globalNpm)throw new Error('Install npm before updating Capsule.');
+  const modules=process.platform==='win32'
+    ? probeCommandSync(globalNpm,['root','-g'],{encoding:'utf8'}).stdout?.trim()
+    : execFileSync(globalNpm,['root','-g'],{encoding:'utf8'}).trim();
+  if(!modules)throw new Error('Could not read the active npm global prefix.');
   const target=join(modules,name);
-  if(existsSync(target) && realpathSync(target)===packageRoot)return {target,prefixArgs:[] as string[]};
+  if(existsSync(target) && realpathSync(target)===packageRoot)return {target,npm:globalNpm,prefixArgs:[] as string[]};
   // A one-off npm --prefix install keeps its own bin link after PATH changes.
   if(ownsBin)return {target:packageRoot,prefixArgs:['--prefix',prefix]};
   throw new Error('The active npm global prefix does not own this CLI. Select its npm and rerun cap update.');
@@ -43,7 +50,7 @@ export async function offerUpdate(result:UpdateResult,interactive:boolean,yes:bo
     const install=bunInstall(bunPrefix,spec);
     execFileSync(process.execPath,install.args,{stdio:'inherit',env:install.env});
   }else{
-    execFileSync(npm,['install','-g',spec,'--no-fund','--no-audit',...prefixArgs],{stdio:'inherit',env});
+    execCommandSync(npm,['install','-g',spec,'--no-fund','--no-audit',...prefixArgs],{stdio:'inherit',env});
   }
   // npm can exit successfully in dry-run mode. Read the newly installed
   // manifest from disk before starting setup in a second process.

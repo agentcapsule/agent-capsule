@@ -1,8 +1,15 @@
 import {randomUUID} from 'node:crypto';
-import {dirname} from 'node:path';
+import {dirname,win32} from 'node:path';
+import {windowsCodex,codexResumeArgs,executable} from './host-locations.ts';
+import {powerShellCommand,powerShellLiteral} from './history/windows.ts';
 import {resumeTarget,type RestoredSession} from './restore-receipt.ts';
 
 export function shellWord(value: string): string {
+  if(process.platform==='win32')return /^[A-Za-z0-9_./:-]+$/.test(value)?value:powerShellLiteral(value);
+  return posixShellWord(value);
+}
+
+export function posixShellWord(value:string){
   return /^[A-Za-z0-9_./:-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'";
 }
 
@@ -34,6 +41,15 @@ export function resumeCommand(result: RestoredSession, image: string, store: str
     const next=registration.status==='registered'?action:'Waiting for the Capsule '+profile+' plugin. '+action+' Registration receipt: '+result.registrationReceipt;
     return registration.notice?registration.notice+' '+next:next;
   }
+  if(process.platform==='win32' && (target.kind==='codex'||target.kind==='claude'||target.kind==='pi')){
+    const local=target.kind==='codex'?windowsCodex():undefined;
+    const binary=launcher?.binary??local?.binary??executable(target.kind)??target.kind;
+    const node=target.kind==='codex'?undefined:launcher?.node;
+    if(target.kind==='codex')return windowsResume(result.workspace,binary,
+      codexResumeArgs(binary===local?.binary?local:undefined),result.sessionId,'CODEX_HOME',target.home);
+    if(target.kind==='claude')return windowsResume(result.workspace,binary,['--resume'],result.sessionId,'CLAUDE_CONFIG_DIR',target.home,node);
+    return windowsResume(result.workspace,binary,['--session'],result.session,'PI_CODING_AGENT_DIR',result.piHome,node);
+  }
   if (target.kind==='claude') {
     return 'cd '+shellWord(result.workspace)+' && CLAUDE_CONFIG_DIR='+shellWord(target.home)+' '+runtime+program+' --resume '+shellWord(result.sessionId);
   }
@@ -46,4 +62,15 @@ export function resumeCommand(result: RestoredSession, image: string, store: str
   const quote = (value: string) => '"' + value.replace(/["\\]/g, '\\$&') + '"';
   if (result.attachReceipt) return '/cap load ' + image + ' --attach ' + quote(result.workspace) + ' --on-conflict skip-workspace --store ' + quote(store);
   return '/cap load ' + image + ' ' + quote(result.workspace + '-dsh-' + randomUUID().slice(0,8)) + ' --store ' + quote(store);
+}
+
+// Each receipt is copyable from a fresh PowerShell prompt. Keep the caller's
+// current directory, profile and PATH intact even when a client exits early.
+export function windowsResume(workspace:string,binary:string,flags:string[],value:string,
+  key:'PI_CODING_AGENT_DIR'|'CODEX_HOME'|'CLAUDE_CONFIG_DIR',home?:string,node?:string){
+  const quote=powerShellLiteral;
+  const set=(home?'$env:'+key+'='+quote(home)+'; ':'')+(node?'$env:PATH='+quote(win32.dirname(node)+';')+'+$env:PATH; ':'');
+  const call=powerShellCommand(binary)+' '+flags.join(' ')+' '+quote(value);
+  return '& { $oldHome=$env:'+key+'; $oldPath=$env:PATH; Push-Location -LiteralPath '+quote(workspace)+
+    ' -ErrorAction Stop; try { '+set+call+' } finally { $env:'+key+'=$oldHome; $env:PATH=$oldPath; Pop-Location } }';
 }

@@ -37,15 +37,14 @@ export function setupCapsule(options:SetupOptions={}){
   const defaults=!options.dshProfile && installableHarnesses.every(id=>!options[hostIntegrations[id].option]);
   const dshHome=hostLocation('dsh').state;
   const detectedDsh=detectDshProfiles(dshHome);
-  const plugins=process.platform!=='win32';
-  const desktop=plugins&&(options.dshDesktop||options.dshProfile==='desktop'||defaults&&detectedDsh.desktop);
-  const web=plugins&&(options.dshProfile==='web'||defaults&&detectedDsh.web);
+  const desktop=options.dshDesktop||options.dshProfile==='desktop'||defaults&&detectedDsh.desktop;
+  const web=options.dshProfile==='web'||defaults&&detectedDsh.web;
   const configurations=installableHarnesses.map(id=>{
     const integration:HostIntegration=hostIntegrations[id];
     const {detected,state}=hostLocation(id);
-    const selected=(plugins||integration.kind==='skill') && (options[hostIntegrations[id].option] ||
+    const selected=options[hostIntegrations[id].option] ||
       options.skills && integration.kind==='skill' && detected ||
-      defaults && (integration.defaultMode==='always' || detected));
+      defaults && (integration.defaultMode==='always' || detected);
     const files=selected && integration.kind==='skill' ? integration.files({userHome,state,launcher:command}):[];
     return {id,integration,state,selected,files};
   });

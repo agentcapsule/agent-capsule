@@ -22,6 +22,7 @@ import {inside} from './paths.ts';
 import type {Store} from './store.ts';
 import type {CollectionMember,Harness} from './types.ts';
 import {canonicalDirectory,worktreeRoots} from './worktree-roots.ts';
+import {windowsCodex,codexResumeArgs} from './host-locations.ts';
 import {indexCodexSession} from './codex-index.ts';
 import {registerRestoredHistory} from './restore-history.ts';
 import {assertReceivingProject,captureReceivingProject,receivingProject} from './receiving-project.ts';
@@ -164,7 +165,13 @@ async function publishNative(store:Store,id:string,selector:string,requested:Har
       published.push(publishTranscript(dependency.source,join(home,dependency.relative),home));
     published.push(publishTranscript(restored.session,destination,piDirectory??home));
     restored.session=destination;
-    if(host==='codex')progress('index');
+    if(host==='codex'){
+      if(process.platform==='win32'){
+        const launcher=windowsCodex();
+        if(launcher)restored.resumeArgv=[launcher.binary,...codexResumeArgs(launcher),sessionId];
+      }
+      progress('index');
+    }
     const result=host==='codex' ? {...restored,codexIndex:await indexCodexSession(home,sessionId,cwd,restored.codexTitle)} : restored;
     writeFileSync(join(directory,'recovery.json'),JSON.stringify(result,null,2)+'\n',{mode:0o600});
     registerRestoredHistory(result);

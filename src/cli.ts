@@ -35,7 +35,6 @@ import {sshSources} from './history/ssh.ts';
 import {transferHistory,transferText} from './history/transfer.ts';
 import {receiveBrowser} from './history/receive-browser.ts';
 import {packageRoot} from './integration-files.ts';
-import {windowsHelp} from './history/windows.ts';
 import {configuredHosts,listedHosts,hostListText,recallScope,recallUsage,numberedUsage} from './history/hosts.ts';
 import {querySessions,sessionsText,selectedSessionsText} from './cli-sessions.ts';
 import {listStoredImages,imagesText} from './cli-images.ts';
@@ -106,19 +105,7 @@ try {
     out.columns?format(value,out):JSON.stringify(value,null,2);
   const [verb, argument] = positionals;
   const command = activeCommand = commandVerb(verb);
-  const windows=process.platform==='win32';
-  if(windows){
-    if(!command && !values.version || values.help && !['recall','history','sessions'].includes(command)){
-      await printOutput(windowsHelp);
-      process.exit(0);
-    }
-    if(command==='sessions' && values.pick)
-      throw new CliUsageError('Use --grep to filter sessions on Windows. Interactive selection requires WSL2.');
-    if(command && !['version','recall','history','sessions','setup'].includes(command) ||
-       command==='setup' && (values.pi||values['dsh-desktop']||values['dsh-profile']))
-      throw new CliUsageError(windowsHelp);
-  }
-  if(!windows && !['update','setup','history','recall'].includes(command))startUpdateNotifier({version});
+  if(!['update','setup','history','recall'].includes(command))startUpdateNotifier({version});
   if (values.help && !verb)validateFlags(command,argument,tokens.filter(t=>t.kind!=='option'||!['help','all'].includes(t.name)));
   if (values.help) {
     await printOutput((verb === undefined ? renderMainHelp({...out,all:!!values.all}) : commandHelp(command,!!values.all,out.columns,out.color)).trimEnd());
@@ -277,7 +264,7 @@ try {
     const setup=setupCapsule({antigravity:!!values.antigravity,skills:!!values.skills,pi:!!values.pi,piRoam:!!values['pi-roam'],
       dshProfile:values['dsh-desktop']?'desktop':requestedDshProfile});
     await printOutput(values.json?JSON.stringify(setup):setupText(setup,out));
-    if(!windows && interactive && integrationsCurrent(setup)){
+    if(interactive && integrationsCurrent(setup)){
       const result=await checkUpdate({automatic:true});
       if(result.updateAvailable){
         await printOutput(setupUpdateNotice);
@@ -304,7 +291,7 @@ try {
     const {shown,candidates,limit,includeInternal,total,truncated,scanLimited}=await querySessions({
       targets,harness:harnessFilter,limit:optional('limit')??(values.pick?'50':undefined),grep:optional('grep'),includeInternal:!!values['include-internal'],
     },feedback?()=>progress('scan',++scanned):undefined);
-    if(!windows)rememberCliRecent(shown);
+    rememberCliRecent(shown);
     feedback?.stop();
     const multiProject=all||targets.length>1;
     if(values.pick){
@@ -320,7 +307,7 @@ try {
     }
     if(values.json)await printOutput(JSON.stringify({workspace:all?undefined:targets.length===1?targets[0]:targets,workspaces:targets,all,limit,includeInternal,total,truncated,scanLimited,
       sessions:shown.map((row,index)=>({...row,index:index+1,status:row.skipped?'skipped':'ready'}))},null,2));
-    else await printOutput(sessionsText(shown,{all:multiProject,candidates,total,truncated,scanLimited,listOnly:windows},out));
+    else await printOutput(sessionsText(shown,{all:multiProject,candidates,total,truncated,scanLimited},out));
     process.exit(0);
   }
   const image = () => { if (!argument) throw new CliUsageError('Image or ref is required'); return argument; };
@@ -346,6 +333,7 @@ try {
     ...(requestedDshProfile?{dshProfile:requestedDshProfile}:{}),
     ...(optional('target-tools')?{availableTargetTools:optional('target-tools')!.split(',').map(name=>name.trim())}:{})};
   if(command==='rebuild') {
+    if(process.platform==='win32')throw new CliUsageError('Running rebuild declarations requires the Linux or macOS sandbox. Use WSL2 for cap rebuild.');
     if(!values.sandbox)throw new CliUsageError('Explicit --sandbox is required to execute rebuild declarations');
     console.log(JSON.stringify(await rebuildFromRecovery(required('recovery'),{sandbox:true}),null,2));
     process.exit(0);
@@ -391,7 +379,7 @@ try {
     const current=project();
     let selected:DiscoveredSession|undefined;
     if(numeric || selector){
-      const path=argument==='~'||argument.startsWith('~/')?resolve(process.env.HOME||homedir(),argument.slice(2)):argument;
+      const path=argument==='~'||argument.startsWith('~/')||process.platform==='win32'&&argument.startsWith('~\\')?resolve(process.env.HOME||homedir(),argument.slice(2)):argument;
       const workspace=numeric?current:resolveWorkspace(path,current).workspace;
       selected=await selectCliSession({workspace,constrainWorkspace:!numeric||!!values.dir,
         harness:harness('harness'),selector:numeric?argument:selector});

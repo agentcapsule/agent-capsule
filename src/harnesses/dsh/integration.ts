@@ -3,7 +3,7 @@
 import {closeSync,existsSync,fsyncSync,lstatSync,mkdirSync,openSync,readFileSync,readlinkSync,realpathSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {parse} from 'acorn';
 import {randomUUID} from 'node:crypto';
-import {execFileSync} from 'node:child_process';
+import {execCommandSync} from '../../host-command.ts';
 import {executable,hostLocation,hostVersion,isExecutable} from '../../host-locations.ts';
 import {dshLiveProfiles,dshProfile,type DshProfile} from '../../dsh-inbox.ts';
 import {dirname,join,resolve,sep} from 'node:path';
@@ -227,7 +227,7 @@ function registerProfile(home:string,profile:DshProfile,targets:ReturnType<typeo
   // Desktop ships its own package manager. Keep the existing Web link to the
   // CLI package. Both profiles delegate all profile writes to DSH.
   try{
-    execFileSync(binary,['plugin','--profile',profile,'add',desktop?name+'@'+cliVersion:'link:'+packageRoot],{
+    execCommandSync(binary,['plugin','--profile',profile,'add',desktop?name+'@'+cliVersion:'link:'+packageRoot],{
       env:{...process.env,DSH_HOME:resolve(home)},stdio:['ignore','pipe','pipe'],timeout:120000,maxBuffer:2*1024**2,
     });
   }catch{

@@ -1,4 +1,5 @@
-import {spawn} from 'node:child_process';
+import spawn from 'cross-spawn';
+import {hostCommand} from './host-command.ts';
 import {createInterface} from 'node:readline';
 import {executable} from './host-locations.ts';
 
@@ -17,7 +18,8 @@ export async function indexCodexSession(home:string,sessionId:string,cwd:string,
   const env:NodeJS.ProcessEnv={...process.env,CODEX_HOME:home};delete env.CODEX_THREAD_ID;
   // Listing history does not need connectors or model access. Do not trigger
   // codex_apps authentication while registering a locally restored session.
-  const child=spawn(binary,['app-server','--listen','stdio://','--disable','apps'],{env,stdio:['pipe','pipe','ignore']});
+  const {command,cwd:directory}=hostCommand(binary);
+  const child=spawn.spawn(command,['app-server','--listen','stdio://','--disable','apps'],{env,cwd:directory,stdio:['pipe','pipe','ignore']});
   let sequence=0,bytes=0,stopped:Error|undefined,stage='startup';
   const pending=new Map<number,{resolve:(value:unknown)=>void;reject:(error:Error)=>void}>();
   const fail=(error:Error)=>{stopped=error;for(const request of pending.values())request.reject(error);pending.clear();};

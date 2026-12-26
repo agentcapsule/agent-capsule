@@ -45,7 +45,7 @@ export function harnessHome(host:Harness,env:NodeJS.ProcessEnv=process.env,home:
   if(!configured && host==='pi-roam')return piRoamHome(env,home);
   if(!configured)return join(home,spec.defaultHome);
   if(configured==='~')return home;
-  return configured.startsWith('~/')?join(home,configured.slice(2)):resolve(configured);
+  return configured.startsWith('~/')||process.platform==='win32'&&configured.startsWith('~\\')?join(home,configured.slice(2)):resolve(configured);
 }
 
 export function piRoamHome(env:NodeJS.ProcessEnv,home:string,platform=process.platform){

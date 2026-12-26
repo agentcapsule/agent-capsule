@@ -10,6 +10,7 @@ import {homedir,release} from 'node:os';
 import {realpathSync} from 'node:fs';
 import {delimiter,join,resolve} from 'node:path';
 import {cliVersion,packageRoot} from './integration-files.ts';
+import {skillLauncher} from './history/windows.ts';
 import {capsuleHome} from './capsule-paths.ts';
 import {diagnosticError,diagnosticText} from './diagnostic-privacy.ts';
 import {RunLog} from './run-log.ts';
@@ -104,7 +105,7 @@ export function doctorReport(store:Store,limit:number,excludeInvocation?:string)
   const environment=sanitizeMetadata({
     platform:{os:process.platform,arch:process.arch,release:release()},
     runtime:{active:runtimeCheck(),executable:process.execPath,node:checked(()=>runtimeBinary('node')),bun:checked(()=>runtimeBinary('bun'))},
-    capsule:{version:cliVersion,packageRoot,entrypoint:process.argv[1],launcher:join(capsuleHome(),'bin','cap'),
+    capsule:{version:cliVersion,packageRoot,entrypoint:process.argv[1],launcher:join(capsuleHome(),'bin',skillLauncher()),
       executables:checked(()=>locations(['cap','capsule']))},
     searchPath:(process.env.PATH??'').split(delimiter),
     harnesses,integrations,codecs:{sqlite:sqliteBackend,zstd:zstdBackend},store:{path:store.root,...health},sandbox,

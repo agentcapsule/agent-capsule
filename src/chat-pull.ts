@@ -76,7 +76,7 @@ export function grab(store:Store,input:string,target:Harness,current:string,opti
 }
 
 async function grabActive(store:Store,input:string,target:Harness,current:string,options:GrabOptions){
-  const path=resolve(current,input==='~'?userHome():input.startsWith('~/')?join(userHome(),input.slice(2)):input);
+  const path=resolve(current,input==='~'?userHome():input.startsWith('~/')||process.platform==='win32'&&input.startsWith('~\\')?join(userHome(),input.slice(2)):input);
   const url=/^https?:\/\//i.test(input);
   const destination=options.destinationWorkspace?captureReceivingProject(resolve(current,options.destinationWorkspace),store.root):undefined;
   let workspace=current,image:string,attach=false;

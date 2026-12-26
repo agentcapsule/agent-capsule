@@ -15,23 +15,10 @@ export function cmdLauncher(command:string,exe:string,cli:string,electron:boolea
     (electron?'set "ELECTRON_RUN_AS_NODE=1"\r\n':'')+quote(exe)+invocation};
 }
 
-export function powerShellCommand(path:string){
-  return "& '"+path.replaceAll("'","''")+"'";
+export function powerShellLiteral(value:string){
+  return "'"+value.replaceAll("'","''")+"'";
 }
 
-export const windowsHelp=[
-  'Agent Capsule · Windows history',
-  '  cap setup --skills [--antigravity]   Install conversation history skills',
-  '  cap recall                         Choose Unix SSH hosts to add to this computer',
-  '  cap recall --list-hosts            List SSH aliases without connecting',
-  '  cap recall [--local | --host NAME ... | --all-hosts]',
-  '  cap recall export [--index] [-o chats.hcapsule]',
-  '  cap recall import FILE [--on-conflict keep-both]',
-  '  cap setup --browser                 Show the Chrome extension folder',
-  '  cap recall --web                    Receive selected chats from Chrome on this computer',
-  '  cap recall agentsview <chatgpt|gemini> <sessions.db>',
-  '  cap sessions [-a] [<harness>]       List local sessions without collecting history',
-  '  cap history [text] [--json]         Browse local history',
-  '  cap history --status [--json]       Check the last local collection',
-  'Run cap sessions --help, cap recall --help or cap history --help for options. Other workflows require WSL2.',
-].join('\n');
+export function powerShellCommand(path:string){
+  return '& '+powerShellLiteral(path);
+}

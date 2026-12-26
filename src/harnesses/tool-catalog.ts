@@ -29,7 +29,7 @@ export const harnessDialects:Record<Harness,ToolDialect>={
   'pi-roam':{defaults:[],names:[],pathFields:()=>[]},
   pi:{defaults:['read','bash','edit','write'],names:[...piBuiltins],
     pathFields:name=>['read','write','edit','grep','find','ls'].includes(name)?['path']:[]},
-  dsh:{defaults:['read','read_image','write','edit','bash','grep','glob','todo_write','working_directory'],names:[...dshBuiltins],
+  dsh:{defaults:['read','read_image','write','edit',process.platform==='win32'?'pwsh':'bash','grep','glob','todo_write','working_directory'],names:[...dshBuiltins],
     pathFields:name=>name==='str_replace_editor'?['file_path','path']:
       ['read','read_image','write','edit'].includes(name)?['file_path']:
       ['grep','glob'].includes(name)?['path']:['bash','pwsh'].includes(name)?['workdir']:name==='working_directory'?['cd']:[]},
