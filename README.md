@@ -1,6 +1,15 @@
-# Agent Capsule
-
-[简体中文](README.zh-CN.md) · [Website](https://agent-capsule.ai/en/) · [User guide](docs/USAGE.md) · [Developer docs](docs/README.md)
+<div align="center">
+  <img src="docs/assets/logo-mark.svg" width="72" height="72" alt="Agent Capsule logo">
+  <h1>Agent Capsule</h1>
+  <p>
+    <a href="https://www.npmjs.com/package/agent-capsule"><img src="docs/assets/readme/package.svg" alt="agent-capsule on npm"></a>
+    <a href="LICENSE"><img src="docs/assets/readme/license.svg" alt="MIT license"></a>
+    <a href="docs/MIGRATION-MATRIX.md"><img src="docs/assets/readme/harnesses.svg" alt="Tested transfers for Codex, Claude Code, DSH, Pi and Antigravity"></a>
+  </p>
+  <p>
+    <a href="README.zh-CN.md">简体中文</a> · <a href="https://agent-capsule.ai/en/">Website</a> · <a href="docs/USAGE.md">User guide</a> · <a href="docs/README.md">Dev docs</a>
+  </p>
+</div>
 
 **Switch coding agents or computers without starting over.** Agent Capsule moves a conversation, tool results and work in progress between clients. Use the CLI or a chat plugin to search past decisions or share the exchange that solved a bug.
 

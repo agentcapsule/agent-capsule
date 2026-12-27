@@ -1,6 +1,15 @@
-# Agent Capsule
-
-[English](README.md) · [官网](https://agent-capsule.ai/) · [用户手册](docs/USAGE.zh-CN.md) · [开发文档](docs/README.md)
+<div align="center">
+  <img src="docs/assets/logo-mark.svg" width="72" height="72" alt="Agent Capsule 图标">
+  <h1>Agent Capsule</h1>
+  <p>
+    <a href="https://www.npmjs.com/package/agent-capsule"><img src="docs/assets/readme/package.svg" alt="agent-capsule 的 npm 包"></a>
+    <a href="LICENSE"><img src="docs/assets/readme/license.svg" alt="MIT 许可证"></a>
+    <a href="docs/MIGRATION-MATRIX.md"><img src="docs/assets/readme/harnesses.svg" alt="Codex、Claude Code、DSH、Pi 和 Antigravity 的迁移实测"></a>
+  </p>
+  <p>
+    <a href="README.md">English</a> · <a href="https://agent-capsule.ai/">官网</a> · <a href="docs/USAGE.zh-CN.md">用户手册</a> · <a href="docs/README.md">开发文档</a>
+  </p>
+</div>
 
 **换个 Agent，换台电脑，接着上次的工作。** Agent Capsule 能把对话、工具记录和改到一半的代码一起带走。你也可以用命令行或聊天插件跨客户端找回过去的讨论，把解决问题的那几轮问答分享给同事。
 
