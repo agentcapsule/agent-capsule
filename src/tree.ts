@@ -28,6 +28,17 @@ export type TreeScope = 'workspace' | 'resources' | 'git';
 interface GitLayout { root: string; directory: string; common: string }
 const gitOptions: ExecFileSyncOptionsWithStringEncoding = {encoding:'utf8',stdio:['ignore','pipe','ignore']};
 
+// Git for Windows can expand an 8.3 name or return a different case. Preserve
+// the caller's spelling only when both paths identify the same directory.
+function gitRoot(workspace:string,topLevel:string){
+  const root=realpathSync(topLevel);
+  if(process.platform!=='win32'||root===workspace)return root;
+  const requested=realpathSync(workspace);
+  if(root===requested)return root;
+  const a=statSync(root,{bigint:true}),b=statSync(requested,{bigint:true});
+  return a.ino!==0n && a.dev===b.dev && a.ino===b.ino ? requested : root;
+}
+
 export function workspaceGit(workspace: string): GitLayout | null {
   if (!existsSync(join(workspace,'.git')) && !process.env.GIT_DIR && !process.env.GIT_WORK_TREE) return null;
   const query = (...args:string[]) => execFileSync('git',['-c','core.fsmonitor=false','-C',workspace,'rev-parse',...args],gitOptions).replace(/\r?\n$/,'');
@@ -37,7 +48,7 @@ export function workspaceGit(workspace: string): GitLayout | null {
     // A repository path may itself contain a newline; keep its exact spelling.
     if (paths.length !== fields.length) paths = fields.map(field => query(field));
     const [root,directory,common] = paths;
-    return {root:realpathSync(root),directory:realpathSync(directory),common:realpathSync(resolve(workspace,common))};
+    return {root:gitRoot(workspace,root),directory:realpathSync(directory),common:realpathSync(resolve(workspace,common))};
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('Git executable or repository path is unavailable. Fix Git access or use cap save -w none to keep the session.');
     if (existsSync(join(workspace,'.git'))) throw new Error('Unable to read workspace Git metadata. Fix Git access or use cap save -w none to keep the session.');

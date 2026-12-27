@@ -124,16 +124,31 @@ function checkGit(){
     assert.equal(result.status,0,String(result.error??result.stderr));
     return result.stdout;
   }
+  stage='Git init and add';
   git(cwd,'init','-q','-b','topic');
   git(cwd,'add','notes.txt');
   writeFileSync(join(cwd,'notes.txt'),'unstaged edit\n',{flag:'a'});
+  stage='Git workspace save';
   const saved=cli('save','--dir',cwd,'--harness','pi','-t','tracked');
+  stage='Git workspace mode selection';
   assert.equal(cli('inspect',saved.image).workspaceMode,'git');
+  stage='Git workspace restore';
   const {workspace}=cli('load',saved.image,'pi','--into',join(root,'checkout'),'--isolated-state');
+  stage='Git branch comparison';
   assert.equal(git(workspace,'branch','--show-current').trim(),'topic');
-  for(const args of [['status','--porcelain'],['diff'],['diff','--cached']])
+  for(const args of [['status','--porcelain'],['diff'],['diff','--cached']]){
+    stage='Git '+args.join(' ')+' comparison';
     assert.equal(git(workspace,...args),git(cwd,...args));
+  }
   console.log('restored Git branch, staged, unstaged and untracked paths');
+  // Exercise two spellings of the same root even on volumes without 8.3 names.
+  const alias=join(root,'SENDER');
+  if(process.platform==='win32' && existsSync(alias)){
+    stage='Git root alias selection';
+    git(cwd,'config','core.worktree',alias);
+    const again=cli('save','--dir',cwd,'--harness','pi','-t','alias','--no-stat-cache');
+    assert.equal(cli('inspect',again.image).workspaceMode,'git');
+  }
 }
 function receiveExtras(){
   const team=cli('load',join(archive,'team.capsule'),'claude','--isolated-state','--into',join(root,'team'));
@@ -286,7 +301,6 @@ try{
     }
     stage='collection, share and move';
     sendExtras();
-    stage='Git workspace round trip';
     checkGit();
     stage='write image manifest';
     write(join(archive,'images.json'),JSON.stringify({os:process.platform,images}));
