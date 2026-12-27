@@ -133,7 +133,9 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
       db.prepare('SELECT s.id FROM history_links l JOIN sessions s ON s.id=l.parent WHERE l.child=? AND s.source=?'):undefined;
     const seen=new Map<string,string>(),items=[];
     let skipped=0,more=false;
-    for(const row of db.prepare(sql).iterate(...params) as unknown as Iterable<Row>){
+    // Early node:sqlite iterators do not keep their StatementSync alive.
+    const statement=db.prepare(sql);
+    for(const row of statement.iterate(...params) as unknown as Iterable<Row>){
       const identity=mode==='sessions'?row.sha:row.identity;
       if(!opts.session && seen.has(identity) && seen.get(identity)!==row.id)continue;
       const message=reader.read(row);

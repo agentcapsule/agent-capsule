@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { isAbsolute, toNamespacedPath } from 'node:path';
 import type { DatabaseSync as NativeDatabase } from 'node:sqlite';
 
 const require = createRequire(import.meta.url);
@@ -23,10 +24,18 @@ export const sqliteBackend = typeof native?.StatementSync?.prototype.iterate ===
   ? 'node:sqlite' : 'libsql-prebuilt';
 export type DatabaseSync = StoreDatabase;
 type DatabaseConstructor = new (path:string) => StoreDatabase;
+// SQLite also needs room for journal/WAL suffixes. Keep temporary databases
+// (empty string), :memory: and URIs untouched.
+function databasePath(path:string){
+  return process.platform==='win32' && isAbsolute(path) ? toNamespacedPath(path) : path;
+}
 // A standalone SSH reader has no installed packages. Defer the writable
 // fallback until a caller actually opens a store, so an older Node can still
 // collect file-backed sessions and report unsupported databases separately.
-export const DatabaseSync:DatabaseConstructor = sqliteBackend === 'node:sqlite' ? native!.DatabaseSync :
+export const DatabaseSync:DatabaseConstructor = sqliteBackend === 'node:sqlite' ?
+  class extends native!.DatabaseSync {
+    constructor(path:string){super(databasePath(path));}
+  } :
   class {
     constructor(path:string){
       const Database:DatabaseConstructor=require('libsql');
@@ -37,7 +46,7 @@ export const DatabaseSync:DatabaseConstructor = sqliteBackend === 'node:sqlite' 
 // The libsql fallback opens writable handles even when passed readOnly.
 export function openReadOnlyDatabase(path:string):StoreDatabase {
   if(sqliteBackend!=='node:sqlite')throw new Error('Read-only SQLite is unavailable');
-  return new native!.DatabaseSync(path,{readOnly:true});
+  return new native!.DatabaseSync(databasePath(path),{readOnly:true});
 }
 
 // node:sqlite exposes a typed view, while libsql's native reader returns the
