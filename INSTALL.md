@@ -2,11 +2,13 @@
 
 Read this guide when a user asks you to install, configure, or update **Agent Capsule**. Follow the route that matches the client you are running in.
 
+If Capsule is already installed, check for updates and wait for the user's approval before upgrading. After setup, summarize each client's status and suggest what to try first. Only report verified clients as ready.
+
 For native Windows, use only the Windows installation steps below. For Linux, macOS or a client running inside WSL2, continue to **Route by Host**. Install into the environment where the client runs.
 
 Installation alone never authorizes reading chats. If the user also asks to search past chats, finish setup and verification first, then [search history in this chat](#search-history-after-setup).
 
-If setup cannot write a protected Skill directory, even if it reports `ENOENT` while creating it, check the target and request one-time permission for that setup command with the installed launcher. If permission is unavailable, report which clients still need setup. Never switch profiles, weaken the sandbox or reinstall to work around the restriction. Only report verified clients as ready.
+If setup cannot write a protected Skill directory, even if it reports `ENOENT` while creating it, check the target and request one-time permission for that setup command with the installed launcher. If permission is unavailable, report which clients still need setup. Never switch profiles, weaken the sandbox or reinstall to work around the restriction.
 
 ## Native Windows history setup
 

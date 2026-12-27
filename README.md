@@ -21,9 +21,11 @@ On macOS, Linux or WSL2, use Node.js 22+ and npm. This installs the stable relea
 npm install -g agent-capsule@latest && cap setup && cap doctor
 ```
 
-Prefer chat? Send this to your agent.
+Or paste this into your agent’s chat.
 
-> Follow https://github.com/agentcapsule/agent-capsule/blob/main/INSTALL.md to install Agent Capsule. If it’s already installed, check for updates and ask before upgrading. Tell me which clients are ready and what to try first.
+```text
+Install Agent Capsule using https://github.com/agentcapsule/agent-capsule/blob/main/INSTALL.md
+```
 
 [Native Windows](docs/USAGE.md#native-windows) supports chat history with Node.js 22.13+. Use WSL2 for transfers. The npm preview is `agent-capsule@next`. [Build from source](docs/README.md#build-from-source) to try `next/1.4`.
 

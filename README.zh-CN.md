@@ -21,9 +21,11 @@
 npm install -g agent-capsule@latest && cap setup && cap doctor
 ```
 
-也可以把这段话发给 Agent，让它帮你装。
+也可以把这句话发给 Agent。
 
-> 请按 https://github.com/agentcapsule/agent-capsule/blob/main/INSTALL.md 帮我安装 Agent Capsule。如果已经装过，先检查更新，等我确认再升级。完成后告诉我哪些客户端可以用，第一步怎么试。
+```text
+请按 https://github.com/agentcapsule/agent-capsule/blob/main/INSTALL.md 安装 Agent Capsule。
+```
 
 [原生 Windows](docs/USAGE.zh-CN.md#原生-windows) 支持聊天历史回顾，需要 Node.js 22.13+。迁移请用 WSL2。npm 预览版是 `agent-capsule@next`，体验 `next/1.4` 请[从源码构建](docs/README.md#build-from-source)。
 
