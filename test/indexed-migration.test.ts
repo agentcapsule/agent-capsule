@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
 import {spawnSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
+import {existsSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {writeAntigravityFixture} from './antigravity-fixture.ts';
 import {fixture} from './pi-roam-fixture.ts';
@@ -8,8 +8,6 @@ import {t3Fixture} from './t3code-fixture.ts';
 
 test('Node exports and restores text from each indexed source without the original store',()=>{
   const {root,home,pis,project,worker,server}=fixture();
-  worker.close();
-  server.close();
   const t3=t3Fixture(join(root,'t3'),project);
   try{t3.add();}finally{t3.db.close();}
   const anti=join(root,'antigravity');
@@ -27,6 +25,14 @@ test('Node exports and restores text from each indexed source without the origin
     expect(child.status,String(child.error??child.stderr??child.stdout)).toBe(0);
     return JSON.parse(child.stdout);
   };
+  // The server has committed rows in the live WAL. A copy of the main
+  // database alone would not contain the session.
+  expect(existsSync(server.path+'-wal')).toBe(true);
+  expect(run('sessions','pi-roam').sessions[0]?.status).toBe('ready');
+  worker.close();
+  server.close();
+  const stores=[server.path,worker.path,t3.session];
+  const before=stores.map(path=>readFileSync(path));
   for(const [source,text] of [['pi-roam','final answer'],['t3code','An answer'],['antigravity','Reviewed notes.']]){
     const archive=join(root,source+'.capsule');
     const {sessions}=run('sessions',source);
@@ -38,4 +44,11 @@ test('Node exports and restores text from each indexed source without the origin
     expect(result.image).toBe(saved.image);
     expect(readFileSync(result.session,'utf8')).toContain(text);
   }
+  for(const [i,path] of stores.entries()){
+    expect(readFileSync(path)).toEqual(before[i]);
+    expect(existsSync(path+'-wal')||existsSync(path+'-shm')).toBe(false);
+  }
+  writeFileSync(server.path,'invalid synthetic database');
+  expect(run('sessions','pi-roam').sessions[0]?.status).toBe('skipped');
+  expect(readdirSync(root).filter(name=>name.startsWith('capsule-snapshot-'))).toEqual([]);
 },60000);
