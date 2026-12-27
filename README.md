@@ -1,189 +1,97 @@
 <div align="center">
   <p><a href="README.zh-CN.md">简体中文</a> · English</p>
-  <img src="docs/assets/logo-mark.svg" width="64" height="64" alt="Agent Capsule">
-  <h1>Move Your Agent Freely Across Any Harness!</h1>
-  <p>Pick up mid-task across Claude Code, Codex, DeepSeek Harness, and Pi—without re-explaining context or losing uncommitted work.</p>
-  <p><strong><a href="https://interoperable-context.org/letter">Interoperable Context</a>, done right</strong> — beyond static <code>AGENTS.md</code> and <code>SKILL.md</code>, carry the <em>living session itself</em> (history, tool trace, skills, and workspace) across harnesses with zero tokens.</p>
-  <p>
-    <a href="https://www.npmjs.com/package/agent-capsule"><img src="docs/assets/readme/package.svg" alt="agent-capsule package"></a>
-    <a href="LICENSE"><img src="docs/assets/readme/license.svg" alt="MIT license"></a>
-    <a href="docs/MIGRATION-MATRIX.md"><img src="docs/assets/readme/harnesses.svg" alt="Client coverage: Codex, Claude Code, DSH, Pi, Antigravity (see route matrix)"></a>
-  </p>
-  <img src="docs/assets/readme/en/hero-v3.webp" width="920" alt="The same dataset conversation open across desktop tools and a mobile client">
+  <h1><img src="docs/assets/logo-mark.svg" width="36" height="36" alt="Capsule logo"> Agent Capsule</h1>
+  <p><strong>Switch coding agents or computers without starting over.</strong></p>
+  <p>Pack a conversation, tool results and uncommitted edits into one <code>.capsule</code> file.<br>
+  Use the CLI or a chat plugin to search across clients or share the exchange that solved a bug.</p>
+  <p><a href="#installation"><strong>Get started</strong></a> · <a href="#switch-clients">Switch clients</a> · <a href="#change-computers">Change computers</a> · <a href="#search-past-chats">Search chats</a> · <a href="#share-a-solution">Share a solution</a></p>
+  <img src="docs/assets/readme/en/hero-v3.webp" width="600" alt="A dataset build continues from shard 7 in Codex to shard 8 in DeepSeek Harness">
 </div>
-
-https://github.com/user-attachments/assets/2b8cc570-a00d-4618-8376-2a2160abf24a
-
-**Agent Capsule** saves a conversation together with selected files, tool history and skills in a portable `.capsule` file. Switch machines or clients, or hand the work to a teammate who can see what you tried and why you chose the current approach.
-
-| Goal | Start here |
-| --- | --- |
-| Continue coding in another client | Run `cap sessions` in your project, then `cap move 1 --to codex` to hand off the first session |
-| Take your progress to another computer | Run `cap save 1 -t paper -o paper.capsule`. Transfer the file, then open it with `cap load paper.capsule --to pi --into ./paper-copy` |
-| Find a decision from last month | Collect local chats with `cap recall --local`, then search with `cap history "cache"` |
 
 ## Installation
 
-Use macOS or Linux for all workflows. Native Windows supports chat history in Codex, Claude Code and Antigravity with Node.js 22.13 or newer (24 recommended). In PowerShell, run `cap.cmd sessions -a` to browse local sessions without collecting them first. Use WSL2 for interactive selection, migration, other workflows and the Pi and DSH plugins.
-
-### Option 1: Ask your Agent to install it (Recommended)
-
-Paste this prompt into **DeepSeek Harness**, **Codex**, **Claude Code**, **Pi**, or **Antigravity**:
-
-> Follow `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` to set up Agent Capsule. If it’s already installed, check for updates and ask me before upgrading. Otherwise, install it. Then tell me which clients are ready and what to try in a new chat.
-
-Your agent checks the existing installation first. On native Windows, it uses PowerShell to configure history Skills. In DSH Desktop or Web, agents with access to the plugin manager can install the plugin in chat or update it after you confirm. If DSH requires removing the old version first, the agent asks before replacing it.
-
-<details>
-<summary>Option 2 · Terminal install, registry fallback and individual clients</summary>
-
-On macOS, Linux or WSL2, use Node.js 22+ with npm. We recommend Node 24.
+Install the [stable CLI](https://www.npmjs.com/package/agent-capsule) and set up detected clients on **macOS, Linux or WSL2** with Node.js 22+ and npm. We recommend Node 24.
 
 ```sh
-npm install -g agent-capsule && cap setup && cap doctor
+npm install -g agent-capsule@latest && cap setup && cap doctor
 ```
 
-If the npm registry times out, try `npm install -g agent-capsule --registry=https://registry.npmmirror.com`, then run `cap setup && cap doctor`. On native Windows, run `npm.cmd install -g agent-capsule` and `cap.cmd setup --skills` in PowerShell.
+**Prefer chat?** Send this to your agent. If you install just the DeepSeek Harness (DSH) or Pi plugin, try `/cap sessions` in chat after reloading.
 
-| Client | Getting started |
-| --- | --- |
-| Codex | Open a new chat and use `$cap` or say “Use cap to save this conversation to my Desktop.” |
-| Claude Code | Start a new chat and use `/cap`, or install the [native plugin](integrations/claude/README.md) |
-| DeepSeek Harness | On Desktop or Web, enter `agent-capsule@VERSION` under **Plugins → Add Plugin**. Get the version with `npm view agent-capsule@latest version`. If Desktop reports `locked`, quit it and run `cap setup --dsh-desktop` |
-| Pi | Restart or run `/reload`. To install for Pi alone, run `pi install npm:agent-capsule` |
-| Antigravity | Run `cap setup --antigravity` or load the [plugin bundle](integrations/antigravity/README.md). Use `/cap` in a new chat |
+> Follow https://github.com/agentcapsule/agent-capsule/blob/main/INSTALL.md to install Agent Capsule. If it’s already installed, check for updates and ask before upgrading. Tell me which clients are ready and how to try it in a new chat.
 
-For the global CLI, run `cap update --check` to check for updates or `cap update` to confirm one. After a manual upgrade, rerun `cap setup`. [Installation and troubleshooting](INSTALL.md)
+**Native Windows** supports chat history in Codex, Claude Code and Antigravity. [Set up history in PowerShell](docs/USAGE.md#native-windows) with Node.js 22.13+. Use WSL2 for transfers and the Pi and DSH plugins.
 
-</details>
+Use `agent-capsule@next` for the npm preview. [Build `next/1.4` from source](docs/README.md#build-from-source) to list local sessions on native Windows with `cap.cmd sessions -a`. [Client setup and updates](docs/USAGE.md#set-up-a-client)
 
-## Pick up where you left off
+## Switch clients
 
-In your project, list recent sessions and hand the latest completed one to DeepSeek Harness (DSH).
+Fixed a bug in Codex? Hand the session to DSH for the regression test. Run the first line in your project folder, then replace `1` with the number of a completed session.
 
 <!-- quickstart:begin -->
 ```sh
 cap sessions
-cap move --to dsh
+cap move 1 --to dsh
 ```
 <!-- quickstart:end -->
 
-Follow the receipt to open the new conversation in the receiving client. If it says `queued`, open DSH with the plugin enabled and wait for registration. In Codex you can also say “$cap move yesterday’s conversation about caching to DSH.”
+Open the new chat in DSH and ask “Can you add a test for the bug we just fixed?” Your edits stay in the same folder. If you see `queued`, open DSH with the Capsule plugin enabled.
 
-| Goal | What to do |
-| --- | --- |
-| Try Capsule with one client | Download the [paper reviewer sample](docs/samples/systems-paper-reviewer.capsule). In an empty folder run `cap load systems-paper-reviewer.capsule --to codex --attach .` with the downloaded file’s path |
-| Pick a chat from another project | Search all projects with `cap sessions --all` or specify a folder with `cap sessions --dir ./subproject`. Use the row number from the latest list |
-| Back up a project offline | `cap save 1 -w all -t backup -o backup.capsule` includes eligible files and excludes `.git` |
-| Take just the conversation | Use `cap save 1 -w none -s none -o chat.capsule` without extra includes |
-| Attach to an existing project | Review `cap inspect team.capsule`, then run `cap load team.capsule --attach . --to pi`. File conflicts stop the operation by default |
-| Open a file in chat | Type `/cap load `, pick the archive with **+ → File** in DSH Desktop or `@` completion in Pi, then add `--into ./team-copy` for a new folder |
-| Sync an image over SSH | Run `cap push paper --to workstation`. From another computer use `cap pull paper --from workstation` |
+**Codex, Claude Code, DSH and Pi** can send and receive sessions. [Antigravity](docs/USAGE.md#set-up-a-client) can export a session and accept project context only. Transfers make no model calls. Normal rates apply when you resume. [Tested routes](docs/MIGRATION-MATRIX.md)
 
-**Back up local edits first.** At a Git root, default captures include unpushed commits, staged and unstaged edits, and eligible untracked files. Restoring them requires the matching base commit. Using `--here` can apply Git changes. In subdirectories and outside Git, the default is to capture files used by the session. [Workspace policy](docs/WORKSPACE-POLICY.md)
-
-**Client support.** Codex, Claude Code, DSH and Pi support transfers in both directions. [Antigravity](docs/reports/antigravity-migration.md) can export a session or attach rules, skills and a context excerpt to a project. Preview builds with Pi Roam support install its text import plugin through the `--pi-roam` setup option. T3 Code receives native Codex or Claude sessions. Check your installed version with `cap --help` and see the [session formats](docs/session-formats/README.md).
-
-[Measured routes](docs/MIGRATION-MATRIX.md) · [More samples](docs/index.html#starters) · [Offline walkthrough](examples/quickstart/README.md)
-
-## Collect and search your chats
-
-Ask “Use cap to find out why we dropped the first design last month.” In Pi or DSH you can also type `/cap history "cache"`. The history library supports search. To resume a chat, follow the handoff steps above.
-
-| Goal | What to do |
-| --- | --- |
-| Check the last local collection | `cap history --status` |
-| Collect local and SSH history | Run `cap recall` interactively to choose machines or `cap recall --host workstation` to include a host. `cap recall --list-hosts` lists aliases without connecting |
-| Read your messages in context | Search with `cap history "cache" --role user`, then open the result with `cap history --session SESSION_ID` |
-| Transfer without SSH | Run `cap recall export` on the source machine. Transfer the file securely and run `cap recall import chats.hcapsule` with its actual name |
-| Import web chats | Use `cap recall import conversations.json` for a [ChatGPT export](https://help.openai.com/en/articles/7260999-how-do-i-export-my-chatgpt-history-and-data). For [Gemini Takeout](https://support.google.com/gemini/answer/16920332?hl=en), `cap recall import MyActivity.json` imports recognizable prompts only |
-
-Local collection covers unarchived chats in Codex, Claude Code, DSH, Pi and Antigravity. Visible messages are stored in plain text, usually under `~/.capsule/history/`. A compressed `.hcapsule` contains local history only and is unencrypted. Check collection times for offline sources.
-
-Once you select an SSH host, `recall`, `push` and `pull` prepare a private runtime if needed. If Capsule is missing or older, they install the local version and run setup. They leave newer remote versions in place. [SSH setup and recovery](docs/REGISTRY-PROTOCOL-V1.md#serverless-ssh-transport)
-
-On builds with the browser extension, use the `--browser` setup option to locate the Chrome extension. Import a `.capchat` file or use the `--web` recall option on the same computer. Previews contain visible text only and may lack earlier messages and dates.
-
-### A year-end letter from your chats
-
-Send the [installation prompt](#installation) and follow any reload instructions. Once Capsule is ready, send the message below as written. If Capsule is already installed, start here. The agent will ask which machines to include if your history needs a refresh.
-
-<details>
-<summary>Show the full “We’ve known each other for a long time” prompt</summary>
-
-> We’ve known each other for a long time. This year you’ve seen many sides of me.
-> As the year draws to a close, what would you like to say to me?
-> Maybe you’ve noticed something I haven’t seen in myself. Maybe there’s something you’d like to remind me of, push back on, affirm, or finally tell me.
-> You don’t have to flatter me, reassure me for the sake of it, or follow a particular structure. Use cap to look beyond our most recent chats and think about who you’ve come to know over the whole year.
-> What you write, how you write it and how long it is are up to you.
-> I’d like to read a letter that’s truly for me, a letter from 2026.
-
-</details>
-
-## Share a lesson safely
-
-Select the first exchange from the saved `paper` image, leave out project files, rules and skills, then inspect the exported file for risks.
+**Only have Codex, or no previous chats?** Download the [paper review sample](docs/samples/systems-paper-reviewer.capsule). From the download folder, check its contents and load it into a new project.
 
 ```sh
-cap save --from paper --share --turns 1 -w none -s none -o lesson.capsule
-cap audit lesson.capsule
+cap inspect ./systems-paper-reviewer.capsule
+cap load ./systems-paper-reviewer.capsule --to codex --into ./review-demo
 ```
 
-Read the remaining messages for pasted code, paths and private details before sending. To include examples and skills, see [sharing and conflict handling](docs/WORKFLOW-SHARING.md).
+Look for `4 turns` in the inspection summary. Follow the printed resume command to open the review in Codex. [Offline walkthrough without an account](examples/quickstart/README.md)
 
-## Three demos
+## Change computers
 
-These recordings show the workflows. Some command names have changed since recording, so use the examples above when following along.
+1. In your project, run `cap sessions`. To pack the first session and eligible files, including uncommitted edits, run `cap save 1 -w all -o ../handoff.capsule`.
+2. Transfer `handoff.capsule` privately. On the other computer, run `cap load ./handoff.capsule --to codex --into ./project-copy` from the folder containing the file. Follow the printed command to resume in Codex.
 
-<details>
-<summary>Continue a rate-limited session in another client</summary>
+`-w all` leaves out `.git`. Without it, saving at a Git root creates a delta that needs the matching base commit. Only load trusted files and back up local edits before restoring into an existing project. [Workspace and Git options](docs/WORKSPACE-POLICY.md#choosing-what-to-save)
 
-<img src="docs/assets/readme/en/scene-2-escape.webp" width="920" alt="Yao helps Du move a systems-security discussion from Codex to DeepSeek Harness, where it picks up at his last question">
-<img src="docs/assets/demos/demo-hero-relay-compact.svg" alt="Continue a rate-limited session in another client" width="620">
-</details>
+## Search past chats
 
-<details>
-<summary>Sync changes between two machines</summary>
-
-<img src="docs/assets/readme/en/scene-1-mobility.webp" width="920" alt="Yao leaves for barbecue as her dataset pipeline resumes on the server and she checks it from her phone">
-<img src="docs/assets/demos/demo-hot-sync-compact.svg" alt="Sync changes between two machines" width="620">
-</details>
-
-<details>
-<summary>Pass a review workflow to a teammate</summary>
-
-<img src="docs/assets/readme/en/scene-3-mentor.webp" width="920" alt="Du shares his original pipeline skill and the conversations that refined it with Zou">
-<img src="docs/assets/demos/demo-mentor-capsule-compact.svg" alt="Pass a review workflow to a teammate" width="620">
-</details>
-
-## How a capsule carries context
-
-A conversation can branch or go through compaction. Capsule’s intermediate representation (IR) keeps two views. **Native records** support restoration in the original client. The **effective conversation view** follows the selected branch and translates messages and tool results for the receiving client. That client supplies its own tools, model and credentials. Migration makes no model calls. Your usual rates apply when you resume.
-
-[Image format](docs/CAPSULE-IMAGE-V1.md) · [Tool translation](docs/BUILTIN-TOOL-DIALECTS.md) · [Technical documentation](docs/README.md)
-
-<details>
-<summary>Build and try a local checkout</summary>
+Why did we drop the cache? Collect this computer’s chats, then search across projects and clients. Replace `cache` with a word you remember.
 
 ```sh
-git clone https://github.com/agentcapsule/agent-capsule.git
-cd agent-capsule
-bun install --frozen-lockfile
-bun run build          # prepares .cache/runtimes/ and writes lib/
-bun run check
-bun run test:sandbox -- "$(command -v bun)" test "$PWD/test/core.test.ts"
-npm pack --ignore-scripts
+cap recall --local
+cap history "cache"
 ```
 
-Use Bun 1.4+ with the [pinned runtimes](runtime-pins.json). The package is `agent-capsule-1.3.0.tgz`. To try this checkout, run `bun run dev:install`. See the [release guide](docs/RELEASING.md).
+Capsule stores chat history locally in **plain text**. To resume work, use the original session or a `.capsule`. For offline search elsewhere, `cap recall export` writes this computer’s chats to an **unencrypted** `.hcapsule` file.
 
-</details>
+[Transfer history or use SSH](docs/USAGE.md#search-across-computers) · [Import ChatGPT or Gemini exports](docs/USAGE.md#import-web-chats)
 
-Before filing an issue, check `cap doctor --report` for private information. Include your OS, client version and reproduction steps. New adapters and fixes are welcome. Use synthetic data for examples and tests.
+For a year-end reflection, try asking your agent in a new chat.
 
-This independent community project has no affiliation with the client vendors. Code, plugins and original materials are licensed under [MIT](LICENSE). Some benchmark data retains its [Apache-2.0 license](benchmark/context-bench/LICENSE). See [attribution](benchmark/NOTICE.md). Thanks to our testers and the teams behind each client.
+> Use cap to look beyond our most recent chats. Write me a year-end letter about something I changed my mind about. Which conversations made you notice?
+
+## Share a solution
+
+Check the session number with `cap sessions`. This example keeps only the first exchange from session 1 and omits project files, rules and skills.
+
+```sh
+cap save 1 --share --turns 1 -w none -s none -o ../lesson.capsule
+cap audit ../lesson.capsule
+```
+
+Before sending the file, read the selected messages for pasted secrets, code and private paths, even if the audit passes. [Share more turns or include skills](docs/WORKFLOW-SHARING.md)
+
+## Learn more
+
+- [Watch Claude Code hand off a fix to Codex](docs/assets/demos/claude-to-codex-cli.mp4) · [Transcript](docs/assets/demos/claude-to-codex-cli.txt) · [More demos](docs/USAGE.md#watch-the-workflows)
+- [User guide](docs/USAGE.md) · [How context travels](docs/ARCHITECTURE.md#what-persists) · [Technical docs](docs/README.md)
+- [Build and test](docs/README.md#build-from-source) · `npm pack --ignore-scripts` produces `agent-capsule-1.3.0.tgz` from this checkout.
+
+Agent Capsule is an independent community project, unaffiliated with the client vendors. [MIT license](LICENSE) · [Benchmark data license](benchmark/context-bench/LICENSE) · [Attribution](benchmark/NOTICE.md)
 
 <p align="center">
-  Scan with WeChat to join the Agent Capsule user group.<br>
-  <img src="docs/assets/readme/wechat-group.png" width="240" alt="QR code for the Agent Capsule WeChat group">
+  Join the Agent Capsule community on WeChat<br>
+  <img src="docs/assets/readme/wechat-group.png" width="160" alt="QR code for the Agent Capsule WeChat group">
 </p>

@@ -14,9 +14,20 @@ Install Capsule where your client runs. A standalone plugin can handle chat comm
 | Pi | Restart or run `/reload`. For Pi alone, use `pi install npm:agent-capsule`. |
 | Antigravity | Run `cap setup --antigravity` or load the [plugin](../integrations/antigravity/README.md). Use `/cap` in a new chat. [Export a session or attach rules, skills and an excerpt](reports/antigravity-migration.md). Attaching creates no native chat. |
 
-On native Windows, follow [PowerShell history setup](../INSTALL.md#native-windows-history-setup). For the global CLI on macOS, Linux or WSL2, check for updates with `cap update --check` and confirm with `cap update`. Rerun `cap setup` after a manual upgrade. If npm times out, try `npm install -g agent-capsule@latest --registry=https://registry.npmmirror.com`, then `cap setup && cap doctor`.
+For the global CLI on macOS, Linux or WSL2, check for updates with `cap update --check` and confirm with `cap update`. Rerun `cap setup` after a manual upgrade. If npm times out, try `npm install -g agent-capsule@latest --registry=https://registry.npmmirror.com`, then `cap setup && cap doctor`.
 
 **Preview and source builds.** With `1.3.1-dev.2` or the `next/1.4` source, [Pi Roam](../integrations/pi-roam/README.md) transfers text only. [T3 Code](session-formats/t3code.md#receive-in-t3-code) receives sessions through Codex or Claude Code. Check `cap move --help` for the targets in your build.
+
+## Native Windows
+
+With Node.js 22.13+ and npm, run these commands one at a time in PowerShell. The stable release supports history in Codex, Claude Code and Antigravity. Use WSL2 for session transfers.
+
+```powershell
+npm.cmd install -g agent-capsule@latest
+cap.cmd setup --skills
+```
+
+To search local chats, run `cap.cmd recall --local` and then `cap.cmd history "cache"`. Collection stores private messages in plain text. Skip `cap doctor` on native Windows. [PowerShell troubleshooting](../INSTALL.md#native-windows-history-setup)
 
 ## Choose a session and its files
 

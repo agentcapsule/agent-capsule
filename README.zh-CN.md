@@ -1,189 +1,97 @@
 <div align="center">
   <p>简体中文 · <a href="README.md">English</a></p>
-  <img src="docs/assets/logo-mark.svg" width="64" height="64" alt="Agent Capsule">
-  <h1>让你的 Agent，在不同 Harness 之间自由流转！</h1>
-  <p>不用重头交代背景，也不会丢掉改了一半的代码——带着完整上下文，在 Claude Code、Codex、DeepSeek Harness、Pi 和不同设备之间随时接着聊。</p>
-  <p><strong><a href="https://interoperable-context.org/letter">Interoperable Context（互通上下文）</a>本该有的样子</strong>——不止于静态的 <code>AGENTS.md</code> 和 <code>SKILL.md</code>，而是把<strong>鲜活的会话本身</strong>（对话脉络、工具轨迹、Skill 与代码现场）零 Token 带去任何客户端。</p>
-  <p>
-    <a href="https://www.npmjs.com/package/agent-capsule"><img src="docs/assets/readme/package.svg" alt="agent-capsule 安装包"></a>
-    <a href="LICENSE"><img src="docs/assets/readme/license.svg" alt="MIT 许可证"></a>
-    <a href="docs/MIGRATION-MATRIX.md"><img src="docs/assets/readme/harnesses.svg" alt="客户端覆盖 Codex、Claude Code、DSH、Pi 和 Antigravity，按迁移方向查看实测结果"></a>
-  </p>
-  <img src="docs/assets/readme/zh/hero-v3.webp" width="920" alt="同一次数据集构建任务，在桌面和手机上的不同聊天窗口中接力">
+  <h1><img src="docs/assets/logo-mark.svg" width="36" height="36" alt="Capsule 标志"> Agent Capsule</h1>
+  <p><strong>换个 Agent 客户端，换台电脑，接着上次的工作。</strong></p>
+  <p>用命令行或聊天插件，把对话、工具结果和改到一半的代码装进一个 <code>.capsule</code> 文件。<br>
+  也能跨客户端找回过去的讨论，或只把解决问题的那几轮问答分享给同事。</p>
+  <p><a href="#安装"><strong>快速上手</strong></a> · <a href="#换客户端续聊">换客户端续聊</a> · <a href="#换台电脑继续工作">跨设备交接</a> · <a href="#检索聊天记录">检索聊天记录</a> · <a href="#分享解决方案">分享经验</a></p>
+  <img src="docs/assets/readme/zh/hero-v3.webp" width="600" alt="在 Codex 里完成数据集的第 7 个分片，换到 DeepSeek Harness 从第 8 个分片继续">
 </div>
-
-https://github.com/user-attachments/assets/6635ae79-0a4d-490d-9d07-9dd327295ec6
-
-**Agent Capsule** 把一段会话连同选定的项目文件、工具记录和 Skill 打包成 `.capsule`。换机器、换客户端或把工作交给同事时，接手的人能看到你已经试过哪些方案，沿着上一次的决定继续。
-
-| 你想做什么 | 从这里开始 |
-| --- | --- |
-| 换个客户端接着写代码 | 在项目里运行 `cap sessions`，再用 `cap move 1 --to codex` 交接第 1 条 |
-| 把进度带到另一台电脑 | 用 `cap save 1 -t paper -o paper.capsule` 打包，传到目标电脑后用 `cap load paper.capsule --to pi --into ./paper-copy` 打开 |
-| 找回上个月讨论过的方案 | 用 `cap recall --local` 汇总本机记录，再用 `cap history "缓存"` 查找 |
 
 ## 安装
 
-支持 macOS 与 Linux。原生 Windows 支持在 Codex、Claude Code 和 Antigravity 中使用历史回顾功能，需要 Node.js 22.13+（推荐 Node 24）。在 PowerShell 运行 `cap.cmd sessions -a` 可直接浏览本机会话，无需先汇总。交互选择、迁移等其他工作流和 Pi、DSH 插件请使用 WSL2。
-
-### 方式一：直接让你的 Agent 帮你装（推荐）
-
-把下面这句话发给 **DeepSeek Harness**、**Codex**、**Claude Code**、**Pi** 或 **Antigravity** 里的任意一个 Agent：
-
-> 请按 `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` 帮我配置 Agent Capsule。没装就帮我安装。如果已经装过，先检查有没有新版，等我确认后再升级。完成后告诉我哪些客户端可以用，以及新开对话怎么试。
-
-Agent 会先检查当前安装状态。原生 Windows 通过 PowerShell 配置历史 Skill。在 DSH 桌面端或 Web 端，如果当前对话能使用插件管理工具，Agent 可以直接帮你安装插件，或在你确认后更新。部分版本需要先移除旧插件再安装，Agent 会先征得你的同意。
-
-<details>
-<summary>方式二 · 终端安装、国内镜像和单个客户端接入</summary>
-
-在 macOS、Linux 或 WSL2 中准备 Node.js 22+ 和 npm，推荐 Node 24。
+在 **macOS、Linux 或 WSL2** 中准备好 Node.js 22+ 和 npm，推荐 Node 24。下面的命令会安装[正式版 CLI](https://www.npmjs.com/package/agent-capsule)，自动配置并检查本机客户端。
 
 ```sh
-npm install -g agent-capsule && cap setup && cap doctor
+npm install -g agent-capsule@latest && cap setup && cap doctor
 ```
 
-若 npm 官方源访问超时，可改用 `npm install -g agent-capsule --registry=https://registry.npmmirror.com`，再执行 `cap setup && cap doctor`。原生 Windows 在 PowerShell 运行 `npm.cmd install -g agent-capsule` 和 `cap.cmd setup --skills`。
+**也可以让 Agent 帮你装。** 把下面这段话发给它。如果只装了 DeepSeek Harness（DSH）或 Pi 插件，重载后可在聊天框输入 `/cap sessions` 试试。
 
-| 客户端 | 接入后怎么用 |
-| --- | --- |
-| Codex | 新开对话，用 `$cap` 或直接说「用 cap 把当前对话保存到桌面」 |
-| Claude Code | 新开对话用 `/cap`，也可安装[原生插件](integrations/claude/README.md) |
-| DeepSeek Harness | 桌面版和 Web 版均可在「插件 → 添加插件」填入 `agent-capsule@版本号`。用 `npm view agent-capsule@latest version` 查版本。桌面版提示 `locked` 时退出后重跑 `cap setup --dsh-desktop` |
-| Pi | 重启或输入 `/reload`，也可单独运行 `pi install npm:agent-capsule` 安装 |
-| Antigravity | 运行 `cap setup --antigravity` 或加载[插件包](integrations/antigravity/README.md)，新开对话后用 `/cap` |
+> 请按 https://github.com/agentcapsule/agent-capsule/blob/main/INSTALL.md 帮我安装 Agent Capsule。如果已经装过，先检查更新，等我确认再升级。完成后告诉我哪些客户端可以用，新开对话后怎么试。
 
-全局 CLI 用 `cap update --check` 查新版，`cap update` 确认升级。手动升级后再跑 `cap setup`。[安装、插件刷新与故障排查](INSTALL.md)
+**原生 Windows** 支持在 Codex、Claude Code 和 Antigravity 中回顾聊天记录，需用 Node.js 22.13+，详见 [PowerShell 安装步骤](docs/USAGE.zh-CN.md#原生-windows)。迁移会话和使用 Pi、DSH 插件请用 WSL2。
 
-</details>
+npm 预览版是 `agent-capsule@next`。[从源码构建 `next/1.4`](docs/README.md#build-from-source) 后，还可以在原生 Windows 用 `cap.cmd sessions -a` 直接列出本机会话。[客户端配置、国内镜像与更新](docs/USAGE.zh-CN.md#接入客户端)
 
-## 接着上次的工作
+## 换客户端续聊
 
-在项目目录列出近期会话，并将最近一条已完成的会话交给 DeepSeek Harness（DSH）。
+假设你刚在 Codex 里修好一个 bug，想让 DSH 接手写回归测试。在项目目录先运行第一行，选一条已完成的会话，再把第二行的 `1` 换成对应编号。
 
 <!-- quickstart:begin -->
 ```sh
 cap sessions
-cap move --to dsh
+cap move 1 --to dsh
 ```
 <!-- quickstart:end -->
 
-切到目标客户端，按回执打开新会话。若显示 `queued`，打开启用插件的 DSH，等待登记完成。在 Codex 里也可以直接说「$cap 把昨天讨论缓存的那段对话转到 DSH」。
+在 DSH 里打开新会话，直接问「给刚才修的 bug 补个回归测试吧」。改过的代码还在原目录。如果显示 `queued`，请打开 DSH 并启用 Capsule 插件，等待会话出现。
 
-| 场景 | 操作 |
-| --- | --- |
-| 只装了一个客户端 | 下载[论文审稿样例](docs/samples/systems-paper-reviewer.capsule)，在空目录运行 `cap load systems-paper-reviewer.capsule --to codex --attach .`，把文件名换成下载路径 |
-| 从其他项目挑选会话 | `cap sessions --all` 跨项目查找，`cap sessions --dir ./subproject` 精确指定目录。按最近一次列表编号操作 |
-| 连同项目文件离线备份 | `cap save 1 -w all -t backup -o backup.capsule` 带走允许收录的文件，排除 `.git` |
-| 只带对话 | `cap save 1 -w none -s none -o chat.capsule`，不另加 `-I` |
-| 挂载到现有项目 | 先用 `cap inspect team.capsule` 检查，再用 `cap load team.capsule --attach . --to pi`。同名文件冲突默认中止 |
-| 在聊天框打开胶囊 | 输入 `/cap load `，在 DSH 桌面版点「＋ → 文件」或在 Pi 用 `@` 补全选取胶囊，再加 `--into ./team-copy` 恢复到新目录 |
-| 通过 SSH 同步镜像 | `cap push paper --to workstation`，在另一台机器用 `cap pull paper --from workstation` 拉取 |
+**Codex、Claude Code、DSH 和 Pi** 支持双向迁移。[Antigravity](docs/USAGE.zh-CN.md#接入客户端) 能导出会话，接收时只能挂载项目上下文。迁移不调用模型，续聊由目标客户端计费。[迁移实测](docs/MIGRATION-MATRIX.md)
 
-**已有项目先备份。** 默认在 Git 根目录保存未推送提交、暂存与未暂存修改，以及经过过滤的未跟踪文件。恢复时需要匹配的基准提交。`--here` 可能应用 Git 改动。仓库子目录和非 Git 目录默认收录会话用过的文件。[工作区与冲突处理](docs/WORKSPACE-POLICY.md)
-
-**客户端差异。** Codex、Claude Code、DSH 和 Pi 支持双向迁移。[Antigravity](docs/reports/antigravity-migration.md) 支持接出会话，接入时可挂载规则、Skill 和上下文摘录。预览功能中，Pi Roam 通过 `--pi-roam` 安装插件并接收文字，T3 Code 通过 Codex 或 Claude 的原生会话接收。以安装版本的 `cap --help` 和[各端格式说明](docs/session-formats/README.md)为准。
-
-[查看迁移实测](docs/MIGRATION-MATRIX.md) · [更多示例胶囊](docs/index.html#starters) · [免账号离线体验](examples/quickstart/README.md)
-
-## 汇总和检索聊天记录
-
-想回顾一个决定，可以直接说「用 cap 找找我们上个月为什么放弃了第一版方案」。也可以在 Pi 或 DSH 输入 `/cap history "缓存"`。历史库供检索，继续原会话请用上面的迁移命令。
-
-| 场景 | 操作 |
-| --- | --- |
-| 查看上次本机汇总时间 | `cap history --status` |
-| 汇总本机及 SSH 机器 | 交互式运行 `cap recall` 选机，或用 `cap recall --host workstation` 加入指定远端。`cap recall --list-hosts` 仅列出别名 |
-| 按发言人检索并回读 | `cap history "缓存" --role user`，再用 `cap history --session SESSION_ID` 查看原文 |
-| 没有 SSH 时传输 | 源机器运行 `cap recall export`，安全传输后在目标机器运行 `cap recall import chats.hcapsule`，替换成实际文件名 |
-| 导入网页聊天 | [ChatGPT 导出](https://help.openai.com/en/articles/7260999-how-do-i-export-my-chatgpt-history-and-data)用 `cap recall import conversations.json`。[Gemini Takeout](https://support.google.com/gemini/answer/16920332?hl=en) 用 `cap recall import MyActivity.json`，JSON 仅收录能识别的提问 |
-
-本机汇总覆盖 Codex、Claude Code、DSH、Pi 和 Antigravity 的未归档会话。可见正文通常以明文存放在 `~/.capsule/history/`。`.hcapsule` 仅打包本机记录，压缩但未加密。离线来源可能显示旧记录，请核对采集时间。
-
-选定 SSH 远端后，`recall`、`push` 和 `pull` 会按需准备私有运行时。远端 Capsule 缺失或较旧时会自动安装与本机相同的版本并执行 setup，保留已有的更新版本。[SSH 安装与恢复](docs/REGISTRY-PROTOCOL-V1.md#serverless-ssh-transport)
-
-支持浏览器扩展的版本可用 setup 的 `--browser` 选项定位 Chrome 扩展，导入 `.capchat` 文件或用 recall 的 `--web` 选项在同机接收。网页预览只包含可见文字，可能缺少前文和日期。
-
-### 用聊天记录写一封年终信
-
-先发[安装提示词](#安装)，如果客户端提示重载，按提示操作。装好后直接发送下面这段话。已经装过的用户可以跳过第一步。需要更新历史时，Agent 会先问你要汇总哪些机器。
-
-<details>
-<summary>展开「我们已经认识了很久」完整提示词</summary>
-
-> 我们已经认识了很久，这一年里，你也见过许多不同状态下的我。
-> 我想知道，在今年即将结束的时候，你有什么想对我说的话。
-> 可以是你对我的观察、理解和新发现，可以是我自己尚未意识到的东西，也可以是你想提醒我、反驳我、肯定我，或者一直没有机会告诉我的事情。
-> 不必刻意讨好我，不必为了安慰而安慰，也不必遵循任何固定的结构。请不要局限于我们最近的聊天，使用 cap 尽可能回顾这一年来你所认识的我。
-> 至于写什么、怎么写、写多长，都由你决定。
-> 我想读一封真正写给我的、属于 2026 年的信。
-
-</details>
-
-## 安全地分享一段经验
-
-下面从已保存的 `paper` 镜像中选出第一轮文字，去掉工作区、规则和 Skill，导出后检查风险。
+**只有 Codex，或还没有会话？** 下载[论文审稿样例](docs/samples/systems-paper-reviewer.capsule)，在下载目录查看胶囊信息，再把四轮问答导入新的 Codex 项目。
 
 ```sh
-cap save --from paper --share --turns 1 -w none -s none -o lesson.capsule
-cap audit lesson.capsule
+cap inspect ./systems-paper-reviewer.capsule
+cap load ./systems-paper-reviewer.capsule --to codex --into ./review-demo
 ```
 
-发送前请人工检查对话里粘贴的代码、路径和敏感信息。需要连同示例和 Skill 一起分享时，参阅[分享与冲突策略](docs/WORKFLOW-SHARING.md)。
+第一步会显示 `4 turns`，第二步会给出续聊命令，照着运行就能在 Codex 里打开这段对话。[免账号离线体验](examples/quickstart/README.md)
 
-## 三个演示
+## 换台电脑继续工作
 
-演示展示了操作效果。录制时的部分命令已有调整，实际操作请用上面的示例。
+1. 在原电脑的项目目录运行 `cap sessions`。以第 1 条会话为例，用 `cap save 1 -w all -o ../handoff.capsule` 把它和允许收录的项目文件一起打包，包括还没提交的修改。
+2. 把 `handoff.capsule` 安全传到另一台电脑，在文件所在目录运行 `cap load ./handoff.capsule --to codex --into ./project-copy`。按提示运行续聊命令，在 Codex 中继续。
 
-<details>
-<summary>从限流的会话转到另一个客户端</summary>
+`-w all` 不包含 `.git`。省略它时，在 Git 根目录默认保存增量，恢复时需要匹配的基准提交。只加载可信文件，恢复到已有项目前请先备份本地改动。[工作区与 Git 选项](docs/WORKSPACE-POLICY.md#choosing-what-to-save)
 
-<img src="docs/assets/readme/zh/scene-2-escape.webp" width="920" alt="小姚帮小杜把 Codex 里的系统安全讨论带到 DeepSeek Harness，从刚才的问题继续。">
-<img src="docs/assets/demos/demo-hero-relay-compact.svg" alt="从限流的会话转到另一个客户端" width="620">
-</details>
+## 检索聊天记录
 
-<details>
-<summary>增量同步两台机器上的项目</summary>
-
-<img src="docs/assets/readme/zh/scene-1-mobility.webp" width="920" alt="小伙伴来喊小姚吃烧烤。她把数据集管线交给服务器，从手机上看下一批分片的进度。">
-<img src="docs/assets/demos/demo-hot-sync-compact.svg" alt="增量同步两台机器上的项目" width="620">
-</details>
-
-<details>
-<summary>把审稿经验交给同事</summary>
-
-<img src="docs/assets/readme/zh/scene-3-mentor.webp" width="920" alt="小杜把旧 Skill 和后来调试新管线的经验一起装进胶囊，交给实习生小邹。">
-<img src="docs/assets/demos/demo-mentor-capsule-compact.svg" alt="把审稿经验交给同事" width="620">
-</details>
-
-## 胶囊如何保留上下文
-
-一段对话可能有多条分支，也可能经过压缩。Capsule 的双平面中间表示（IR）保留两种视角。**原生记录**用于同类客户端恢复，**有效会话视图**按当前分支组织问答和工具结果，跨端时转换为接收方能理解的格式。接收方使用自己的工具、模型和凭据。迁移本身不调用模型，续聊由目标客户端计费。
-
-[镜像格式](docs/CAPSULE-IMAGE-V1.md) · [工具转换](docs/BUILTIN-TOOL-DIALECTS.md) · [技术文档](docs/README.md)
-
-<details>
-<summary>从源码构建与本机试用</summary>
+还记得当时为什么去掉缓存吗？先汇总本机聊天，再跨项目、跨客户端搜索。试用时把「缓存」换成你记得的关键词。
 
 ```sh
-git clone https://github.com/agentcapsule/agent-capsule.git
-cd agent-capsule
-bun install --frozen-lockfile
-bun run build          # 准备 .cache/runtimes/ 并生成 lib/
-bun run check
-bun run test:sandbox -- "$(command -v bun)" test "$PWD/test/core.test.ts"
-npm pack --ignore-scripts
+cap recall --local
+cap history "缓存"
 ```
 
-需要 Bun 1.4+。构建使用[固定运行时](runtime-pins.json)，生成的包为 `agent-capsule-1.3.0.tgz`。用 `bun run dev:install` 试用本地版本。详见[发布说明](docs/RELEASING.md)。
+聊天记录以**明文**保存在本机，供检索使用。续聊请用原会话或 `.capsule`。要在另一台电脑离线检索，用 `cap recall export` 导出只含本机聊天的 `.hcapsule` 文件。导出文件**未加密**。
 
-</details>
+[传输历史或通过 SSH 汇总](docs/USAGE.zh-CN.md#跨设备检索) · [导入 ChatGPT 或 Gemini 记录](docs/USAGE.zh-CN.md#导入网页聊天)
 
-运行 `cap doctor --report` 后请检查并删去隐私信息，再附上系统、客户端版本和复现步骤提交问题。欢迎贡献新客户端和修复。测试与示例请用合成数据。
+年底想回顾这一年，也可以新开对话问 Agent。
 
-独立社区项目，与所支持的客户端厂商无隶属关系。代码、插件与原创内容按 [MIT](LICENSE) 授权，部分评测数据沿用 [Apache-2.0](benchmark/context-bench/LICENSE)，见[来源声明](benchmark/NOTICE.md)。感谢参与测试的用户和各客户端团队。
+> 请使用 cap 尽可能回顾这一年来你所认识的我，写一封年终信给我。有哪些事让我改变了想法？你是从哪几次对话里发现的？
+
+## 分享解决方案
+
+先在项目目录用 `cap sessions` 核对编号。下面只分享第 1 条会话中第一轮问答的文字，去掉项目文件、规则和 Skill。
+
+```sh
+cap save 1 --share --turns 1 -w none -s none -o ../lesson.capsule
+cap audit ../lesson.capsule
+```
+
+即使审计通过，发送前也请人工检查选中的对话里有没有粘贴过的密钥、代码或私人路径。[多轮分享与附带 Skill](docs/WORKFLOW-SHARING.md)
+
+## 了解更多
+
+- [看 Claude Code 把修复交给 Codex](docs/assets/demos/claude-to-codex-cli.mp4) · [演示文字稿](docs/assets/demos/claude-to-codex-cli.txt) · [更多演示](docs/USAGE.zh-CN.md#操作演示)
+- [使用指南](docs/USAGE.zh-CN.md) · [如何保留上下文](docs/ARCHITECTURE.md#what-persists) · [技术文档](docs/README.md)
+- [构建与测试](docs/README.md#build-from-source) · 在当前源码中运行 `npm pack --ignore-scripts` 生成 `agent-capsule-1.3.0.tgz`。
+
+Agent Capsule 是独立社区项目，与各客户端厂商无隶属关系。[MIT 许可证](LICENSE) · [评测数据许可证](benchmark/context-bench/LICENSE) · [来源声明](benchmark/NOTICE.md)
 
 <p align="center">
-  欢迎用微信扫码加入 Agent Capsule 用户交流群。<br>
-  <img src="docs/assets/readme/wechat-group.png" width="240" alt="Agent Capsule 微信用户群二维码">
+  欢迎用微信扫码加入 Agent Capsule 用户交流群<br>
+  <img src="docs/assets/readme/wechat-group.png" width="160" alt="Agent Capsule 微信用户群二维码">
 </p>

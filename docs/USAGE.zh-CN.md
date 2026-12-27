@@ -14,9 +14,20 @@
 | Pi | 重启或输入 `/reload`。只给 Pi 安装可用 `pi install npm:agent-capsule`。 |
 | Antigravity | 运行 `cap setup --antigravity` 或加载[插件](../integrations/antigravity/README.md)，新开对话用 `/cap`。[支持导出会话](reports/antigravity-migration.md)，接入时可挂载规则、Skill 和上下文摘录，不会创建原生聊天。 |
 
-原生 Windows 请按 [PowerShell 历史功能安装步骤](../INSTALL.md#native-windows-history-setup)操作。在 macOS、Linux 或 WSL2 用 `cap update --check` 检查全局 CLI 版本，运行 `cap update` 确认升级。手动升级后重跑 `cap setup`。若 npm 超时，可用国内镜像 `npm install -g agent-capsule@latest --registry=https://registry.npmmirror.com`，再运行 `cap setup && cap doctor`。
+在 macOS、Linux 或 WSL2 用 `cap update --check` 检查全局 CLI 版本，运行 `cap update` 确认升级。手动升级后重跑 `cap setup`。若 npm 超时，可用国内镜像 `npm install -g agent-capsule@latest --registry=https://registry.npmmirror.com`，再运行 `cap setup && cap doctor`。
 
 **预览版与源码。** 在 `1.3.1-dev.2` 和 `next/1.4` 中，[Pi Roam](../integrations/pi-roam/README.md) 只迁移文字，[T3 Code](session-formats/t3code.md#receive-in-t3-code) 通过 Codex 或 Claude Code 接收会话。用 `cap move --help` 查看当前版本可用的目标。
+
+## 原生 Windows
+
+准备好 Node.js 22.13+ 和 npm，在 PowerShell 中逐行运行。正式版支持在 Codex、Claude Code 和 Antigravity 中回顾聊天记录。迁移会话请用 WSL2。
+
+```powershell
+npm.cmd install -g agent-capsule@latest
+cap.cmd setup --skills
+```
+
+用 `cap.cmd recall --local` 汇总本机记录，再用 `cap.cmd history "缓存"` 搜索。汇总会以明文保存私人聊天。原生 Windows 请跳过 `cap doctor`。[PowerShell 故障排查](../INSTALL.md#native-windows-history-setup)
 
 ## 选择会话和项目文件
 

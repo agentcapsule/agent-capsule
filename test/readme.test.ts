@@ -9,9 +9,10 @@ const pages=['README.md','README.zh-CN.md'].map(name=>readFileSync(join(project,
 const walkthrough='examples/quickstart/README.md';
 const offline=readFileSync(join(project,walkthrough),'utf8');
 
-test('every README command parses and each flag belongs to that subcommand',()=>{
+test('every README and usage guide command parses and each flag belongs to that subcommand',()=>{
   const verify=cliContract(cli);
-  for(const page of pages){
+  const guides=['docs/USAGE.md','docs/USAGE.zh-CN.md'].map(name=>readFileSync(join(project,name),'utf8'));
+  for(const page of [...pages,...guides]){
     const commands=examples(page);
     expect(commands.length).toBeGreaterThan(5);
     for(const command of commands) verify(command);
