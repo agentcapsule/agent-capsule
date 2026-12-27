@@ -25,7 +25,7 @@ jobs:
         with:
           persist-credentials: false
       - &node
-        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        uses: &setup-node actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
         with:
           node-version: '24'
       - &bun
@@ -56,9 +56,8 @@ jobs:
       - &send
         name: Export synthetic sessions for the other OS
         run: node scripts/migration-smoke.mjs send outgoing
-      - &upload
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
+      - uses: &upload actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with: &archive
           name: synthetic-sessions-${{ runner.os == 'Windows' && 'win32' || 'posix' }}
           path: |
             outgoing/*.capsule
@@ -81,11 +80,18 @@ jobs:
           bun run test:corpus
 
   windows:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        node: ['22.13.0', '24']
     steps:
       - *checkout
-      - *node
+      - uses: *setup-node
+        with:
+          node-version: ${{ matrix.node }}
       - *bun
       - *install
       - *build
@@ -93,6 +99,10 @@ jobs:
         run: bun run check
       - name: Verify Windows paths, session selection and client discovery
         run: bun test test/windows-sessions.test.ts test/host-fs.test.ts test/indexed-migration.test.ts test/migration-paths.test.ts test/windows-launchers.test.ts
+      - name: Check file replacement, streaming writes and capture revision
+        run: >-
+          bun test test/stream-files.test.ts test/session-stream.test.ts test/stat-cache.test.ts
+          -t "same-size replacement|pathname replacement|source file identity checks|source observations are versioned"
       - name: Verify packaged commands and PowerShell resume
         run: ./scripts/windows-smoke.ps1
       - name: Verify Windows history and Skills
@@ -100,7 +110,10 @@ jobs:
       - *send
       - name: Restore on Windows through a batch launcher
         run: node scripts/migration-smoke.mjs receive outgoing
-      - *upload
+      # All four legs restore locally. Only one publishes the Windows archive.
+      - uses: *upload
+        if: matrix.os == 'windows-2025' && matrix.node == '24'
+        with: *archive
 
   exchange:
     needs: [check, windows]

@@ -70,7 +70,9 @@ function checkIntegrations(){
   assert.equal(roam.registration.status,'queued');
   assert.equal(roam.registration.instance,env.CAPSULE_PI_ROAM_HOME);
   // Run the installed command palette action with the isolated profile.
-  const result=spawnSync(process.execPath,['--input-type=module','-e',
+  // Node 22.13 needs an explicit opt-in to load the plugin's TypeScript.
+  const flags=process.features.types?[]:['--experimental-strip-types'];
+  const result=spawnSync(process.execPath,[...flags,'--input-type=module','-e',
     'import {runAction} from "./actions.ts";console.log(await runAction(process.env.CAPSULE_PI_ROAM_HOME,"inspect","pi"));'],
     {cwd:setup.piRoam.directory,env,encoding:'utf8',timeout:15000});
   assert.equal(result.status,0,String(result.error??result.stderr));
@@ -135,9 +137,15 @@ function checkGit(){
 }
 function receiveExtras(){
   const team=cli('load',join(archive,'team.capsule'),'claude','--isolated-state','--into',join(root,'team'));
+  assert.equal(team.sessionCount,2);
   assert.equal(team.restored.length,2);
   assert.equal(team.restored[0].workspace,team.restored[1].workspace);
-  for(const item of team.restored)assert.ok(existsSync(item.session));
+  assert.equal(new Set(team.restored.map(item=>item.sessionId)).size,2);
+  for(const item of team.restored){
+    assert.ok(existsSync(item.session));
+    assert.match(item.resume,/CLAUDE_CONFIG_DIR/);
+    assert.ok(item.resume.includes(item.sessionId));
+  }
   const lesson=cli('load',join(archive,'lesson.capsule'),'pi','--into',join(root,'lesson'));
   assert.equal(readFileSync(join(lesson.workspace,'notes.txt'),'utf8'),header);
   assert.ok(!existsSync(join(lesson.workspace,'子目录','file.txt')));
@@ -261,6 +269,9 @@ function receive(source,target,expected,os){
   }
   console.log('restored and captured',name);
 }
+// Keep the failing stage visible in Actions annotations without publishing
+// command output, profile paths or session content.
+let stage=mode+' setup';
 try{
   if(mode==='send'){
     mkdirSync(archive,{recursive:true});
@@ -268,9 +279,16 @@ try{
     write(join(root,'sender','notes.txt'),header);
     write(join(root,'sender','子目录','file.txt'),header);
     write(join(root,'sender',skill),note(join(root,'sender')));
-    const images=Object.fromEntries(hosts.map(host=>[host,send(host)]));
+    const images={};
+    for(const host of hosts){
+      stage='send '+host;
+      images[host]=send(host);
+    }
+    stage='collection, share and move';
     sendExtras();
+    stage='Git workspace round trip';
     checkGit();
+    stage='write image manifest';
     write(join(archive,'images.json'),JSON.stringify({os:process.platform,images}));
   }else{
     if(codex){
@@ -281,6 +299,7 @@ try{
         'base_url="http://127.0.0.1:1/v1"','wire_api="responses"','requires_openai_auth=false','',
       ].join('\n'));
     }else if(process.platform==='win32')indexShim();
+    stage='direct Codex restore';
     const {os,images}=JSON.parse(readFileSync(join(archive,'images.json'),'utf8'));
     const direct=cli('load',join(archive,'codex.capsule'),'codex','--into',join(root,'direct'));
     const restored=direct.restored??direct;
@@ -288,14 +307,26 @@ try{
     assert.ok(existsSync(restored.session));
     assert.equal(readFileSync(join(restored.workspace,'AGENTS.md'),'utf8'),header);
     for(const source of hosts){
+      stage='import '+source;
       const imported=cli('import',join(archive,source+'.capsule'),'--ref',source,'--force');
       assert.equal(imported.image,images[source]);
-      for(const target of hosts)receive(source,target,images[source],os);
+      for(const target of hosts){
+        stage='restore '+source+' to '+target;
+        receive(source,target,images[source],os);
+      }
     }
+    stage='relay';
     checkRelay(images.pi);
+    stage='attach';
     checkAttachment();
+    stage='collection and share restore';
     receiveExtras();
+    stage='T3 and Pi Roam integrations';
     checkIntegrations();
+    stage='store verification';
     assert.equal(cli('doctor').store.valid,true);
   }
+}catch(error){
+  if(process.env.GITHUB_ACTIONS==='true')console.error('::error file=scripts/migration-smoke.mjs::Migration failed during '+stage);
+  throw error;
 }finally{rmSync(root,{recursive:true,force:true,maxRetries:3});}
