@@ -3,7 +3,7 @@
   <h1><img src="docs/assets/logo-mark.svg" width="36" height="36" alt="Capsule logo"> Agent Capsule</h1>
   <p><strong>Switch coding agents or computers without starting over.</strong></p>
   <p>Pack a conversation, tool results and uncommitted edits into one <code>.capsule</code> file.<br>
-  Use the CLI or a chat plugin to search across clients or share the exchange that solved a bug.</p>
+  Use the CLI or a chat plugin to search past chats across clients or share the exchange that solved a bug.</p>
   <p><a href="#installation"><strong>Get started</strong></a> · <a href="#switch-clients">Switch clients</a> · <a href="#change-computers">Change computers</a> · <a href="#search-past-chats">Search chats</a> · <a href="#share-a-solution">Share a solution</a></p>
   <img src="docs/assets/readme/en/hero-v3.webp" width="600" alt="A dataset build continues from shard 7 in Codex to shard 8 in DeepSeek Harness">
 </div>
@@ -64,7 +64,9 @@ cap recall --local
 cap history "cache"
 ```
 
-Capsule stores chat history locally in **plain text**. To resume work, use the original session or a `.capsule`. For offline search elsewhere, `cap recall export` writes this computer’s chats to an **unencrypted** `.hcapsule` file.
+Capsule stores chat history locally in **plain text**. To resume work, use the original session or a `.capsule`.
+
+For offline search on another computer, run `cap recall export -o chats.hcapsule` in a private folder outside your project. The file contains only this computer’s chats and is **unencrypted**.
 
 [Transfer history or use SSH](docs/USAGE.md#search-across-computers) · [Import ChatGPT or Gemini exports](docs/USAGE.md#import-web-chats)
 

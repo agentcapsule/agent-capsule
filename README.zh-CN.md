@@ -64,7 +64,9 @@ cap recall --local
 cap history "缓存"
 ```
 
-聊天记录以**明文**保存在本机，供检索使用。续聊请用原会话或 `.capsule`。要在另一台电脑离线检索，用 `cap recall export` 导出只含本机聊天的 `.hcapsule` 文件。导出文件**未加密**。
+聊天记录以**明文**保存在本机，供检索使用。续聊请用原会话或 `.capsule`。
+
+要在另一台电脑离线检索，请先切换到项目外的私人目录，再运行 `cap recall export -o chats.hcapsule`。导出文件只含本机聊天，**未加密**。
 
 [传输历史或通过 SSH 汇总](docs/USAGE.zh-CN.md#跨设备检索) · [导入 ChatGPT 或 Gemini 记录](docs/USAGE.zh-CN.md#导入网页聊天)
 
