@@ -15,7 +15,7 @@ On macOS, Capsule ships a compact universal helper binary (`sh scripts/build-wor
 | `none` | An empty workspace tree without Git history (explicit `-I` paths are still included). |
 | `used` | Existing workspace files identified in the selected sessions’ tool calls. |
 | `git` | A delta from a required base commit. Includes local commits, staged and unstaged patches, eligible untracked files and explicit file selections. |
-| `all` | Filtered project files and the full Git metadata snapshot when present. Reserve this mode for private backups. |
+| `all` | Filtered project files without `.git`. Use this for a private, offline working copy. |
 
 Project instructions and skills are selected independently with `-s none|local|auto` (default `local`), conversation detail with `-c text|calls|full` (default `full`), and path handling with `-p keep|remap|mask` (default `keep`). The `--share` preset combines `-c text -w none -s auto -p remap`.
 
@@ -39,7 +39,7 @@ Out of the box, `save` skips untracked local environments and build outputs at a
 
 `.venv`, `venv`, `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.next`, `.nuxt`, `dist`, `build`, `target`
 
-In `all` mode, tracked files in these directories are still captured along with their parent folders. Pass `--include-ephemeral` if you explicitly want untracked build or environment folders included (`.capsuleignore`, credential redaction, and `.capsule-policy.json` rules still apply). `.git` is always omitted from the workspace file tree because full repository captures snapshot Git state in a dedicated plane.
+In `all` mode, tracked files in these directories are still captured along with their parent folders. Pass `--include-ephemeral` if you explicitly want untracked build or environment folders included (`.capsuleignore`, credential redaction, and `.capsule-policy.json` rules still apply). `.git` is always omitted from the workspace file tree and `-w all` does not preserve commit history.
 
 Symbolic links pointing outside the workspace root—including chains that escape through an intermediate link—are skipped by default and listed under `report.skippedExternalSymlinks` as well as in the policy manifest. Pruned cache directories aren’t traversed just to inventory internal symlinks (their entries carry `allocationIncomplete`). Pass `--strict-symlinks` during capture to abort on the first escaping symlink; on restore, Capsule always rejects any archive containing an escaping link.
 
