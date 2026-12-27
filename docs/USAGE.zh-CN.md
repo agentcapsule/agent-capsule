@@ -18,6 +18,17 @@
 
 **预览版与源码。** 在 `1.3.1-dev.2` 和 `next/1.4` 中，[Pi Roam](../integrations/pi-roam/README.md) 只迁移文字，[T3 Code](session-formats/t3code.md#receive-in-t3-code) 通过 Codex 或 Claude Code 接收会话。用 `cap move --help` 查看当前版本可用的目标。
 
+## 体验样例
+
+**只有 Codex，或还没有会话？** 下载[论文审稿样例](samples/systems-paper-reviewer.capsule)，在下载目录查看胶囊信息，再把四轮问答导入新的 Codex 项目。
+
+```sh
+cap inspect ./systems-paper-reviewer.capsule
+cap load ./systems-paper-reviewer.capsule --to codex --into ./review-demo
+```
+
+第一步会显示 `4 turns`，第二步会给出续聊命令，照着运行就能在 Codex 里打开这段对话。[免账号离线体验](../examples/quickstart/README.md)
+
 ## 原生 Windows
 
 准备好 Node.js 22.13+ 和 npm，在 PowerShell 中逐行运行。正式版支持在 Codex、Claude Code 和 Antigravity 中回顾聊天记录。迁移会话请用 WSL2。
@@ -29,13 +40,30 @@ cap.cmd setup --skills
 
 用 `cap.cmd recall --local` 汇总本机记录，再用 `cap.cmd history "缓存"` 搜索。汇总会以明文保存私人聊天。原生 Windows 请跳过 `cap doctor`。[PowerShell 故障排查](../INSTALL.md#native-windows-history-setup)
 
-## 选择会话和项目文件
+从 `next/1.4` 源码构建后，还能用 `cap.cmd sessions -a` 直接列出本机会话，无需先汇总。原生 Windows 上的编号仅用于显示。
 
-- **找项目。** 用 `cap sessions --all` 跨项目查找，或用 `cap sessions --dir ./subproject` 指定目录。用最近一次列表里的编号，标有 `skipped` 的行不能选。
-- **留一份私人副本。** 用 `cap save 1 -w all -t handoff -o ../handoff.capsule` 把第 1 条会话和允许收录的项目文件存到项目外。省略 `-w all` 时，[Git 根目录默认保存增量](WORKSPACE-POLICY.md#saving-and-restoring-a-git-delta)，其他目录默认保存会话用过的文件。恢复增量需要匹配的基准提交，尤其在用 `--here` 应用改动前请备份本地修改。
+## 跨设备交接
+
+1. **选择会话。** 用 `cap sessions --all` 跨项目查找，或用 `cap sessions --dir ./subproject` 指定目录。用最近一次列表里的编号，标有 `skipped` 的行不能选。
+2. **留一份私人副本。** 用 `cap save 1 -w all -t handoff -o ../handoff.capsule` 把第 1 条会话和允许收录的项目文件存到项目外。省略 `-w all` 时，[Git 根目录默认保存增量](WORKSPACE-POLICY.md#saving-and-restoring-a-git-delta)，其他目录默认保存会话用过的文件。恢复增量需要匹配的基准提交，尤其在用 `--here` 应用改动前请备份本地修改。
+3. 在另一台电脑安装 Capsule，把 `handoff.capsule` 安全传过去，在文件所在目录运行 `cap load ./handoff.capsule --to codex --into ./project-copy`。按提示运行续聊命令。这里的 `-w all` 包含未提交的文件改动，不含 `.git`。
+
+### 其他打开方式与选项
+
 - **不带文件和 Skill。** 用 `cap save 1 -w none -s none -o ../chat.capsule`。对话里仍可能有私密的工具输出。只想把几轮问答交给同事时，参阅[分享指南](WORKFLOW-SHARING.md)。
 - **挂载到已有项目。** 只加载可信文件，先用 `cap inspect ./team.capsule` 查看内容。在目标项目中运行 `cap load ./team.capsule --attach . --to pi`，遇到同名文件冲突默认中止。
 - **在聊天框打开文件。** 在 `1.3.1-dev.2` 和 `next/1.4` 中输入 `/cap load `，在 DSH 桌面版点「＋ → 文件」或在 Pi 用 `@` 补全选取文件，再加 `--into ./team-copy` 恢复到新目录。
+
+## 分享解决方案
+
+先在项目目录用 `cap sessions` 核对编号。下面只分享第 1 条会话中第一轮问答的文字，去掉项目文件、规则和 Skill。
+
+```sh
+cap save 1 --share --turns 1 -w none -s none -o ../lesson.capsule
+cap audit ../lesson.capsule
+```
+
+即使审计通过，发送前也请人工检查选中的对话里有没有粘贴过的密钥、代码或私人路径。[多轮分享与附带 Skill](WORKFLOW-SHARING.md)
 
 ## 跨设备检索
 

@@ -18,6 +18,17 @@ For the global CLI on macOS, Linux or WSL2, check for updates with `cap update -
 
 **Preview and source builds.** With `1.3.1-dev.2` or the `next/1.4` source, [Pi Roam](../integrations/pi-roam/README.md) transfers text only. [T3 Code](session-formats/t3code.md#receive-in-t3-code) receives sessions through Codex or Claude Code. Check `cap move --help` for the targets in your build.
 
+## Try a sample
+
+**Only have Codex, or no previous chats?** Download the [paper review sample](samples/systems-paper-reviewer.capsule). From the download folder, check its contents and load it into a new project.
+
+```sh
+cap inspect ./systems-paper-reviewer.capsule
+cap load ./systems-paper-reviewer.capsule --to codex --into ./review-demo
+```
+
+Look for `4 turns` in the inspection summary. Follow the printed resume command to open the review in Codex. [Offline walkthrough without an account](../examples/quickstart/README.md)
+
 ## Native Windows
 
 With Node.js 22.13+ and npm, run these commands one at a time in PowerShell. The stable release supports history in Codex, Claude Code and Antigravity. Use WSL2 for session transfers.
@@ -29,13 +40,30 @@ cap.cmd setup --skills
 
 To search local chats, run `cap.cmd recall --local` and then `cap.cmd history "cache"`. Collection stores private messages in plain text. Skip `cap doctor` on native Windows. [PowerShell troubleshooting](../INSTALL.md#native-windows-history-setup)
 
-## Choose a session and its files
+Builds from `next/1.4` also let you browse local sessions with `cap.cmd sessions -a` without first collecting history. Row numbers on native Windows are for display only.
 
-- **Find a project.** Run `cap sessions --all` across projects or `cap sessions --dir ./subproject` for a specific folder. Use a number from the latest list. A skipped row cannot be selected.
-- **Keep a private copy.** Run `cap save 1 -w all -t handoff -o ../handoff.capsule` to save the first session and eligible project files outside the project. Omit `-w all` for a [Git delta at a repository root](WORKSPACE-POLICY.md#saving-and-restoring-a-git-delta) or just the files used by the session elsewhere. Git deltas need the matching base commit. Back up edits before restoring, especially with `--here`.
+## Change computers
+
+1. **Pick a session.** Run `cap sessions --all` across projects or `cap sessions --dir ./subproject` for a specific folder. Use a number from the latest list. A skipped row cannot be selected.
+2. **Keep a private copy.** Run `cap save 1 -w all -t handoff -o ../handoff.capsule` to save the first session and eligible project files outside the project. Omit `-w all` for a [Git delta at a repository root](WORKSPACE-POLICY.md#saving-and-restoring-a-git-delta) or just the files used by the session elsewhere. Git deltas need the matching base commit. Back up edits before restoring, especially with `--here`.
+3. Install Capsule on the receiving computer and transfer `handoff.capsule` privately. From the folder containing the file, run `cap load ./handoff.capsule --to codex --into ./project-copy`. Follow the printed command to resume. The `-w all` example includes uncommitted edits and omits `.git`.
+
+### Other ways to save and open a session
+
 - **Leave files and skills behind.** Use `cap save 1 -w none -s none -o ../chat.capsule`. The conversation can still contain private tool results. To pass on selected exchanges, follow the [sharing guide](WORKFLOW-SHARING.md).
 - **Attach to an existing project.** Only load trusted files. Check `cap inspect ./team.capsule` first. In the destination project, `cap load ./team.capsule --attach . --to pi` stops on file conflicts by default.
 - **Open a file in chat.** In `1.3.1-dev.2` and `next/1.4`, type `/cap load `, select the file with **+ → File** in DSH Desktop or `@` completion in Pi, then add `--into ./team-copy` for a new folder.
+
+## Share a solution
+
+Check the session number with `cap sessions`. This example keeps only the first exchange from session 1 and omits project files, rules and skills.
+
+```sh
+cap save 1 --share --turns 1 -w none -s none -o ../lesson.capsule
+cap audit ../lesson.capsule
+```
+
+Before sending the file, read the selected messages for pasted secrets, code and private paths, even if the audit passes. [Share more turns or include skills](WORKFLOW-SHARING.md)
 
 ## Search across computers
 
