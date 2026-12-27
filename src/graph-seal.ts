@@ -8,6 +8,7 @@ import { chmodSync, closeSync, constants, fstatSync, fsyncSync, linkSync, mkdirS
 import { dirname, join } from 'node:path';
 import {appendJournal,createJournal,flushJournal,journalPath,journalStillEndsAt,readJournal,type Journal} from './graph-journal.ts';
 import {encodeTail, loadTail, tailName, TailReader, writeTail, type Tail} from './graph-tail.ts';
+import {statForHandle} from './session-io.ts';
 import { DatabaseSync, sqliteBlob } from './sqlite.ts';
 
 export interface VerifiedGraph {
@@ -190,7 +191,7 @@ function stream(path: string, consume: (part: Buffer) => void) {
     const before = fstatSync(fd, { bigint: true });
     const buffer = Buffer.allocUnsafe(256 * 1024);
     for (let n; (n = readSync(fd, buffer, 0, buffer.length, null)) !== 0;) consume(buffer.subarray(0, n));
-    const after = statSync(path, { bigint:true });
+    const after = statForHandle(path);
     if (before.ino !== after.ino || before.dev !== after.dev || before.ctimeNs !== after.ctimeNs || before.size !== after.size)
       throw new Error('CAS object changed during sealing');
   } finally { closeSync(fd); }
@@ -221,7 +222,7 @@ export function readSeal(root: string): SealReader | undefined {
       if (linked) {
         digest=prefix.toString('ascii',0,64);
         if (prefix[64]!==10 || !/^[a-f0-9]{64}$/.test(digest)) return;
-        const alias=statSync(join(root,tailName+'.'+digest),{bigint:true});
+        const alias=statForHandle(join(root,tailName+'.'+digest));
         if (alias.dev!==st.dev || alias.ino!==st.ino) return;
       } else {
         const [expected, legacyDigest, extra]=prefix.toString('utf8').split('\n');

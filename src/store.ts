@@ -10,7 +10,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync, linkSync
 import { dirname, join, resolve } from 'node:path';
 import {execFileSync} from 'node:child_process';
 import { DatabaseSync } from './sqlite.ts';
-import {MAX_SESSION_RECORD_BYTES} from './session-io.ts';
+import {MAX_SESSION_RECORD_BYTES,statForHandle} from './session-io.ts';
 import type { Collection,Image, FileNode, TreeNode } from './types.ts';
 import {validateGitState,validateHiddenUserRows} from './types.ts';
 
@@ -119,7 +119,7 @@ export class Store {
         while (written<length) written+=writeSync(output,buffer,written,length-written);
       }
       const after = fstatSync(input,{bigint:true});
-      const current = statSync(source,{bigint:true});
+      const current = statForHandle(source);
       for (const key of ['size','mtimeNs','ctimeNs','ino','dev'] as const) if (before[key] !== after[key] || after[key] !== current[key]) throw new Error('Object source changed during import');
       const id = hash.digest('hex');
       if (expectedHash && id !== expectedHash) throw new Error(`Corrupt object ${expectedHash}`);

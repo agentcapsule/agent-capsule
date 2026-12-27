@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, openSync, closeSync, writeSync, writeFileSync, readFileSync, renameSync, rmSync, readdirSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, openSync, closeSync, writeSync, writeFileSync, readFileSync, renameSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -114,6 +114,18 @@ test('fstat detects concurrent payload writes before a file node is returned', (
   expect(()=>snapshotFile(store,path,{count:0})).toThrow('File changed during capture');
 });
 
+test('hashing and capture reject a same-size replacement after the initial path check', () => {
+  const {root,store}=fixture();
+  const path=join(root,'source.bin');
+  writeFileSync(path,'one');
+  const expected=lstatSync(path,{bigint:true});
+  expect(hashFile(path,expected)).toBe(createHash('sha256').update('one').digest('hex'));
+  renameSync(path,join(root,'previous.bin'));
+  writeFileSync(path,'two');
+  expect(()=>hashFile(path,expected)).toThrow('File changed during capture');
+  expect(()=>snapshotFile(store,path,{count:0},{expected})).toThrow('File changed during capture');
+});
+
 test('capture rejects pathname replacement while its original descriptor remains unchanged', () => {
   const {root, store} = fixture();
   const path = join(root, 'replaced.bin');
@@ -126,6 +138,9 @@ test('capture rejects pathname replacement while its original descriptor remains
       changed = true;
       const replacement = join(root, 'replacement.bin');
       randomFile(replacement, 2 * 1024 * 1024);
+      // Windows refuses to replace an open target directly. Move the original
+      // aside first so the reader still holds it while the name is reused.
+      if(process.platform==='win32')renameSync(path,join(root,'old.bin'));
       renameSync(replacement, path);
     }
     return id;
