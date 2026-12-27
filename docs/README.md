@@ -1,5 +1,7 @@
 # Architecture and specifications
 
+[User guide](USAGE.md) · [中文使用指南](USAGE.zh-CN.md) · [Build from source](#build-from-source)
+
 | Question | Reference |
 | --- | --- |
 | Where do save, handoff and restore decisions live? | [Architecture and source map](ARCHITECTURE.md) |
@@ -11,3 +13,21 @@
 | Which handoffs have been measured? | [Migration matrix](MIGRATION-MATRIX.md) |
 | How do I implement a new source or receiver? | [Adding a harness](ADDING-A-HARNESS.md) |
 | How do I prepare and publish a release? | [Release guide](RELEASING.md) |
+
+## Build from source
+
+For the 1.4 development branch, use Git, npm and Bun 1.4+ on macOS, Linux or WSL2. If you already have a checkout, start at the install step in its root.
+
+```sh
+git clone --branch next/1.4 https://github.com/agentcapsule/agent-capsule.git
+cd agent-capsule
+bun install --frozen-lockfile
+bun run build
+bun run check
+bun run test:sandbox -- "$(command -v bun)" test "$PWD/test/core.test.ts"
+npm pack --ignore-scripts
+```
+
+The build prepares the [pinned runtimes](../runtime-pins.json) under `.cache/runtimes/` and writes `lib/`. To try the CLI without changing your global installation, run `node lib/bin.cjs --help`. To [link this checkout](../INSTALL.md#test-a-local-checkout) to your CLI and detected clients, run `bun run dev:install`.
+
+Use synthetic sessions for tests and examples. When reporting a bug, include your OS, client version and reproduction steps. Review `cap doctor --report` for private details before sharing any output. Skip this command on native Windows.
