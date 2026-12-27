@@ -5,8 +5,21 @@ import {relocate,relocateText} from '../src/paths.ts';
 import {archiveDirectory,withinArchive} from '../src/migration-paths.ts';
 import {usedWorkspacePaths,relocateBuiltinPaths} from '../src/tool-paths.ts';
 import {relocateTextChunks} from '../src/stream-sanitizer.ts';
+import {sourceLabelPath} from '../scripts/build-label.ts';
 
 const drive='R:', windows=win32.join(drive+'\\','项目 A'), unix=posix.join('/','project A');
+test('Bun source labels keep drive roots when checkout and runtime use different volumes',()=>{
+  const file=win32.join(windows,'project.ts');
+  for(const path of [file,file.replaceAll('\\','/').toLowerCase()]){
+    const label=(path.includes('\\')?'..\\..\\':'../../')+path;
+    expect(sourceLabelPath(label,'win32')).toBe(path);
+    expect(sourceLabelPath(label,'linux')).toBe(label);
+  }
+  for(const path of ['../../other/index.ts','../'+drive+'relative.ts',file]){
+    expect(sourceLabelPath(path,'win32')).toBe(path);
+  }
+});
+
 for(const [source,target,from,to] of [[win32,posix,windows,unix],[posix,win32,unix,windows]] as const){
   test('archive paths, structured calls and streaming text from '+source.sep+' to '+target.sep,()=>{
     const mappings:[string,string][]=[[from,to],[source.join(from,'nested'),target.join(to,'other')]];
