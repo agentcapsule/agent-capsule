@@ -19,6 +19,23 @@ const inputs=release.on.workflow_dispatch.inputs;
 const versionStep=release.jobs.package.steps.find((step:{id:string})=>step.id==='version');
 const createStep=release.jobs.release.steps.find((step:{id:string})=>step.id==='create');
 
+test('migration annotations identify doctor failures without displaying paths, refs or raw output',async()=>{
+  const {doctorFailure}=await import(join(import.meta.dir,'../scripts/migration-diagnostics.mjs'));
+  const privateText='private-fixture'.repeat(80);
+  const failure=(status:string,errors:string[])=>doctorFailure({
+    status:1,stderr:privateText,stdout:JSON.stringify({harnesses:[privateText],
+      store:{valid:false,path:privateText,seal:{status},errors}}),
+  });
+  expect(failure('changed',['Verified graph seal changed; revalidate the store'])).toBe(
+    'doctor exit=1 store=invalid seal=changed errors=1 causes=seal-unavailable');
+  expect(failure('invalid',['Error: EBUSY: '+privateText])).toBe(
+    'doctor exit=1 store=invalid seal=invalid errors=1 causes=EBUSY');
+  expect(failure('verified',[privateText+': Error: Corrupt object '+privateText,privateText])).toBe(
+    'doctor exit=1 store=invalid seal=verified errors=2 causes=corrupt-object,other');
+  expect(failure(privateText,[privateText])).toBe('doctor exit=1 store=invalid seal=unknown errors=1 causes=other');
+  expect(doctorFailure({status:1,stdout:'{'+privateText,stderr:privateText})).toBe('doctor exit=1 no store report');
+});
+
 test('release notes separate the current baseline from historical checks and keep all evidence',()=>{
   const result=spawnSync(process.execPath,[join(import.meta.dir,'../.github/release-notes.ts')],{
     encoding:'utf8',env:{...process.env,GITHUB_SERVER_URL:'https://github.com',GITHUB_REPOSITORY:'example/capsule',GITHUB_SHA:sha},
