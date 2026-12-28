@@ -52,14 +52,21 @@ Codex, Claude Code, DSH and Pi support two-way transfers. Antigravity can export
 - **[Search past chats](docs/USAGE.md#search-across-computers).** Run `cap recall --local`, then `cap history "cache"`. Local messages are stored in plain text. History exports (`.hcapsule`) are unencrypted.
 - **[Share a solution](docs/USAGE.md#share-a-solution).** Select a few exchanges, omit project files and audit the result. Read the messages for private details before sending.
 
-For a year-end reflection, try asking your agent in a new chat.
+### Your year in review
+
+Try this in a new chat.
 
 > Use cap to look beyond our most recent chats. What did I change my mind about this year, and which conversations show it?
 
 ## Project
 
-[Build and test](docs/README.md#build-from-source) · [Session formats](docs/session-formats/README.md) · [WeChat group](docs/assets/readme/wechat-group.png)
+[Build and test](docs/README.md#build-from-source) · [Session formats](docs/session-formats/README.md)
 
 After building, `npm pack --ignore-scripts` produces `agent-capsule-1.3.0.tgz` from this checkout.
 
 Independent community project, unaffiliated with the client vendors. [MIT](LICENSE) · [Benchmark data license](benchmark/context-bench/LICENSE) · [Attribution](benchmark/NOTICE.md)
+
+<p align="center">
+  Scan with WeChat to join the Agent Capsule user group.<br>
+  <img src="docs/assets/readme/wechat-group.png" width="240" alt="QR code for the Agent Capsule WeChat group">
+</p>

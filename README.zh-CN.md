@@ -52,14 +52,21 @@ Codex、Claude Code、DSH 和 Pi 支持双向迁移。Antigravity 能导出会�
 - **[检索过去的聊天](docs/USAGE.zh-CN.md#跨设备检索)**。用 `cap recall --local` 汇总本机聊天，再用 `cap history "缓存"` 搜索。本机历史以明文保存，导出的 `.hcapsule` 文件未加密。
 - **[分享解决方案](docs/USAGE.zh-CN.md#分享解决方案)**。选几轮问答，去掉项目文件，审计后再人工检查对话里有没有私人信息。
 
-年底想回顾这一年，也可以新开对话问 Agent。
+### 年度汇总
+
+新开一个对话，试着这样问 Agent。
 
 > 请使用 cap 尽可能回顾这一年来你所认识的我。有哪些事让我改变了想法？你是从哪几次对话里发现的？
 
 ## 项目资料
 
-[构建与测试](docs/README.md#build-from-source) · [会话格式](docs/session-formats/README.md) · [微信交流群](docs/assets/readme/wechat-group.png)
+[构建与测试](docs/README.md#build-from-source) · [会话格式](docs/session-formats/README.md)
 
 构建后运行 `npm pack --ignore-scripts`，当前源码生成的包为 `agent-capsule-1.3.0.tgz`。
 
 独立社区项目，与各客户端厂商无隶属关系。[MIT 许可证](LICENSE) · [评测数据许可证](benchmark/context-bench/LICENSE) · [来源声明](benchmark/NOTICE.md)
+
+<p align="center">
+  用微信扫码加入 Agent Capsule 用户交流群。<br>
+  <img src="docs/assets/readme/wechat-group.png" width="240" alt="Agent Capsule 微信交流群二维码">
+</p>
