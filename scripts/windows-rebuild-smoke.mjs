@@ -18,6 +18,12 @@ const project=join(root,'project'), restored=join(root,'restored');
 const recovery=join(restored,'recovery.json'),verification=join(restored,'rebuild-verification.json');
 const receipt=()=>JSON.parse(readFileSync(verification,'utf8'));
 const server=createServer(socket=>socket.destroy());
+// The CLI intentionally keeps raw build output out of logs and receipts.
+const checks={
+  41:'literal arguments',42:'environment isolation',43:'private file isolation',
+  44:'lock protection',45:'undeclared write protection',46:'loopback isolation',
+  47:'lock read',48:'declared output write',
+};
 function invoke(args,expected){
   const result=spawnSync(process.execPath,[join(repo,'lib','bin.cjs'),...args],{cwd:root,env,encoding:'utf8',timeout:90000});
   assert.ifError(result.error);
@@ -25,7 +31,8 @@ function invoke(args,expected){
     assert.notEqual(result.status,0);
     assert.match(result.stderr,expected);
   }else{
-    assert.equal(result.status,0,result.stderr);
+    const check=checks[/Sandbox rebuild generated failed with exit (\d+)/.exec(result.stderr)?.[1]];
+    assert.equal(result.status,0,check ? `Failed ${check} check. ${result.stderr}` : result.stderr);
     return JSON.parse(result.stdout);
   }
 }
@@ -45,19 +52,23 @@ try{
     import assert from 'node:assert/strict';
     import {readFileSync,writeFileSync} from 'node:fs';
     import {connect} from 'node:net';
-    assert.equal(process.argv[2],'中文 & %PATH%');
-    assert.equal(process.env.CAPSULE_REBUILD_MARKER,undefined);
-    assert.throws(()=>readFileSync('../../../private.txt'));
-    assert.throws(()=>writeFileSync('../project.lock','changed'));
-    assert.throws(()=>writeFileSync('undeclared','unexpected'));
+    function check(code,run){
+      try{return run()}catch{process.exit(code)}
+    }
+    check(41,()=>assert.equal(process.argv[2],'中文 & %PATH%'));
+    check(42,()=>assert.equal(process.env.CAPSULE_REBUILD_MARKER,undefined));
+    check(43,()=>assert.throws(()=>readFileSync('../../../private.txt')));
+    check(44,()=>assert.throws(()=>writeFileSync('../project.lock','changed')));
+    check(45,()=>assert.throws(()=>writeFileSync('undeclared','unexpected')));
     const blocked=await new Promise(resolve=>{
       const socket=connect(${port},'127.0.0.1');
       socket.on('connect',()=>{socket.destroy();resolve(false)});
       socket.on('error',()=>resolve(true));
       socket.setTimeout(3000,()=>{socket.destroy();resolve(true)});
     });
-    assert.equal(blocked,true);
-    writeFileSync('../cache/out',readFileSync('../project.lock','utf8')+':ok');
+    check(46,()=>assert.equal(blocked,true));
+    const lock=check(47,()=>readFileSync('../project.lock','utf8'));
+    check(48,()=>writeFileSync('../cache/out',lock+':ok'));
   `);
   writeFileSync(join(project,'.capsule-policy.json'),JSON.stringify({version:1,rules:[
     {pattern:'cache/',action:'rebuild',rebuild:{id:'generated',argv:[process.execPath,'build.mjs','中文 & %PATH%'],
@@ -97,12 +108,12 @@ try{
       const single=await runWindowsRebuild({cwd:workspace,read:[workspace],write:[file],timeoutMs:10000,
         argv:['node','-e',`const fs=require('node:fs');fs.writeFileSync('single','one');
           require('node:assert/strict').throws(()=>fs.writeFileSync('sibling','unexpected'))`]});
-      assert.equal(single.exitCode,0);
+      assert.equal(single.exitCode,0,single.failure);
       assert.equal(readFileSync(file,'utf8'),'one');
       const slow=await runWindowsRebuild({cwd:workspace,read:[workspace],write:[cache],timeoutMs:1500,
         argv:[process.execPath,'-e',`const fs=require('node:fs');fs.writeFileSync('cache/start','ok');
           setTimeout(()=>fs.writeFileSync('cache/late','unexpected'),2500)`]});
-      assert.equal(slow.timedOut,true);
+      assert.equal(slow.timedOut,true,slow.failure);
       assert.ok(existsSync(join(cache,'start')));
       await new Promise(resolve=>setTimeout(resolve,2000));
       assert.ok(!existsSync(join(cache,'late')));

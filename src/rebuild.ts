@@ -67,7 +67,10 @@ export async function rebuildFromRecovery(recoveryFile: string, options: Rebuild
       const run = process.platform === 'win32' ? runWindowsRebuild : runSandboxed;
       const result = await run({argv: contract.argv, cwd, read: [workspace, ...(options.read ?? [])], write: writable,
         timeoutMs: options.timeoutMs ?? 120_000});
-      if (result.timedOut || result.exitCode !== 0) throw new Error(`Sandbox rebuild ${contract.id} failed with exit ${result.exitCode}${result.timedOut ? ' (timeout)' : ''}`);
+      if (result.timedOut || result.exitCode !== 0) {
+        const detail = result.timedOut ? 'timeout' : 'failure' in result ? result.failure : undefined;
+        throw new Error(`Sandbox rebuild ${contract.id} failed with exit ${result.exitCode}${detail ? ' ('+detail+')' : ''}`);
+      }
       if (process.platform === 'win32') checkWindowsRebuild(workspace, contract);
       for (const fingerprint of contract.locks) verifyFingerprint(workspace, fingerprint);
       for (const fingerprint of contract.outputs) verifyFingerprint(workspace, fingerprint);

@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join,win32} from 'node:path';
 import {SandboxRuntimeConfigSchema, VENDORED_SRT_WIN_EXE} from '@anthropic-ai/sandbox-runtime';
 import {fileURLToPath} from 'node:url';
-import {checkWindowsRebuild,newWindowsGrants,windowsRebuildCommand,windowsRebuildPolicy,windowsSandboxHelper} from '../src/windows-rebuild.ts';
+import {checkWindowsRebuild,newWindowsGrants,windowsFailureDetail,windowsRebuildCommand,windowsRebuildPolicy,windowsSandboxHelper} from '../src/windows-rebuild.ts';
 
 function fixture(run:(root:string)=>void) {
   const root=mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'rebuild [sample] '));
@@ -49,16 +49,25 @@ test('the Windows sandbox relay preserves argument boundaries and reports errors
     const {shell,data}=windowsRebuildCommand(argv,timeoutMs);
     const child=spawnSync(shell.exe,[...shell.args,data],{cwd:root,shell:false,encoding:'utf8',timeout:10000});
     if(child.error)throw child.error;
-    return child.status;
+    return child;
   };
   writeFileSync(join(root,'check.cjs'),"require('node:fs').writeFileSync('args',JSON.stringify(process.argv.slice(2)))");
   const args=['space 中文','a"b','%PATH%','x & echo changed > injected','end\\','-flag'];
-  expect(run([process.execPath,'check.cjs',...args])).toBe(0);
+  expect(run([process.execPath,'check.cjs',...args]).status).toBe(0);
   expect(JSON.parse(readFileSync(join(root,'args'),'utf8'))).toEqual(args);
   expect(existsSync(join(root,'injected'))).toBe(false);
-  expect(run([process.execPath,'-e','process.exit(19)'])).toBe(19);
-  expect(run(['capsule-missing-rebuild-tool'])).toBe(127);
-  expect(run([process.execPath,'-e','setTimeout(()=>{},500)'],30)).toBe(124);
+  const failed=run([process.execPath,'-e',`require('node:fs').writeSync(2,'EPERM: synthetic private text');process.exit(19)`]);
+  expect(failed.status).toBe(19);
+  expect(failed.stderr.trim()).toBe('[capsule:build:EPERM]');
+  expect(windowsFailureDetail(failed.stderr)).toBe('build command, EPERM');
+  expect(windowsFailureDetail('arbitrary SRT output')).toBe('Windows sandbox startup');
+  expect(windowsFailureDetail('CreateProcessAsUserW(private)')).toBe('Windows sandbox startup, CreateProcessAsUserW');
+  expect(windowsFailureDetail('[capsule:build:PRIVATE]')).toBe('build command');
+  const missing=run(['capsule-missing-rebuild-tool']);
+  expect(missing.status).toBe(127);
+  expect(missing.stderr.trim()).toBe('[capsule:spawn:ENOENT]');
+  expect(windowsFailureDetail(missing.stderr)).toBe('command launch, ENOENT');
+  expect(run([process.execPath,'-e','setTimeout(()=>{},500)'],30).status).toBe(124);
 }),20000);
 
 test('Node can load a regular build entry when profile metadata above the workspace is denied',()=>fixture(root=>{

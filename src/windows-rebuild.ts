@@ -52,6 +52,8 @@ export function windowsRebuildPolicy(helper:string, read:string[], write:string[
   };
 }
 
+const failureCodes = ['EACCES','EPERM','ENOENT','ERR_MODULE_NOT_FOUND','MODULE_NOT_FOUND','ERR_ASSERTION','ENOSPC'];
+
 // SRT accepts one command string. Use a fixed interpreter inside the job
 // and pass the entire argv as data, including quotes and shell characters.
 // Exiting the job's first process on timeout closes the whole process tree.
@@ -75,9 +77,24 @@ const relay = `
     } catch { return false; }
   }
   if (needsDirectEntry(args[0])) args.unshift('--preserve-symlinks-main');
-  const child = require('node:child_process').spawn(file, args, {shell:false, stdio:'ignore'});
-  child.on('error', () => process.exit(127));
-  child.on('exit', code => process.exit(code ?? 1));
+  // Never relay build output, paths or the proxy environment.
+  const codes = ${JSON.stringify(failureCodes)};
+  function fail(stage, status, text) {
+    const reason = codes.find(code => text.includes(code));
+    fs.writeSync(2, '[capsule:' + stage + (reason ? ':' + reason : '') + ']');
+    process.exit(status);
+  }
+  const child = require('node:child_process').spawn(file, args, {shell:false, stdio:['ignore','ignore','pipe']});
+  let start = '';
+  child.stderr.on('data', chunk => {
+    if (start.length < 4096) start += chunk.subarray(0,4096-start.length).toString();
+  });
+  child.on('error', error => fail('spawn',127,error.code || ''));
+  // A descendant can hold stderr open. End the job when the command exits.
+  child.on('exit', code => {
+    if (code === 0) process.exit(0);
+    setImmediate(() => fail('build',code ?? 1,start));
+  });
   setTimeout(() => process.exit(124), timeout);
 `;
 
@@ -108,16 +125,33 @@ export function newWindowsGrants(requested:string[], existing:string[]) {
   return requested.filter(path => !held.has(key(path)));
 }
 
+export function windowsFailureDetail(stderr:string) {
+  const marker = /\[capsule:(spawn|build)(?::([A-Z_]+))?\]/.exec(stderr);
+  if (!marker) {
+    // SRT launch failures can include local paths. Only name a known operation.
+    const operation = ['CreateProcessWithLogonW','CreateProcessAsUserW','exec --write-root',
+      'seclogon_disabled','mapped_drive_cwd','wfp_loopback_mismatch'].find(name => stderr.includes(name));
+    return operation ? 'Windows sandbox startup, '+operation : 'Windows sandbox startup';
+  }
+  const stage = marker[1]==='spawn' ? 'command launch' : 'build command';
+  return failureCodes.includes(marker[2]) ? stage+', '+marker[2] : stage;
+}
+
 function runBroker(helper:string, wrapped:{argv:string[];env:NodeJS.ProcessEnv}, cwd:string, timeoutMs:number) {
   const [broker,...args] = wrapped.argv;
   if (broker !== helper) throw new Error('Unexpected Windows sandbox broker');
-  return new Promise<number>((done,reject) => {
+  return new Promise<{exitCode:number;failure?:string}>((done,reject) => {
     // The relay handles the build deadline. Allow extra time for the
     // broker to log on, create the job and finish closing its handles.
-    const child = spawn(broker,args,{cwd,env:wrapped.env,shell:false,windowsHide:true,stdio:'ignore',
+    const child = spawn(broker,args,{cwd,env:wrapped.env,shell:false,windowsHide:true,stdio:['ignore','ignore','pipe'],
       timeout:timeoutMs+15_000});
-    child.once('error',reject);
-    child.once('close',code => done(child.killed ? 124 : code ?? 1));
+    let tail = '';
+    child.stderr.on('data', chunk => { tail = (tail+chunk.toString()).slice(-4096); });
+    child.once('error',cause => reject(new Error('Could not start Windows sandbox broker',{cause})));
+    child.once('close',code => {
+      const exitCode=child.killed ? 124 : code ?? 1;
+      done(exitCode ? {exitCode, failure:windowsFailureDetail(tail)} : {exitCode});
+    });
   });
 }
 
@@ -156,8 +190,8 @@ export async function runWindowsRebuild({argv,cwd,read,write,timeoutMs}:Request)
       if (manager.getWindowsProfileRead()!=='absent') throw new Error('Unexpected SRT profile read grant');
       const {data,shell} = windowsRebuildCommand(argv,timeoutMs);
       const wrapped = await manager.wrapWithSandboxArgv(data,shell,undefined,undefined,cwd);
-      const exitCode = await runBroker(helper,wrapped,cwd,timeoutMs);
-      return {exitCode,timedOut:exitCode===124,backend};
+      const result = await runBroker(helper,wrapped,cwd,timeoutMs);
+      return {...result,timedOut:result.exitCode===124,backend};
     } finally {
       // reset releases session reads, but srt-win keeps write ACLs until
       // explicitly forgotten. Never use --all on a shared installation.
