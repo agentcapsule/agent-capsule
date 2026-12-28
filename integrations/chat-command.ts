@@ -486,6 +486,7 @@ export async function chatCommand(text:string,host:ChatHost):Promise<string>{
     count(0,1);
     const image=verb==='move'?values.image:args[0];
     if(values.image&&(args.length||verb!=='move'))throw new Error('Choose a single handoff source');
+    if(image && values.exclude)throw new Error('A saved image cannot apply -X/--exclude during a move. First use /cap save --from <image> -X <path> -t <new-name>.');
     if(image&&(sourceHarness||resources||values.workspace||values.include||values['include-ephemeral']||
       values['strict-symlinks']||values['verify-all']||values['no-stat-cache']))throw new Error('Choose an image or capture options');
     if(values.host&&(values.from||isolated))throw new Error('--host requires a native push to one SSH destination');

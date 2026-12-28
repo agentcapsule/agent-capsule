@@ -63,6 +63,8 @@ Follow the printed PowerShell command to resume. Transfers require no WSL2 or sa
 - **Leave files and skills behind.** Use `cap save 1 -w none -s none -o ../chat.capsule`. The conversation can still contain private tool results. To pass on selected exchanges, follow the [sharing guide](WORKFLOW-SHARING.md).
 - **Attach to an existing project.** Only load trusted files. Check `cap inspect ./team.capsule` first. In the destination project, `cap load ./team.capsule --attach . --to pi` stops on file conflicts by default.
 - **Open a file in chat.** In `1.3.1-dev.2` and `next/1.4`, type `/cap load `, select the file with **+ → File** in DSH Desktop or `@` completion in Pi, then add `--into ./team-copy` for a new folder.
+- **Check one source at a time.** Give `cap audit` or `cap inspect` one target. If a local image and an archive share a name, use `./team.capsule` for the file or the full image ID for the local image. Use the same selector when loading.
+- **Exclude files before moving.** To filter a saved image, first derive a copy with `cap save --from handoff -w all -s none -X note.txt -t filtered`. Review the copy before using `move --image`. Chat and tool output can still mention the file.
 
 ## Share a solution
 

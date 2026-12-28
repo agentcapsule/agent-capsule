@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ChatSelections,grab} from '../src/chat-pull.ts';
 import {createBundle} from '../src/bundle.ts';
+import {closeGraphSeal} from '../src/graph-seal.ts';
 import {save} from '../src/image.ts';
 import {chatCommand} from '../integrations/chat-command.ts';
 import {retainHostIO} from '../integrations/host-io.ts';
@@ -39,9 +40,24 @@ function fixture(){
   writeFileSync(session,rows.map(row=>JSON.stringify({timestamp,...row})).join('\n')+'\n');
   return {source,target,session,env,home,store:new Store(join(root,'store')),close:()=>{
     for(const key of Object.keys(env))if(before[key]===undefined)delete process.env[key];else process.env[key]=before[key];
+    closeGraphSeal(join(root,'store'));
+    if(process.platform==='win32')Bun.gc(true);
     rmSync(root,{recursive:true,force:true});
   }};
 }
+
+for(const harness of ['pi','dsh'] as const)test(harness+' chat rejects exclusions on saved images',async()=>{
+  const f=fixture();
+  try{
+    const run=(text:string)=>chatCommand(text+' --store ../store',{
+      harness,id:'test',cwd:f.target,session:'',selections:new ChatSelections(),help:'help',activeTools:async()=>[],
+      capture:async()=>{throw new Error('Unexpected current chat capture');},
+      activate:async()=>{throw new Error('Unexpected restore');},
+    });
+    await expect(run('move --image draft -X note.txt --to codex --into ../copy')).rejects.toThrow('save --from');
+    expect(existsSync(join(f.target,'../copy'))).toBeFalse();
+  }finally{f.close();}
+});
 
 for(const harness of ['pi','dsh'] as const)test(harness+' chat opens picked archives as files, including quoted and relative mentions',async()=>{
   const f=fixture(),release=retainHostIO();
@@ -66,8 +82,11 @@ for(const harness of ['pi','dsh'] as const)test(harness+' chat opens picked arch
     const other=save(f.store,{ref:'draft.capsule',workspace:f.source,session:f.session,harness:'codex',workspaceMode:'all',
       content:{chat:'full',skills:'none',paths:'keep'}});
     expect(other.image).not.toBe(image);
+    await expect(run('inspect draft.capsule')).rejects.toThrow('Ambiguous source');
+    expect(JSON.parse(await run('inspect @draft.capsule')).id).toBe(image);
     expect(await run('load @draft.capsule --attach .')).toBe(image);
-    expect(await run('load draft.capsule --attach . --on-conflict skip-workspace')).toBe(other.image);
+    await expect(run('load draft.capsule --attach . --on-conflict skip-workspace')).rejects.toThrow('Ambiguous source');
+    expect(await run('load '+other.image+' --attach . --on-conflict skip-workspace')).toBe(other.image);
   }finally{release();f.close();}
 });
 

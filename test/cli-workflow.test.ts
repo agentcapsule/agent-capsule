@@ -1,5 +1,6 @@
 import {expect, test} from 'bun:test';
 import {commandHelp} from '../src/cli-help.ts';
+import {shellWord} from '../src/cli-paths.ts';
 import {codexId} from '../src/codex-rollout.ts';
 import {Store} from '../src/store.ts';
 import {restoreCollection} from '../src/desktop-restore.ts';
@@ -268,6 +269,60 @@ test('import without --ref lists the image, suffixes collisions and protects exi
     expect(run('images').images).toContainEqual(expect.objectContaining({name: fallback.ref, image: imported.image}));
   } finally { rmSync(work, {recursive: true, force: true}); }
 }, 30_000);
+
+function handoffFixture(){
+  const f=fixture();
+  writeSession(f.state,'rollout-demo.jsonl',codexRows({id:'abcdefaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',cwd:f.project}),0);
+  const ok=(...args:string[])=>output(f.env,f.project,...args,'--json');
+  const rejected=(...args:string[])=>{
+    const result=invoke(f.env,f.project,...args,'--json');
+    expect(result.status,result.stdout).toBe(1);
+    return result.stderr;
+  };
+  const target=(name:string)=>['--to','claude','--isolated-state','--into',join(f.work,name)];
+  ok('sessions','codex');
+  return {...f,ok,rejected,target};
+}
+
+test('a bare archive collision is rejected consistently and a second target never goes unchecked',()=>{
+  const f=handoffFixture();
+  const {ok,rejected,target}=f;
+  try{
+    const local=ok('save','1','-w','all','-s','none','-t','team.capsule');
+    const clean=ok('save','1','--share','-s','none','-t','clear','-o','team.capsule');
+    expect(clean.openCommand).toBe('cap load '+shellWord(join(f.project,'team.capsule')));
+    for(const command of ['audit','inspect']){
+      expect(rejected(command,'team.capsule')).toContain('Ambiguous source');
+      expect(rejected(command,'./team.capsule','missing.capsule')).toContain('exactly one');
+      expect(rejected(command,'clear','team.capsule')).toContain('exactly one');
+    }
+    expect(rejected('load','team.capsule',...target('ambiguous'))).toContain(local.image);
+    expect(existsSync(join(f.work,'ambiguous'))).toBeFalse();
+    expect(ok('audit','./team.capsule').image).toBe(clean.image);
+    expect(ok('inspect',local.image).workspaceFiles).toBeGreaterThan(0);
+    expect(ok('load','./team.capsule',...target('explicit')).image).toBe(clean.image);
+  }finally{rmSync(f.work,{recursive:true,force:true});}
+},30000);
+
+test('move refuses saved-image exclusions before restore and derived commands keep their store',()=>{
+  const f=handoffFixture();
+  const {ok,rejected,target}=f;
+  try{
+    const vault=join(f.work,'custom store');
+    const local=ok('save','1','-w','all','-s','none','-t','copy');
+    expect(rejected('migrate','copy','--exclude','note.txt',...target('legacy'))).toContain('save --from');
+    expect(existsSync(join(f.work,'legacy'))).toBeFalse();
+    for(const args of [['-X','note.txt'],['--exclude=note.txt'],['-X','a','-X','note.txt']]){
+      expect(rejected('move','--image','copy',...args,...target('bad'))).toContain('save --from');
+      expect(existsSync(join(f.work,'bad'))).toBeFalse();
+    }
+    ok('save','1','-w','all','-t','original','--store',vault);
+    const saved=ok('save','--from','original','--share','-s','none','-t','copy','--store',vault);
+    expect(saved.openCommand).toBe('cap load copy --store '+shellWord(vault));
+    expect(saved.image).not.toBe(local.image);
+    expect(ok('load','copy','--store',vault,...target('derived')).image).toBe(saved.image);
+  }finally{rmSync(f.work,{recursive:true,force:true});}
+},30000);
 
 test('save, images, export, import and load form the documented handoff loop', () => {
   const f = fixture();

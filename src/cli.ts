@@ -16,7 +16,7 @@ import {homedir} from 'node:os';
 import {selectMembers,chooseReceiver,selectMany,customizeCapture,selectCliSession,browseSessionsInteractive} from './cli-selection.ts';
 import {selectRecallSources,guideWebImport,webRangeLabel} from './cli-recall.ts';
 import {interactiveRecall} from './cli-recall-progress.ts';
-import {hasStoredRef} from './load-source.ts';
+import {hasStoredRef,isArchivePath,localImageName} from './load-source.ts';
 import {prepareLoad} from './operations/load.ts';
 import type {DesktopOptions} from './desktop-restore.ts';
 import {saveSelection,selectedSession} from './operations/save.ts';
@@ -119,6 +119,8 @@ try {
     process.exit(0);
   }
   validateFlags(command,argument,tokens);
+  if((command==='audit'||command==='inspect') && (!argument||positionals.length!==2))
+    throw new CliUsageError('Usage: cap '+command+' <name|file>. Choose exactly one image or archive.');
   if (values.version || command === 'version') {
     if ((verb !== undefined && command !== 'version') || argument !== undefined)
       throw new CliUsageError('Usage: cap --version [--json]');
@@ -234,10 +236,14 @@ try {
   }
   if(values.host!==undefined && command!=='serve' && command!=='move')
     throw new CliUsageError('--host requires move or serve');
+  if(values.exclude && (command==='move' && values.image!==undefined || command==='migrate' && argument))
+    throw new CliUsageError('A saved image cannot apply -X/--exclude during a move. First use cap save --from <image> -X <path> -t <new-name>, then move the new image.');
   if(values.image!==undefined){
     if(command!=='move')throw new CliUsageError('--image selects a saved image for move');
     if(argument!==undefined || values.pick || values['strict-single'] || values.session!==undefined || values.harness ||
-      values.workspace || values.include || values['include-ephemeral'] || values['allow-active-caller-turn'])
+      values.workspace || values.include || values['include-ephemeral'] || values['allow-active-caller-turn'] ||
+      values.resources || values.view || values.runtime || values.leaf || values.parent || values['strict-symlinks'] ||
+      values['verify-all'] || values['no-stat-cache'] || values['caller-id'])
       throw new CliUsageError('Select a saved image or a session to capture');
   }
   const provider=optional('t3-provider');
@@ -390,6 +396,8 @@ try {
   }
   const statCache = !forceScan;
   const capturePolicy = {includeEphemeral: Boolean(values['include-ephemeral']), strictSymlinks: Boolean(values['strict-symlinks'])};
+  if((command==='audit'||command==='inspect') && argument && isArchivePath(argument))
+    localImageName(new Store(resolveStorePath(optional('store'))),argument,argument);
   const shareOptions={denyTerms:optional('deny-terms')?readDenyTerms(required('deny-terms')):undefined};
   const settings=saveSettings({share:values.share,chat:values.chat,workspace:values.workspace,skills:values.skills,paths:values.paths,turns:values.turns});
   const mode=settings.workspaceMode;
@@ -432,6 +440,8 @@ try {
   }
   const storePath = command==='doctor'?resolveStorePath(optional('store')):storeDirectory(optional('store'));
   const store = new Store(storePath);
+  const storeFlag=optional('store')?' --store '+shellWord(store.root):'';
+  const openCommand=(source:string)=>'cap load '+shellWord(source)+storeFlag;
   if (command === 'images') {
     if (argument) throw new CliUsageError('Usage: cap images [--store <DIR>] [--json]');
     const rows = listStoredImages(store);
@@ -672,7 +682,7 @@ try {
       archiveAttempt={path:archive};
       const bundle=await createBundle(store,argument,archive,optional('base'),{force:!!values.force});
       archiveAttempt=undefined;
-      result={name:argument,ref:argument,image:bundle.image,bundle,archive,openCommand:'cap load '+shellWord(output)};
+      result={name:argument,ref:argument,image:bundle.image,bundle,archive,openCommand:openCommand(archive)};
       break;
     }
     case 'save': {
@@ -717,7 +727,7 @@ try {
         const archive=output?resolve(output):undefined;
         const bundle=archive?await exportSaved(store,saved,{output:archive,base,force:!!values.force}):undefined;
         result={...saved,name:saved.ref,savedPath:join(store.root,'refs',saved.ref),archive,bundle,
-          openCommand:'cap load '+shellWord(output??saved.ref)};
+          openCommand:openCommand(archive??saved.ref)};
         break;
       }
       const source=argument;
@@ -756,12 +766,11 @@ try {
       const ref=saved.ref;
       const archive=output?resolve(output):undefined;
       const bundle=archive?await exportSaved(store,saved,{output:archive,base,force:!!values.force}):undefined;
-      const storeFlag=optional('store')?' --store '+shellWord(store.root):'';
       result={...saved,estimate:summary,...(confirmed?.renamedFrom?{renamedFrom:confirmed.renamedFrom}:{}),savedPath:join(store.root,'refs',ref),name:ref,
         source:'members' in saved?{workspace:options.workspace}:
           {harness:options.harness,...(options.record?.bridge?{nativeProvider:options.record.bridge.harness}:{}),version:store.image(saved.image).harnessVersion,session:options.session,...(options.record?{id:options.record.id}:{}),workspace:options.workspace},
         ...(archive && bundle?{archive,bundle}:{}),
-        openCommand:'cap load '+shellWord(output??ref)+(output?'':storeFlag),
+        openCommand:openCommand(archive??ref),
         loadCommand:'capsule load '+shellWord(ref)+storeFlag};
       break;
     }
