@@ -23,6 +23,7 @@ export class SourceError extends Error {
 }
 export interface Source {
   profiles?:ReadonlyMap<string,string>;
+  roam?:{binding:string;current:()=>string};
   name:string;
   read:()=>Iterable<SourceResult>|AsyncIterable<SourceResult>;
 }
@@ -314,7 +315,14 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     }
     const selection=profiles?[...profiles.keys()]:selected;
     const localStatus=selection && sources[0].status==='complete'?'scoped':sources[0].status;
-    current.finish({finished,status:localStatus,refreshed,retained});
+    const profile=profiles?.get('pi-roam');
+    const access=local && 'roam' in local?local.roam:undefined;
+    const [report]=sources;
+    const roam=profile && access && profiles?.size===1 && report.source==='local'?
+      {profile,binding:access.binding,status:report.status,skipped:report.clients['pi-roam']?.skipped??0,
+        partial:report.partial,listingFailed:!!report.issues['unreadable-source']}:undefined;
+    if(access && access.current()!==access.binding)throw new Error('Roam access changed. Refresh History.');
+    current.finish({finished,status:localStatus,refreshed,retained,roam});
     atomic(manifest,JSON.stringify({version:1,started,finished,selected:selection,
       status,complete,partial,sources,sessions,failures},null,2)+'\n');
     return {directory:root,machine:hostname(),status,complete,partial,sources,web:current.web()};

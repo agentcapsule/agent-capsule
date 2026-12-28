@@ -101,7 +101,7 @@ jobs:
         run: bun test test/windows-sessions.test.ts test/host-fs.test.ts test/indexed-migration.test.ts test/migration-paths.test.ts test/windows-launchers.test.ts test/windows-rebuild.test.ts
       - name: Verify Pi and Pi Roam history, conversions, registration and rollback
         run: |
-          bun test test/pi-history.test.ts test/pi-roam-history.test.ts test/pi-roam-publication.test.ts
+          bun test test/pi-history.test.ts test/pi-roam-history.test.ts test/pi-roam-scope.test.ts test/pi-roam-publication.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           bun test test/pi-roam.test.ts -t 'every receiver|load queues text'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

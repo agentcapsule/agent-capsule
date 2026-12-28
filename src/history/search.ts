@@ -50,11 +50,11 @@ type Row={id:string;sha:string;path:string;seen:string;gaps:string;agent:number;
 
 // Re-check the path and the bytes before returning any text, even for an
 // index that was changed, copied from elsewhere, or interrupted mid-update.
-function lineReader(root:string){
+export function lineReader(root:string){
   let previous='',fd:number|undefined;
   const changed=()=>new Error('History file is missing or changed. Repeat cap recall for the affected source.');
   const close=()=>{if(fd!==undefined)closeSync(fd);fd=undefined;};
-  function read(row:Row):Message{
+  function read(row:Pick<Row,'id'|'path'|'source'|'harness'|'start'|'size'|'proof'>):Message{
     if(row.path!==previous || fd===undefined){
       close();
       const [top,machine,client,file,...extra]=row.path.split('/');

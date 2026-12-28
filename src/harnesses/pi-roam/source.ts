@@ -163,9 +163,9 @@ export function readMain(path:string,full:boolean,roots?:Set<string>){
   return {...meta,transcript:value && activeTranscript(value)};
 }
 
-export function readRoamHistory(path:string){
+export function readRoamHistory(path:string,owner?:string){
   const {id,workspace,value}=readStable(path,true,undefined,(source,before)=>{
-    const result=readWorkerHistory(source,before.main,before.forks);
+    const result=readWorkerHistory(source,before.main,before.forks,owner);
     return {...result,partial:before.partial || result.partial};
   });
   return {id,workspace,...value};

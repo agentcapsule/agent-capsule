@@ -143,10 +143,10 @@ export function readWorker(source:Snapshot,main:number,history?:HistoryScan){
 
 // Use one worker snapshot for the complete family. Only the server can
 // nominate conversations. Durable must independently prove the shared root.
-export function readWorkerHistory(source:Snapshot,main:number,candidates:number[]){
+export function readWorkerHistory(source:Snapshot,main:number,candidates:number[],owner?:string){
   const lineage=new Set<number>(),imported=new Set<number>();
   const entries=readWorker(source,main,{lineage,imported,budget:{count:0,bytes:0}});
-  const current=historyPath(entries,imported);
+  const current=historyPath(entries,imported,owner);
   const branches:{key:number;path:HistoryPath}[]=[];
   const mainIds=new Set(current.lines.map(line=>line.entry));
   // Roam 1.11 sets forked for subagent registrations. A top-level fork

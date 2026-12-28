@@ -73,7 +73,12 @@ export interface Transcript {
   media:boolean;
 }
 
-interface HistoryLine {
+export interface RoamAttribution {
+  speaker:'self'|'other'|'unknown';
+  origin:'native'|'imported'|'unknown';
+  date:'message'|'unknown';
+}
+interface HistoryLine extends RoamAttribution {
   entry:number;index:number;role:'user'|'assistant';content:RecordValue[];time:unknown;
 }
 export interface HistoryPath {
@@ -89,17 +94,22 @@ export function activeTranscript(entries:RecordValue[]):Transcript {
 
 // History is a separate projection. It never produces a portable transcript,
 // a summary or workspace evidence for save/load.
-export function historyPath(entries:RecordValue[],imported:Set<number>):HistoryPath {
+export function historyPath(entries:RecordValue[],imported:Set<number>,owner?:string):HistoryPath {
   const history:HistoryPath={lines:[],edits:new Map(),partial:false};
-  project(entries,history);
+  project(entries,history,owner);
   // Validate the active tool boundary independently. An empty reset or
   // complete omission must be able to retire a previous History snapshot.
   if(history.lines.length)project(entries,'verify');
-  for(const line of history.lines)if(imported.has(line.entry))line.time=null;
+  for(const line of history.lines)if(imported.has(line.entry)){
+    line.time=null;
+    line.origin='imported';
+    line.speaker='unknown';
+    line.date='unknown';
+  }
   return history;
 }
 
-function project(entries:RecordValue[],mode:'capture'|'verify'|HistoryPath):Transcript {
+function project(entries:RecordValue[],mode:'capture'|'verify'|HistoryPath,owner?:string):Transcript {
   const history=typeof mode==='object'?mode:undefined;
   const index=new Map<number,number>();
   let start=0,reset=0,marker:RecordValue|undefined;
@@ -196,8 +206,16 @@ function project(entries:RecordValue[],mode:'capture'|'verify'|HistoryPath):Tran
       }else check(content.length || history && visible.some(part=>part.type==='image'),'input has no portable text');
       if(content.length){
         if(!history)result.messages.push({role,content,...(summary?{capsuleCompactionContext:true}:{})});
-        else if(!summary && (role==='user'||role==='assistant'))
-          history.lines.push({entry:id(entry.id),index,role,content,time:message.timestamp});
+        else if(!summary && (role==='user'||role==='assistant')){
+          // A replacement need not have been written by the original author.
+          const uncertain=replacement || message.provider==='capsule' || message.model==='imported-text';
+          const person=entry.kind==='pi.harness.input' && object(object(entry.data).author).person;
+          const time=message.timestamp;
+          const dated=typeof time==='number' && Number.isSafeInteger(time) && time>0 && time<=8.64e15;
+          history.lines.push({entry:id(entry.id),index,role,content,time:message.timestamp,
+            speaker:!uncertain && owner && typeof person==='string' && person ? person===owner?'self':'other':'unknown',
+            origin:uncertain || entry.kind==='pi.user'?'unknown':'native',date:!uncertain && dated?'message':'unknown'});
+        }
       }
     }
   }

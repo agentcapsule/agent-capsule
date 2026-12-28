@@ -8,6 +8,7 @@ import {readMain} from '../src/harnesses/pi-roam/source.ts';
 import {collectHistory} from '../src/history/collect.ts';
 import {collectionSelection,harnessScope} from '../src/history/harness-scope.ts';
 import {roamHistorySource} from '../src/history/local.ts';
+import {roamHistoryScope} from '../src/history/roam.ts';
 import {searchHistory,searchText} from '../src/history/search.ts';
 import {historyStatus} from '../src/history/status.ts';
 
@@ -282,6 +283,7 @@ test('a fully omitted Roam main owns live branches without restoring a single ma
   expect(search({session:branch.id}).map(m=>m.text)).toEqual(['branch prompt 30','branch answer 30']);
   expect(()=>search({branches:branch.id})).toThrow('main History ID');
   expect(searchHistory(['question sample'],{'include-internal':true},state).items).toEqual([]);
+  expect(roamHistoryScope(env,state).metadata().lines).toEqual([]);
   expect(historyStatus(state,new Date(),2026).annual?.clients['pi-roam']).toBeUndefined();
   server.db.exec('UPDATE "pi.sessions.store:pi.sessions.agents" SET busy=1');
   await refresh();
