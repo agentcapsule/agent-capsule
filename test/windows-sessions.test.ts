@@ -6,7 +6,7 @@ import {join,resolve} from 'node:path';
 
 const root=resolve(import.meta.dir,'..');
 
-test('Windows can list and filter local sessions and capture the selected session',()=>{
+test('Windows can list and filter local sessions and capture the selected session',async()=>{
   const temp=realpathSync(mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'capsule-sessions-')));
   try{
     const home=join(temp,'测试 profile'),codex=join(home,'.codex'),capsule=join(home,'.capsule');
@@ -40,5 +40,30 @@ test('Windows can list and filter local sessions and capture the selected sessio
     expect(JSON.parse(saved.stdout).ref).toBe('example');
     expect(readFileSync(file,'utf8')).toBe(original);
     expect(existsSync(join(capsule,'store'))).toBe(true);
+    const audit=spawnSync('node',['--expose-gc','--require',join(import.meta.dir,'doctor-gc.cjs'),
+      join(root,'lib','bin.cjs'),'doctor','--json'],{cwd:join(temp,'project'),env,encoding:'utf8'});
+    const {doctorFailure}=await import(join(root,'scripts/migration-diagnostics.mjs'));
+    expect(audit.status,doctorFailure(audit)).toBe(0);
+    const store=JSON.parse(audit.stdout).store;
+    expect(store.valid).toBe(true);
+    expect(store.seal.status).toBe('verified');
+    expect(store.seal.objects).toBeGreaterThan(1);
+
+    // Both IDs round to the same Number. A stable one must register, while a
+    // replacement must be rejected and left alone during rollback.
+    for(const mode of ['stable','replaced']){
+      const project=join(temp,mode);
+      const load=spawnSync('node',['--require',join(import.meta.dir,'large-file-id.cjs'),
+        join(root,'lib','bin.cjs'),'load','example','--to','pi-roam','--into',project,'--json'],
+        {cwd:temp,env:{...env,CAPSULE_PI_ROAM_HOME:join(home,'roam'),TEST_PROJECT:project,TEST_ID_MODE:mode},encoding:'utf8'});
+      if(mode==='stable'){
+        expect(load.status).toBe(0);
+        expect(JSON.parse(load.stdout).registration.status).toBe('queued');
+      }else{
+        expect(load.status).toBe(1);
+        expect((load.stderr+load.stdout).includes('Pi Roam project changed')).toBe(true);
+      }
+      expect(existsSync(project)).toBe(true);
+    }
   }finally{rmSync(temp,{recursive:true,force:true});}
 },30000);
