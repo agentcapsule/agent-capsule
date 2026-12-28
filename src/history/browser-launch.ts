@@ -1,7 +1,7 @@
 import {spawn} from 'node:child_process';
 import {createHash,generateKeyPairSync} from 'node:crypto';
 import {lstatSync,mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
 import {capsuleHome} from '../capsule-paths.ts';
 import {json,packageRoot,read,writeAtomic} from '../integration-files.ts';
 import type {WebClient} from './web.ts';
@@ -64,7 +64,9 @@ export async function launchBrowser(sites:WebClient[],mode:'collect'|'diagnose'|
   // its last complete import, or all visible chats on the first run.
   const flags=mode==='collect'||mode==='since'?[]:['--'+mode];
   const child=spawn(process.execPath,[worker,id,...flags,...sites],{
-    detached:true,windowsHide:true,stdio:['ignore','pipe','ignore'],cwd:home,
+    // Windows locks the working directory for the lifetime of the receiver.
+    // Keep both the caller's project and the Capsule data directory movable.
+    detached:true,windowsHide:true,stdio:['ignore','pipe','ignore'],cwd:dirname(process.execPath),
     env:{...process.env,CAPSULE_HOME:home,...(process.versions.electron?{ELECTRON_RUN_AS_NODE:'1'}:{})},
   });
   const url=await new Promise<string>((resolve,reject)=>{
