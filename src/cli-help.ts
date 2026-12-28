@@ -576,6 +576,10 @@ const helpSpecs: Record<string, CommandHelp> = {
       ['--recovery <file>', 'Path to recovery.json for a restored workspace'],
       ['--sandbox', 'Required to allow the declared commands to run in a sandbox'],
     ],
+    notes: process.platform==='win32' ? [
+      'Requires the optional Windows SRT backend (alpha). See INSTALL.md for one-time setup with windows-install --skip-profile-grant.',
+      'Run only trusted rebuilds. Use commands installed on Windows. Capsule never starts an unsandboxed fallback.',
+    ] : [],
   },
   store: {
     summary: 'Check or maintain a local image library.',

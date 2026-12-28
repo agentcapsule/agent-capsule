@@ -333,7 +333,6 @@ try {
     ...(requestedDshProfile?{dshProfile:requestedDshProfile}:{}),
     ...(optional('target-tools')?{availableTargetTools:optional('target-tools')!.split(',').map(name=>name.trim())}:{})};
   if(command==='rebuild') {
-    if(process.platform==='win32')throw new CliUsageError('Running rebuild declarations requires the Linux or macOS sandbox. Use WSL2 for cap rebuild.');
     if(!values.sandbox)throw new CliUsageError('Explicit --sandbox is required to execute rebuild declarations');
     console.log(JSON.stringify(await rebuildFromRecovery(required('recovery'),{sandbox:true}),null,2));
     process.exit(0);

@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { runSandboxed } from './sandbox.ts';
+import { checkWindowsRebuild, runWindowsRebuild } from './windows-rebuild.ts';
 import { inside } from './paths.ts';
 import { fingerprintFile, policyFile, validatePolicyManifest, verifyReference, type Fingerprint, type PolicyManifest, type RebuildContract } from './policy.ts';
 
@@ -21,6 +22,9 @@ function prepareOutputDirectories(workspace: string, manifest: PolicyManifest, c
   return contract.paths.map(path => {
     const target = policyFile(workspace, path);
     const decision = manifest.entries.find(entry => entry.path === path && entry.rebuild?.id === contract.id)!;
+    if (process.platform === 'win32' && decision.kind !== 'directory' &&
+        (decision.kind !== 'file' || lstatSync(target,{throwIfNoEntry:false})?.isFile()===false))
+      throw new Error('Expected a regular Windows rebuild output file');
     mkdirSync(decision.kind === 'directory' ? target : dirname(target), {recursive: true});
     return target;
   });
@@ -55,13 +59,16 @@ export async function rebuildFromRecovery(recoveryFile: string, options: Rebuild
   };
   try {
     for (const contract of selected) {
+      if (process.platform === 'win32') checkWindowsRebuild(workspace, contract);
       for (const fingerprint of contract.locks) verifyFingerprint(workspace, fingerprint);
       const writable = prepareOutputDirectories(workspace, manifest, contract);
       const cwd = policyFile(workspace, contract.cwd);
       if (!existsSync(cwd)) throw new Error(`Missing rebuild working directory ${contract.cwd}`);
-      const result = await runSandboxed({argv: contract.argv, cwd, read: [workspace, ...(options.read ?? [])], write: writable,
+      const run = process.platform === 'win32' ? runWindowsRebuild : runSandboxed;
+      const result = await run({argv: contract.argv, cwd, read: [workspace, ...(options.read ?? [])], write: writable,
         timeoutMs: options.timeoutMs ?? 120_000});
       if (result.timedOut || result.exitCode !== 0) throw new Error(`Sandbox rebuild ${contract.id} failed with exit ${result.exitCode}${result.timedOut ? ' (timeout)' : ''}`);
+      if (process.platform === 'win32') checkWindowsRebuild(workspace, contract);
       for (const fingerprint of contract.locks) verifyFingerprint(workspace, fingerprint);
       for (const fingerprint of contract.outputs) verifyFingerprint(workspace, fingerprint);
       executions.push({id: contract.id, verifiedOutputs: contract.outputs, exitCode: result.exitCode, sandbox: result.backend});

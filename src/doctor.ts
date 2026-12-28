@@ -7,7 +7,9 @@ import {harnessCatalog,harnessHomes,registeredHarnesses} from './harnesses/catal
 import { sqliteBackend } from './sqlite.ts';
 import { zstdBackend } from './zstd.ts';
 import {homedir,release} from 'node:os';
-import {realpathSync} from 'node:fs';
+import {existsSync,realpathSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {windowsSandboxHelper} from './windows-rebuild.ts';
 import {delimiter,join,resolve} from 'node:path';
 import {cliVersion,packageRoot} from './integration-files.ts';
 import {skillLauncher} from './history/windows.ts';
@@ -36,11 +38,16 @@ function harnessCheck(name:Harness) {
 
 function sandboxCheck(){
   const dependencies = process.platform === 'darwin' ? ['sandbox-exec'] : process.platform === 'linux' ? ['bwrap', 'socat'] : [];
-  let sandboxRuntime = false;
-  try { import.meta.resolve('@anthropic-ai/sandbox-runtime'); sandboxRuntime = true; } catch { /* Optional installation context. */ }
+  let entry:string|undefined;
+  try { entry=fileURLToPath(import.meta.resolve('@anthropic-ai/sandbox-runtime')); } catch { /* Optional installation context. */ }
+  const sandboxRuntime=!!entry;
   const tools = Object.fromEntries(dependencies.map(name => [name, executable(name) ?? null]));
+  if(process.platform==='win32'){
+    const helper=entry && windowsSandboxHelper(entry);
+    tools['srt-win.exe']=helper && existsSync(helper)?helper:null;
+  }
   return {runtimeInstalled:sandboxRuntime,tools,
-    dependenciesDetected:sandboxRuntime&&dependencies.length>0&&Object.values(tools).every(Boolean),boundaryTested:false};
+    dependenciesDetected:sandboxRuntime&&Object.keys(tools).length>0&&Object.values(tools).every(Boolean),boundaryTested:false};
 }
 
 function runtimeCheck(){
