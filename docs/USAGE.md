@@ -86,6 +86,15 @@ Before sending the file, read the selected messages for pasted secrets, code and
 - In **1.3.0**, plain `cap recall` tries all explicit SSH aliases. Use `--local` to stay on this machine.
 - In **1.3.1-dev.2 and next/1.4**, interactive `cap recall` offers a host picker. `cap recall --list-hosts` lists aliases without connecting. Selecting a host for recall, push or pull can [install a private runtime, install or upgrade Capsule and run setup](REGISTRY-PROTOCOL-V1.md#serverless-ssh-transport). Newer remote versions are kept. Check the last local scan with `cap history --status`.
 
+### Pi and Pi Roam history
+
+Classic Pi uses the last entry saved to disk to select the active branch. Run `cap recall --local --harness pi`, then find the main History ID with `cap history --harness pi`. Default search and annual totals use the active branch.
+
+- List other paths with `cap history --branches MAIN_ID` or search just those paths with `cap history "phrase" --branches MAIN_ID`. Use `cap history --session BRANCH_ID` to read a branch from its shared beginning.
+- If the active path has no visible text, find alternatives with `cap history --harness pi --include-internal`. **Pi History stores alternate branches in plaintext and includes them in exports and SSH collection.** Check earlier wording before sharing. [Branches and edits](session-formats/pi.md#offline-history)
+
+For Pi Roam, explicitly run `cap recall --local --harness pi-roam`, then `cap history --harness pi-roam`. Choose a named instance with `CAPSULE_PI_ROAM_INSTANCE`. The read-only scan saves visible user and assistant text from the active range of idle main conversations to plaintext Capsule History. Default scans, `--harness all`, SSH and History exports skip Roam. Registration times for imported text do not count toward annual totals. Native handoff remains text-only. [Coverage and limits](session-formats/pi-roam.md#local-history)
+
 ### Office chats
 
 Default collection, `--harness all` and SSH leave office clients out. Select local clients with `cap recall --local --harness workbuddy,qwenwork,dumate` or import a Doubao Work or CLI export with `cap recall import chat.json --harness doubao`.

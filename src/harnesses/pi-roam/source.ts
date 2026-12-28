@@ -5,7 +5,7 @@ import {inside} from '../../paths.ts';
 import {SessionChangedError,stamp} from '../../session-io.ts';
 import {entries} from '../session-files.ts';
 import {serverTables,snapshot,workerTables} from './chord.ts';
-import {activeTranscript,check,decode,id} from './durable.ts';
+import {activeTranscript,check,decode,id,type ObserveText} from './durable.ts';
 import {readWorker} from './worker.ts';
 
 const serverPath=(instance:string)=>join(instance,'server','store.sqlite');
@@ -110,14 +110,15 @@ function physicalWorkspace(path:string,source:ReturnType<typeof agent>){
   }catch{/* The workspace can be unavailable while its history is intact. */}
 }
 
-export function readMain(path:string,full:boolean,roots?:Set<string>){
+export function readMain(path:string,full:boolean,roots?:Set<string>,observe?:ObserveText){
   const before=agent(path);
   const directory=physicalWorkspace(path,before),workspace=directory?.folder;
   if(roots)check(workspace && roots.has(workspace),'outside selected workspace');
   const generation=()=>JSON.stringify([stamp(path),lstatSync(path+'-wal',{throwIfNoEntry:false})?stamp(path+'-wal'):null]);
   const initial=generation();
+  const imported=observe?new Set<number>():undefined;
   const worker=snapshot(path,workerTables,source=>({
-    identity:[source.identity,source.seq,source.next],entries:full?readWorker(source,before.main):undefined,
+    identity:[source.identity,source.seq,source.next],entries:full?readWorker(source,before.main,imported):undefined,
   }));
   const after=agent(path);
   if(before.proof!==after.proof || directory?.identity!==physicalWorkspace(path,after)?.identity ||
@@ -125,5 +126,6 @@ export function readMain(path:string,full:boolean,roots?:Set<string>){
   const revision=createHash('sha256').update(JSON.stringify([path,before.proof,worker.identity,directory,initial])).digest('hex');
   return {id:before.key,revision,workspace,modified:before.modified,
     machine:before.actual?.machine,folder:before.actual?.folder,
-    transcript:worker.entries && activeTranscript(worker.entries)};
+    transcript:worker.entries && activeTranscript(worker.entries,observe?
+      line=>observe(imported?.has(line.entry)?{...line,time:null}:line):undefined)};
 }

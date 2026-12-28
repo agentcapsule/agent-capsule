@@ -86,6 +86,15 @@ cap audit ../lesson.capsule
 - **1.3.0** 直接运行 `cap recall` 会尝试连接所有显式配置的 SSH 别名。只查本机请加 `--local`。
 - **1.3.1-dev.2 和 next/1.4** 交互运行 `cap recall` 可选机器，`cap recall --list-hosts` 仅列出别名，不发起连接。为 recall、push 或 pull 选定远端后，会按需[准备私有运行时、安装或升级 Capsule 并执行 setup](REGISTRY-PROTOCOL-V1.md#serverless-ssh-transport)，保留远端较新的版本。用 `cap history --status` 查看上次本机汇总时间。
 
+### Pi 和 Pi Roam 历史
+
+经典 Pi 按磁盘上最后保存的节点确定当前分支。运行 `cap recall --local --harness pi` 刷新，再用 `cap history --harness pi` 找到主会话编号。默认搜索和年度统计只看当前分支。
+
+- 用 `cap history --branches MAIN_ID` 列出这段会话的其他分支，或用 `cap history "关键词" --branches MAIN_ID` 只搜这些分支。把编号代入 `cap history --session BRANCH_ID`，即可从共同的开头读到该分支末尾。
+- 当前分支没有可见文字时，用 `cap history --harness pi --include-internal` 找其他分支。**其他分支也以明文保存，并随 Pi 历史导出或通过 SSH 收集**，分享前请检查旧版本里的内容。[分支与编辑规则](session-formats/pi.md#offline-history)
+
+Pi Roam 需要单独运行 `cap recall --local --harness pi-roam`，再用 `cap history --harness pi-roam` 检索。可用 `CAPSULE_PI_ROAM_INSTANCE` 选择实例。只读收集空闲主会话当前有效范围内的用户和助手文字，明文写入 Capsule 历史。默认扫描、`--harness all`、SSH 和历史导出均跳过 Roam。导入时生成的时间不计入年度统计。原生迁移仍只传文字。[收集范围和限制](session-formats/pi-roam.md#local-history)
+
 ### 办公助手
 
 默认收集、`--harness all` 和 SSH 均不包含办公助手。用 `cap recall --local --harness workbuddy,qwenwork,dumate` 选择本机客户端，或用 `cap recall import chat.json --harness doubao` 导入豆包工作或 CLI 的导出文件。

@@ -1,4 +1,5 @@
 import {MAX_SESSION_RECORD_BYTES} from '../../session-io.ts';
+import {marker as importMarker} from '../../../integrations/pi-roam/history.ts';
 import type {RecordValue} from '../../types.ts';
 import {ancestry,check,decode,id,object} from './durable.ts';
 import type {Snapshot} from './chord.ts';
@@ -67,7 +68,7 @@ function idleWork({db,next}:Snapshot,main:number,entries:Map<number,string>){
   }
 }
 
-export function readWorker(source:Snapshot,main:number){
+export function readWorker(source:Snapshot,main:number,imported?:Set<number>){
   const {db,seq,next}=source;
   idleDocuments(source,main);
   const conversation=db.prepare(`SELECT c.id,c.owner_conversation_id,c.owner_task_id,c."$v",c."record$v",c.record
@@ -88,7 +89,7 @@ export function readWorker(source:Snapshot,main:number){
     WHERE e.conversation_id=? AND e.id<=? ORDER BY e.id`);
   const heads=db.prepare('SELECT id,"$v" FROM "pi.harness.durable:entry_heads" WHERE conversation_id=? AND id<=?');
   const selected:RecordValue[]=[],mainEntries=new Map<number,string>();
-  let bytes=0,previous=0;
+  let bytes=0,previous=0,importCommit:number|undefined;
   for(const {conversation,through} of segments){
     const markers=new Set<number>();
     for(const row of heads.iterate(conversation,through)){
@@ -102,6 +103,10 @@ export function readWorker(source:Snapshot,main:number){
       check(row.record_type==='entry' && row.claim===1 && key<next && commit>=previous && commit<=seq &&
         markers.delete(key)===(value.head!==undefined),invalid);
       if(conversation===main)mainEntries.set(key,String(value.kind));
+      // The marker and imported lines share one Durable commit. Their clock
+      // records registration, not when the original messages were written.
+      if(imported && value.kind===importMarker)importCommit=commit;
+      if(commit===importCommit)imported?.add(key);
       previous=commit;
       selected.push(value);
     }

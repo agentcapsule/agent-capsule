@@ -73,7 +73,10 @@ export interface Transcript {
   media:boolean;
 }
 
-export function activeTranscript(entries:RecordValue[]):Transcript {
+export type ObserveText=(line:{
+  entry:number;index:number;role:'user'|'assistant';content:RecordValue[];time:unknown;
+})=>void;
+export function activeTranscript(entries:RecordValue[],observe?:ObserveText):Transcript {
   const index=new Map<number,number>();
   let start=0,marker:RecordValue|undefined;
   for(const [i,entry] of entries.entries()){
@@ -117,7 +120,7 @@ export function activeTranscript(entries:RecordValue[]):Transcript {
     if(!replacement && entry.model===undefined && !expected)continue; // display-only activity
     const model=replacement??(entry.model===undefined && entry.kind==='pi.reset'?[]:entry.model);
     check(Array.isArray(model) && (replacement || model.length===1 || entry.kind==='pi.reset'),'missing entry model');
-    for(const item of model){
+    for(const [index,item] of model.entries()){
       const message=object(item),role=message.role;
       check(expected && role===expected,'unsupported model entry');
       if(role==='system')continue;
@@ -152,7 +155,11 @@ export function activeTranscript(entries:RecordValue[]):Transcript {
         check((message.stopReason==='toolUse')===!!pending.size,'incomplete assistant response');
         answered=!pending.size && content.length>0;
       }else check(content.length,'input has no portable text');
-      if(content.length)result.messages.push({role,content,...(summary?{capsuleCompactionContext:true}:{})});
+      if(content.length){
+        result.messages.push({role,content,...(summary?{capsuleCompactionContext:true}:{})});
+        if(!summary && (role==='user'||role==='assistant'))
+          observe?.({entry:id(entry.id),index,role,content,time:message.timestamp});
+      }
     }
   }
   check(answered && !pending.size && result.messages[0]?.role==='user','incomplete main conversation');

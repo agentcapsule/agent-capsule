@@ -11,7 +11,7 @@ import {unbundle} from './bundle.ts';
 import {archive,exportSaved,type Archive} from './operations/export.ts';
 import {transferImage} from './image-transfer.ts';
 import {collectionSelection} from './history/harness-scope.ts';
-import {officeSource} from './history/office/local.ts';
+import {localHistorySource} from './history/local.ts';
 import {collectHistory,historyText,type Receipt} from './history/collect.ts';
 import {historyOutput} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
@@ -102,7 +102,7 @@ export function operations(bridge:{verify():void; activate:Activate;registerDsh:
       }
       const selected=values?collectionSelection(values):undefined;
       if(selected?.web.length)throw new Error('Use cap recall in a terminal for browser collection.');
-      const local=selected?.local?officeSource(selected.local):undefined;
+      const local=selected?.local?localHistorySource(selected.local):undefined;
       const filter=local?undefined:selected?.native;
       const receipt=await collectHistory(sshSources(scope,filter),undefined,local,cwd,filter);
       return {text:historyText(receipt,'/cap',!selected),notice:historyNotice(receipt)};

@@ -105,7 +105,8 @@ export function beginIndex(root:string,run:string){
       else if(old)unlink.run(id);
       insertSession.run(id,entry.source,entry.harness,entry.project??null,Number(!!entry.subagent),entry.path,
         entry.sha256,run,JSON.stringify(entry.gaps));
-      if(isOfficeClient(entry.harness))profile.run(id,entry.profile,entry.id);
+      // The existing profile table also scopes a refresh to one Roam instance.
+      if(isOfficeClient(entry.harness)||entry.harness==='pi-roam')profile.run(id,entry.profile,entry.id);
       if(old?.sha===entry.sha256)return;
       if(old)clear(id);
       let start=0;

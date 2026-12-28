@@ -173,6 +173,7 @@ const helpSpecs: Record<string, CommandHelp> = {
   recall: {
     summary: 'Choose harnesses and start collection with Enter. Desktop selection defaults to all native clients and both browser sites. SSH hosts and ZIP files are opt-in.',
     usage: ['cap '+recallUsage+' [--json]', 'cap recall --harness <all|client,...> [--web-range since|year|all] [--json]','cap recall diagnose-web [--json]','cap '+numberedUsage+' [--json]','cap recall export [--index] [--harness all|client,...] [-o chats.hcapsule] [--json]',
+      'cap recall --local --harness pi-roam [--json]',
       'cap recall --local --harness workbuddy,qwenwork,dumate [--json]',
       'cap recall export --harness <client> [--profile ID] [-o office.hcapsule] [--json]',
       'cap recall import <file> [--harness <id>] [--on-conflict keep-both] [--json]'],
@@ -198,6 +199,7 @@ const helpSpecs: Record<string, CommandHelp> = {
     environment: [['CAPSULE_HOME', 'History lives under this directory (default ~/.capsule/history)']],
     examples: ['cap recall', 'cap recall --list-hosts --json', 'cap recall --host laptop --host devbox'],
     notes: ['Machine scans skip archives. Scripted scans default to native clients. Use --harness all to include both browser sites.',
+      'Pi Roam requires --local --harness pi-roam. Only active authored text from idle main conversations in the selected instance is indexed.',
       'Office clients require explicit selection. Export uses their indexed records and cannot use --index.',
       remoteSetupNotice,
       'History is plaintext. The receipt reports unreadable sources and partial sessions without message text.',
@@ -213,6 +215,7 @@ const helpSpecs: Record<string, CommandHelp> = {
     options:[
       ['--status','Check for a local collection today without reading chat text or contacting SSH hosts'],
       ['--session <id>','Read a conversation in original line order'],
+      ['--branches <id>','List or search alternate branches of one classic Pi conversation by its main History ID'],
       ['--year <YYYY>','Filter by UTC calendar year or count messages by client with --status'],
       ['--since <YYYY-MM-DD>','Include messages from this UTC date'],
       ['--until <YYYY-MM-DD>','Stop before this UTC date'],
@@ -220,7 +223,7 @@ const helpSpecs: Record<string, CommandHelp> = {
       ['--project <name>','Match part of a project folder name'],
       ['--source <name>','Filter by local, SSH alias or imported source ID'],
       ['--harness <id>','Filter by client. Use doubao for both Doubao Work and CLI'],
-      ['--include-internal','Include delegated chats and sidechains'],
+      ['--include-internal','Include delegated chats and sidechains. Each alternate Pi branch has its own --session ID'],
       ['-n, --limit <n>','Return 1–100 results (default 20)'],
       ['--offset <n>','Skip this many matching results'],
       jsonOption,

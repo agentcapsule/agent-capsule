@@ -32,7 +32,7 @@ import * as render from './cli-render.ts';
 import {terminal,displayText,type Display} from './cli-ui.ts';
 import {renderMainHelp,commandHelp} from './cli-help.ts';
 import {collectHistory,historyText,recoverInterruptedHistory} from './history/collect.ts';
-import {officeSource} from './history/office/local.ts';
+import {localHistorySource} from './history/local.ts';
 import {historyOutput} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
 import {transferHistory,transferText,upgradeBrowserHistory} from './history/transfer.ts';
@@ -179,7 +179,7 @@ try {
     }
     const explicit=values.harness!==undefined || values.profile!==undefined ? collectionSelection(values) : undefined;
     if(explicit?.local){
-      const receipt=await collectHistory([],undefined,officeSource(explicit.local));
+      const receipt=await collectHistory([],undefined,localHistorySource(explicit.local));
       await printOutput(values.json?JSON.stringify(receipt):historyText(receipt,'cap',false));
       process.exit(receipt.status==='failed'?1:0);
     }
