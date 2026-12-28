@@ -1,3 +1,4 @@
+import {openCollection} from './browser-opener.ts';
 import {spawn} from 'node:child_process';
 import {createHash,generateKeyPairSync} from 'node:crypto';
 import {lstatSync,mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
@@ -79,14 +80,6 @@ export async function launchBrowser(sites:WebClient[],mode:'collect'|'diagnose'|
       resolve(line.trim());
     });
   });
-  let opened=false;
-  if(desktopAvailable()){
-    const opener=process.platform==='win32'?'explorer.exe':process.platform==='darwin'?'open':'xdg-open';
-    const browser=spawn(opener,[url],{detached:true,windowsHide:true,stdio:'ignore'});
-    opened=await new Promise<boolean>(done=>{
-      browser.once('error',()=>done(false));
-      browser.once('spawn',()=>{browser.unref();done(true);});
-    });
-  }
+  const opened=desktopAvailable() && await openCollection(url);
   return {status:'waiting-for-browser' as const,sites,directory,url,opened,...(mode==='diagnose'?{diagnose:true}:mode==='collect'?{}:{range:mode})};
 }

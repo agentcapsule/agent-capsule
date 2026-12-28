@@ -52,7 +52,7 @@ const server=createServer({headersTimeout:10000,requestTimeout:30000},async(req,
   if(!claimed && req.method==='GET' && req.url==='/'+job){
     res.writeHead(200,{'content-type':'text/html; charset=utf-8',
       'content-security-policy':"default-src 'none'; script-src 'nonce-"+job+"'; style-src 'nonce-"+job+"'; connect-src 'self' "+origin+"; frame-ancestors 'none'"});
-    res.end(installationGuide(directory,origin,job,sites,expires));
+    res.end(installationGuide(directory,origin,job,sites,expires,process.platform,diagnose?'diagnose':range));
     return;
   }
   if(!claimed && req.method==='POST' && req.url==='/'+job+'/show'){

@@ -1,4 +1,4 @@
-import {spawn} from 'node:child_process';
+import {launch} from './browser-opener.ts';
 import {dirname} from 'node:path';
 import {chineseUI,webSource} from './web-coverage.ts';
 import type {WebClient} from './web.ts';
@@ -7,17 +7,20 @@ import type {WebClient} from './web.ts';
 export function revealExtension(directory:string){
   const [exe,...args]=process.platform==='win32'?['explorer.exe','/select,',directory]:
     process.platform==='darwin'?['open','-R',directory]:['xdg-open',dirname(directory)];
-  const child=spawn(exe,args,{detached:true,stdio:'ignore',windowsHide:true});
-  return new Promise<boolean>(done=>{
-    child.once('error',()=>done(false));
-    child.once('spawn',()=>{child.unref();done(true);});
-  });
+  return launch([exe,...args]);
 }
 
-export function installationGuide(directory:string,origin:string,job:string,sites:WebClient[],expires:number){
+export function installationGuide(directory:string,origin:string,job:string,sites:WebClient[],expires:number,platform=process.platform,mode?:'diagnose'|'year'|'all'){
   const path=directory.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const zh=chineseUI(),t=(en:string,cn:string)=>zh?cn:en;
   const language=zh?'zh':'en';
+  const mac=platform==='darwin';
+  const browsers=platform==='linux'?'Chrome / Chromium / Edge / Brave':'Chrome / Edge / Brave';
+  const hint=mac?t('Show folder highlights extension in Finder. In the file picker, press Cmd + Shift + G and paste the path to open the hidden folder.',
+    '「定位文件夹」会在 Finder 中选中 extension。也可以在文件选择框按 Cmd + Shift + G，粘贴路径打开隐藏目录。'):
+    platform==='win32'?t('Paste the path into the folder picker’s address bar and press Enter.',
+    '将路径粘贴到文件夹选择框的地址栏，按回车。'):t('In the folder picker, press Ctrl + L and paste the path.',
+    '在文件选择框按 Ctrl + L，粘贴路径。');
   return `<!doctype html><html lang="${language}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Capsule · ${t('Web collection','网页收集')}</title>
 <style nonce="${job}">
@@ -32,6 +35,15 @@ summary{cursor:pointer;color:#146550}#note{padding-top:14px;border-top:1px solid
 </style>
 <header><b>CAPSULE</b> ${sites.map(site=>webSource(site,zh)).join(' + ')}</header>
 <h1 id="state" role="status">${t('Connecting to the extension…','正在连接浏览器扩展…')}</h1>
+<section id="handoff" hidden>
+<strong>${t('Open this link on this computer in','请在这台电脑上用以下浏览器打开链接')} ${browsers}</strong>
+<code id="link"></code><button id="copyLink">${t('Copy this link','复制本页链接')}</button>
+<small>${t('Paste it into the address bar. This private link expires in five minutes.','粘贴到地址栏后按回车。此链接仅限本机使用，五分钟后过期。')}</small>
+${mac && mode!=='diagnose'?'<p>'+t('Only signed in to Safari? Run this command in Terminal.','只在 Safari 登录了？在终端运行以下命令。')+
+  '<code>cap recall --safari --harness '+sites.join(',')+(mode?' --web-range '+mode:'')+'</code></p>':''}
+<p>${t('Or download the official ZIP from the site and import it locally with','也可以从网站下载官方导出 ZIP，在本机导入')}
+<code>cap recall import &lt;${t('ZIP file','ZIP 文件')}&gt;</code></p>
+</section>
 <section id="install" hidden>
 <ol>
 <li>${t('Paste this address into a new tab’s address bar and press Enter.','在新标签页的地址栏粘贴下方地址，按回车。')}
@@ -39,8 +51,9 @@ summary{cursor:pointer;color:#146550}#note{padding-top:14px;border-top:1px solid
 <li><strong id="developer"></strong></li>
 <li><div id="drag" hidden>${t('Click Show folder. Drag the folder named extension onto the extensions page.','点击「定位文件夹」，把名为 extension 的文件夹拖入扩展管理页。')}</div>
 <div id="load"></div>
-<button id="show" hidden>${t('Show folder','定位文件夹')}</button>
+<button id="show">${t('Show folder','定位文件夹')}</button>
 <details id="manual" open><summary>${t('Load unpacked by folder path','通过文件夹路径加载')}</summary>
+<small>${hint}</small>
 <code id="path">${path}</code>
 <button id="copy">${t('Copy folder path','复制文件夹路径')}</button>
 </details>
@@ -53,18 +66,22 @@ summary{cursor:pointer;color:#146550}#note{padding-top:14px;border-top:1px solid
 const t=(en,cn)=>${zh}?cn:en;
 const get=id=>document.getElementById(id);
 const state=get('state'),install=get('install');
-const edge=navigator.userAgent.includes('Edg/');
-get('address').textContent=(edge?'edge':'chrome')+'://extensions/';
+const ua=navigator.userAgent;
+const edge=ua.includes('Edg/'),brave=!!navigator.brave || ua.includes('Brave/');
+const supported=!/(Firefox|FxiOS|Android|Mobile|OPR[/]|Vivaldi[/]|CriOS)/i.test(ua) &&
+  (edge || brave || /(?:Chrome|Chromium)[/]/.test(ua));
+get('link').textContent=location.origin+location.pathname;
+if(supported)get('address').textContent=(edge?'edge':brave?'brave':'chrome')+'://extensions/';
 get('developer').textContent=t('On the extensions page, turn on Developer mode.',
   edge?'在扩展管理页打开「开发人员模式」。':'在扩展管理页打开「开发者模式」。');
 get('load').textContent=t('Choose Load unpacked and select this folder.',
   edge?'点击「加载解压缩的扩展」，选择下方文件夹。':'点击「加载未打包的扩展程序」，选择下方文件夹。');
-const drag=!edge && navigator.userAgent.includes('Chrome/') && !navigator.brave;
-get('drag').hidden=get('show').hidden=!drag;
+const drag=supported && !edge && !brave;
+get('drag').hidden=!drag;
 get('load').hidden=drag;
 get('manual').open=!drag;
 get('manual').ontoggle=()=>{get('load').hidden=drag && !get('manual').open;};
-for(const [id,source] of [['manage','address'],['copy','path']]){
+for(const [id,source] of [['copyLink','link'],['manage','address'],['copy','path']]){
   const button=get(id),label=button.textContent;
   button.onclick=async()=>{
     try{
@@ -90,7 +107,13 @@ const target='${origin}/launch.html';
 async function connect(){
   if(Date.now()>${expires}){
     state.textContent=t('Expired. Run cap recall again.','连接过期，请重新运行 cap recall。');
-    install.hidden=true;
+    install.hidden=get('handoff').hidden=true;
+    return;
+  }
+  if(!supported){
+    state.textContent=t('This browser can’t use the Capsule extension','此浏览器无法使用 Capsule 扩展');
+    get('handoff').hidden=false;
+    setTimeout(connect,Math.max(1,${expires}-Date.now()+1));
     return;
   }
   try{
