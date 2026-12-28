@@ -90,12 +90,16 @@ const relay = `
     if (start.length < 4096) start += chunk.subarray(0,4096-start.length).toString();
   });
   child.on('error', error => fail('spawn',127,error.code || ''));
-  // A descendant can hold stderr open. End the job when the command exits.
+  const deadline = setTimeout(() => process.exit(124), timeout);
   child.on('exit', code => {
+    clearTimeout(deadline);
     if (code === 0) process.exit(0);
-    setImmediate(() => fail('build',code ?? 1,start));
+    // Exit can precede the last stderr chunk on Windows. Drain the pipe
+    // until close, but bound the wait if a descendant inherited it.
+    const finish = () => fail('build',code ?? 1,start);
+    child.once('close',finish);
+    setTimeout(finish,250);
   });
-  setTimeout(() => process.exit(124), timeout);
 `;
 
 export function windowsRebuildCommand(argv:string[], timeoutMs:number) {
