@@ -1,6 +1,6 @@
 import {afterEach,beforeEach,expect,setSystemTime,test} from 'bun:test';
 import {spawnSync} from 'node:child_process';
-import {existsSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {collectHistory,SourceError,type Source} from '../src/history/collect.ts';
@@ -102,6 +102,32 @@ test('retains unselected and interrupted sources, updates changed postings and r
   const db=new DatabaseSync(join(root(),'index.sqlite'));
   try{db.exec('UPDATE state SET fts=0');}finally{db.close();}
   expect(search('offline').items).toMatchObject([{id}]);
+});
+
+test('Node recall replaces and retires multi-message sessions with FTS5 deletion markers',()=>{
+  const dir=join(home,'.pi','agent','sessions','--project--');
+  mkdirSync(dir,{recursive:true});
+  const file=join(dir,'sample.jsonl');
+  const write=(...texts:string[])=>writeFileSync(file,[
+    {type:'session',version:3,id:'sample'},
+    ...texts.map((content,i)=>({type:'message',id:'m'+i,message:{role:'user',content}})),
+  ].map(row=>JSON.stringify(row)+'\n').join(''));
+  const run=(...args:string[])=>{
+    const result=spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,
+      [join(import.meta.dir,'../lib/cli.js'),...args,'--json'],{cwd:home,env:{HOME:home,CAPSULE_HOME:home,PATH:''},encoding:'utf8'});
+    expect(result.status,result.stderr).toBe(0);
+    return JSON.parse(result.stdout);
+  };
+  // A single message may leave a small structure rowid instead of the deletion marker.
+  write('first','obsolete');
+  run('recall','--local');
+  write('first','updated','added');
+  run('recall','--local');
+  expect(run('history','obsolete').items).toHaveLength(0);
+  expect(run('history','added').items).toMatchObject([{line:3}]);
+  rmSync(file);
+  run('recall','--local');
+  expect(run('history','added').items).toHaveLength(0);
 });
 
 test('two local scans in the same clock tick still mark retained sources and retire deleted sessions',async()=>{
