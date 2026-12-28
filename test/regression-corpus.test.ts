@@ -138,6 +138,7 @@ test('RC-005 rematerializes every paginated item and selects the receiver provid
   }finally{rmSync(root,{recursive:true,force:true});}
 },40000);
 
+// Six to nine CLI launches can exceed Bun's default five seconds on macOS CI.
 test('RC-008 a case-only rename keeps the sole image reachable through the original ref file',()=>{
   const root=fresh(),project=join(root,'project');
   try{
@@ -165,4 +166,4 @@ test('RC-008 a case-only rename keeps the sole image reachable through the origi
       expect(success(['image','rename','Demo','demo','-f'],project,env).overwritten).toBe(true);
     }
   }finally{rmSync(root,{recursive:true,force:true});}
-});
+},20000);
