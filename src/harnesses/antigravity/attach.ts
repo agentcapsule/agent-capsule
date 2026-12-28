@@ -11,7 +11,7 @@ import {DatabaseSync} from '../../sqlite.ts';
 import {withStoreActivity} from '../../store-activity.ts';
 import {restoreTree} from '../../tree.ts';
 import {skillRoots} from '../../workspace-mode.ts';
-import {harnessHomes,registeredHarnesses} from '../catalog.ts';
+import {harnessHomes,registeredHarnesses,requireMigrationRoute} from '../catalog.ts';
 import type {Store} from '../../store.ts';
 import type {FileNode,Image,TreeNode} from '../../types.ts';
 
@@ -107,6 +107,7 @@ export function attachAntigravityWorkspace(store:Store,selector:string,project:s
     }))throw new Error('Choose an Antigravity project and receipt directory outside harness state directories');
     const id=store.resolve(selector);store.reachable(id);
     const image=store.image(id),key=id.slice(0,12);
+    requireMigrationRoute(image.harness,'antigravity');
     const mappings:[string,string][]=[[image.cwd,workspace]];
     if(image.resourceRoot && image.resourceRoot!==image.cwd)mappings.push([image.resourceRoot,workspace]);
     const context=recentContext(store,image,mappings);

@@ -1,5 +1,6 @@
 import {restoreDestination} from '../capsule-paths.ts';
 import {desktopRestore,type DesktopOptions} from '../desktop-restore.ts';
+import {requireMigrationRoute} from '../harnesses/catalog.ts';
 import {load,save,type SaveOptions} from '../image.ts';
 import {planReceivingProject} from '../receiving-project.ts';
 import {handoffSSH,type SSHOptions} from '../ssh.ts';
@@ -35,6 +36,7 @@ interface LocalHandoff extends HandoffHooks {
 // Defer live capture until that decision, and never recapture a saved image.
 export function remoteHandoff(store:Store,host:string,source:SaveOptions|string,options:SSHOptions,hooks:HandoffHooks={}){
   if(typeof source==='string')return handoffSSH(store,host,source,options);
+  requireMigrationRoute(source.harness,options.target);
   return handoffSSH(store,host,async existing=>{
     const capture=handoffCapture(source,existing,false,options.ref);
     await hooks.confirm?.(capture,options.into,existing);
@@ -46,6 +48,10 @@ export function localHandoff(store:Store,source:SaveOptions|string,options:Local
   // Keep an unnamed capture reachable through publication of the new session.
   return withStoreActivity(store.root,async()=>{
     const {target,into,here,isolated,ref,loadOptions}=options;
+    const stored=typeof source==='string'?store.resolve(source):undefined;
+    const sourceHarness=typeof source==='string'?store.image(stored!).harness:source.harness;
+    requireMigrationRoute(sourceHarness,target);
+    if(sourceHarness==='qwenwork' && !isolated && !here && !into)throw new Error('Choose the receiving project with --here or --into. QwenWork does not supply a workspace.');
     const snapshot=options.capture??((input:SaveOptions)=>save(store,input).image);
     if(isolated){
       if(typeof source!=='string')await options.confirm?.(source,into);
@@ -53,7 +59,6 @@ export function localHandoff(store:Store,source:SaveOptions|string,options:Local
       const restored=load(store,id,into??restoreDestination(id),target,loadOptions);
       return {image:restored.image,restored};
     }
-    const stored=typeof source==='string'?store.resolve(source):undefined;
     const original=typeof source==='string'?store.image(stored!).cwd:source.workspace;
     const destination=planReceivingProject(into??here??original,store.root);
     if(!into && !destination.existing)
@@ -72,7 +77,7 @@ export function localHandoff(store:Store,source:SaveOptions|string,options:Local
     const attach=destination.existing && into!==undefined && (!inPlace || typeof source==='string');
     const result=await desktopRestore(store,id,target,destination.project,destination.existing?undefined:destination.project,true,
       {...loadOptions,liveHandoff:typeof source!=='string',...(attach?{attach:destination.project,onConflict:'skip-workspace' as const}:{})});
-    const restored={...result,workspaceScope:('reused' in result&&result.reused)?'unchanged' as const:destination.existing?'history-only' as const:'workspace' as const,
+    const restored={...result,workspaceScope:('reused' in result&&result.reused)?'unchanged' as const:destination.existing||sourceHarness==='qwenwork'?'history-only' as const:'workspace' as const,
       workspaceMode:store.image(id).workspaceMode??'full'};
     return {image:restored.image,restored};
   });

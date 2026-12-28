@@ -1,5 +1,6 @@
 import {t3Format,validateT3Stream} from './harnesses/t3code/format.ts';
 import {validateRoam} from './harnesses/pi-roam/archive.ts';
+import {validateQwen} from './harnesses/qwenwork/format.ts';
 import {isHarness} from './harnesses/catalog.ts';
 import {nativeExtensions} from './harness-compatibility.ts';
 import {validateExternalServices} from './external-services.ts';
@@ -208,6 +209,11 @@ export function examineGraph(store: GraphReader, root: string, seal?: SealReader
     }
     if(image.harness==='pi-roam'){
       validateRoam(native(),false,{store,image});
+      id=image.parent;
+      continue;
+    }
+    if(image.harness==='qwenwork'){
+      validateQwen(native(),false,{store,image});
       id=image.parent;
       continue;
     }

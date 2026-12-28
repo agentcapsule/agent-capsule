@@ -105,6 +105,7 @@ const scanOptions: Row[] = [
 ];
 const captureOptions: Row[] = [
   ['-X, --exclude <path>', 'Exclude a workspace path (repeatable)'],
+  ['--attachment <name>', 'Capture a named QwenWork attachment from the local upload cache (repeatable)'],
   ['--pick [1|id]', 'Prompt for a session in a terminal or use the given selection'],
   ['--strict-single', 'Require exactly one eligible session instead of picking the latest'],
   ['--session <file>', 'Read a native session file directly (requires --harness)'],
@@ -320,6 +321,7 @@ const helpSpecs: Record<string, CommandHelp> = {
       'Use cap audit <name|file> for details. Review the text before sending it.',
       'Use --session with --harness to select a native log file. For T3 Code, select a thread by number or ID.',
       'T3 Code uses text history unless a complete Claude or Codex log is verified. Task folders omit files and skills.',
+      'For QwenWork, run cap recall --local --harness qwenwork and cap sessions --harness qwenwork. Saves include only text and restore to Pi.',
     ],
   },
   load: {
@@ -524,9 +526,9 @@ const helpSpecs: Record<string, CommandHelp> = {
   },
   inspect: {
     summary: 'Show metadata, tools, turn count and workspace file count.',
-    usage: ['cap inspect <name|file> [options]'],
+    usage: ['cap inspect <name|file> [options]', 'cap inspect <session-id> --harness qwenwork'],
     arguments: [['name|file', 'Local image name, digest or .capsule/.agb archive']],
-    options: [storeOption, jsonOption],
+    options: [['--harness qwenwork','List a local QwenWork session’s workspace and selectable attachments'], storeOption, jsonOption],
     exampleSetup: 'cap save -t fix-login -o fix-login.capsule',
     examples: ['cap inspect fix-login', 'cap inspect ./fix-login.capsule'],
   },

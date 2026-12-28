@@ -10,6 +10,7 @@ import {piRoamIntegration} from './pi-roam/integration.ts';
 // Keep installers out of the capture/restore registry and its workers.
 export const hostIntegrations={
   t3code:{kind:'none',option:'t3code',healthField:'t3codeSource',setupHint:'',defaultMode:'detected'} as const,
+  qwenwork:{kind:'none',option:'qwenwork',healthField:'qwenworkSource',setupHint:'',defaultMode:'detected'} as const,
   pi:piIntegration,dsh:dshIntegration,codex:codexIntegration,claude:claudeIntegration,antigravity:antigravityIntegration,
   'pi-roam':piRoamIntegration,
 } satisfies Partial<Record<Harness,HostIntegration>>;

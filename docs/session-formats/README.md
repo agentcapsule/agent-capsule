@@ -13,6 +13,7 @@ A saved session has at least three readers. The host reads its native history, t
 | [Claude Code](claude-code.md) | 2.1.332 · 2.1.352 audit | Project transcript, optional hashed request archive | Parent chain, sidechains, request-prefix references | Messages API tool-use and tool-result blocks |
 | [Antigravity](antigravity.md) | SDK 0.1.24 · agy 1.5.20 · CLI 1.6.0 / Hub 2.42.0 release listing | Summary and trajectory databases plus full JSONL mirror | Root trajectory ordered by step index, separate child references | Planner call arrays and typed result steps |
 | [T3 Code](t3code.md) | Server 0.1.17 · `fd21d9c` | SQLite V2 projections or a verified Claude Code or Codex log | Idle logical thread bound to a checkout or task folder | A verified native log keeps its tools. Logical threads transfer text. |
+| [QwenWork](qwenwork.md) | Desktop 2.7.1 · qwenwork-text-v1 | Explicit local Recall index | Visible question and answer prefix; no workspace binding | Omitted. One-way text transfer to Pi. |
 
 The pinned baselines remain the projection and benchmark contract. The 2026-12-18 latest-version checks are recorded independently in [compatibility.json](../../compatibility.json), with scope and evidence on each host page. An isolated Linux profile exercised setup and doctor with the five CLI binaries available for that audit, including installation through the DSH Web plugin manager. Desktop plugin activation and live Antigravity model continuation were not exercised in this audit.
 

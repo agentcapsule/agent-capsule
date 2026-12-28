@@ -100,6 +100,8 @@ export function previewLines(options:SaveOptions,{selected,output,updating,fallb
   if(summary)rows.push(['Estimate',summary]);
   if(options.exclude?.length)rows.push(['Exclude',options.exclude.map(displayText).join(', ')]);
   if(options.include?.length)rows.push(['Include',options.include.map(displayText).join(', ')]);
+  if(options.fileSelection?.workspace.length)rows.push(['Selected files',options.fileSelection.workspace.map(displayText).join(', ')]);
+  if(options.fileSelection?.attachments.length)rows.push(['Selected attachments',options.fileSelection.attachments.map(displayText).join(', ')]);
   if(options.includeEphemeral && mode!=='none')rows.push(['','Include ephemeral files']);
   if(options.resources)rows.push(['Resources',displayText(options.resources)]);
   if(options.ref)rows.push(['Image',displayText(options.ref)]);

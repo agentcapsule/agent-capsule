@@ -8,6 +8,7 @@ import {verifiedVersions} from '../src/harness-compatibility.ts';
 import {projectionSources} from '../src/projection-sources.ts';
 import {DSH_BUILTIN_SIGNATURES} from '../src/tool-dialects-catalog.ts';
 import {t3Format} from '../src/harnesses/t3code/format.ts';
+import {qwenFilesFormat,qwenFormat} from '../src/harnesses/qwenwork/format.ts';
 import compatibility from '../compatibility.json';
 import {humanPreview} from '../src/desktop-text.ts';
 import codex from '../benchmark/capabilities/codex-equivalence.json';
@@ -16,7 +17,7 @@ import cli from '../benchmark/capabilities/antigravity-cli-caller.json';
 
 const root = resolve(import.meta.dir, '..');
 const filenames = {
-  t3code:'t3code',dsh:'deepseek-harness', pi:'pi', claude:'claude-code', codex:'codex', antigravity:'antigravity','pi-roam':'pi-roam',
+  t3code:'t3code',dsh:'deepseek-harness', pi:'pi', claude:'claude-code', codex:'codex', antigravity:'antigravity','pi-roam':'pi-roam',qwenwork:'qwenwork',
 } satisfies Record<Harness, string>;
 
 const pins: Partial<Record<Harness, {revision:string}>> = projectionSources;
@@ -48,7 +49,7 @@ function catalogue(doc:string, label:string):string[] {
 export function checkHost(host:Harness, doc:string):void {
   doc=doc.replaceAll('\r\n','\n');
   const versions:string[] = host==='t3code'?[compatibility.t3code.baseline,t3Format]:host==='antigravity' ? [sdk.sdk, cli.agyVersion, antigravityMirrorVersion] :
-    host==='pi-roam'?[compatibility['pi-roam'].baseline,'d9f5a45']:[verifiedVersions[host]];
+    host==='pi-roam'?[compatibility['pi-roam'].baseline,'d9f5a45']:host==='qwenwork'?[compatibility.qwenwork.baseline,qwenFormat,qwenFilesFormat]:[verifiedVersions[host]];
   const pin = pins[host];
   if (pin) versions.push(pin.revision);
   if (host==='codex') versions.push(codex.pin.revision);

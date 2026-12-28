@@ -30,6 +30,8 @@ function harnessCheck(name:Harness) {
   if(name==='pi-roam')return {name,canReceive,installed:detected,path,app,state:stateDetected?state:undefined,
     version:undefined,expected:'1.11.0',compatibility:detected?'text preview':'unavailable',
     recordValidation:'Chord 4 checked on capture',receiver:'plugin'};
+  if(name==='qwenwork')return {name,canReceive,installed:stateDetected,app,state:stateDetected?state:undefined,
+    version:undefined,expected:'2.7.1',compatibility:stateDetected?'text preview':'unavailable',recordValidation:'indexed visible history'};
   if (!path) return { name, expected, canReceive, installed:detected, app, state:stateDetected?state:undefined, compatibility:detected?'unverified':'unavailable' };
   const version=hostVersion(path);
   const tier=versionTier(name,version);

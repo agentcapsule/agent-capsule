@@ -1,7 +1,7 @@
 import {publishDirectory} from './host-fs.ts';
 import {receiveT3} from './harnesses/t3code/receiver.ts';
 import {t3Provider} from './harnesses/t3code/target.ts';
-import {harnessHome} from './harnesses/catalog.ts';
+import {harnessHome,requireMigrationRoute} from './harnesses/catalog.ts';
 import {piSessionDirectory} from './harnesses/pi/session-dir.ts';
 import {homedir} from 'node:os';
 import {progress} from './progress.ts';
@@ -66,6 +66,7 @@ export interface DesktopOptions extends LoadOptions {
 export async function desktopRestore(store:Store,selector:string,harness:Harness|undefined,project:string,
   into:string|undefined,here:boolean,options:DesktopOptions={}) {
   const id=store.resolve(selector),image=store.image(id),requested=harness??image.harness;
+  requireMigrationRoute(image.harness,requested);
   if(!into&&!options.attach&&!here&&!worktreeRoots(project).has(canonicalDirectory(image.cwd)??''))
     throw new Error('The capsule belongs to another project. Use --here to bind this directory, or --into an unused directory.');
   const publish=()=>publishNative(store,id,selector,requested,project,into,options);
@@ -211,6 +212,7 @@ export function restoreCollection(store:Store,root:string,targets:CollectionTarg
     const allowed=new Set(collection.members.map(member=>member.image));
     for(const {member,target} of targets){
       if(!allowed.delete(member.image))throw new Error('Invalid collection member');
+      requireMigrationRoute(store.image(member.image).harness,target);
       getReceiver(target);
     }
     const {into,here,isolated,loadOptions}=settings;

@@ -9,7 +9,7 @@ import {harnessId} from './harnesses/catalog.ts';
 export class CliUsageError extends Error {}
 
 const files=['workspace','include','exclude','resources','include-ephemeral','strict-symlinks','verify-all','no-stat-cache'];
-const capture=[...files,'dir','harness','session','pick','strict-single','allow-active-caller-turn','caller-id',
+const capture=[...files,'attachment','dir','harness','session','pick','strict-single','allow-active-caller-turn','caller-id',
   'view','runtime','leaf','ref','yes','store'];
 const restore=['to','target','into','here','in-place','dsh-profile','t3-provider','t3-import-project','isolated-state','target-tools','no-tool-rewrite'];
 const archive=['output','out','base'];
@@ -36,7 +36,7 @@ const flags:Record<string,string[]>={
   push:['to','install-remote',...transfer],
   pull:['from','install-remote',...transfer],
   serve:['host','port','store'],
-  inspect:['store'],
+  inspect:['store','harness'],
   diff:['store'],
   sync:['to','from','watch','interval',...transfer],
   'audit':['deny-terms','store'],
@@ -93,6 +93,7 @@ function cliOptions(){
   options.status={type:'boolean'};
   for(const key of lookupStrings)options[key]={type:'string'};
   options.include={type:'string',multiple:true,short:'I'};
+  options.attachment={type:'string',multiple:true};
   options.exclude={type:'string',multiple:true,short:'X'};
   options['install-remote']={type:'boolean'};
   options.force={type:'boolean',short:'f'};

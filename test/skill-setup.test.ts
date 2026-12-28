@@ -544,7 +544,7 @@ test('setupText and setup JSON errors give actionable recovery steps for locks a
     expect(activeLock.reason).toContain('cap setup --dsh-desktop');
     const fakeResult={
       command:join(f.env.CAPSULE_HOME,'bin','cap'),installed:[],existing:[],
-      hosts:{t3code:{status:'skipped',restartRequired:false},pi:{status:'locked',restartRequired:false,reason:'Pi settings are locked by another process.'},dsh:activeLock,codex:{status:'skipped',restartRequired:false},claude:{status:'skipped',restartRequired:false},antigravity:{status:'skipped',restartRequired:false},'pi-roam':{status:'skipped',restartRequired:false}},
+      hosts:{t3code:{status:'skipped',restartRequired:false},qwenwork:{status:'skipped',restartRequired:false},pi:{status:'locked',restartRequired:false,reason:'Pi settings are locked by another process.'},dsh:activeLock,codex:{status:'skipped',restartRequired:false},claude:{status:'skipped',restartRequired:false},antigravity:{status:'skipped',restartRequired:false},'pi-roam':{status:'skipped',restartRequired:false}},
       piRoam:{status:'skipped',restartRequired:false},
       antigravity:{status:'skipped',restartRequired:false},
       dshDesktop:staleLock,

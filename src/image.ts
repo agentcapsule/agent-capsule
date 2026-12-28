@@ -4,7 +4,7 @@ import {t3Delivery,t3Provider,type T3Provider} from './harnesses/t3code/target.t
 import {getHarnessAdapter,getReceiver} from './harnesses/registry.ts';
 import {assertGitDestination,restoreGitState} from './git-state.ts';
 import {progress} from './progress.ts';
-import {requireReceiver} from './harnesses/catalog.ts';
+import {requireMigrationRoute,requireReceiver} from './harnesses/catalog.ts';
 import {restoreSource} from './restore-source.ts';
 import type {CallerCapture} from './caller-checkpoint.ts';
 import {missingWorkspaceNote} from './save-boundary.ts';
@@ -20,11 +20,14 @@ import {codexHasHistoryBase,codexLineageDescriptor,storeCodexLineageArtifacts,va
 import {captureExternalServices} from './external-services.ts';
 import {attachRoot, bootstrapResources, overlay, type ConflictAction,type AttachReceipt} from './attach.ts';
 import {roamOptions} from './harnesses/pi-roam/adapter.ts';
+import {qwenSaveOptions} from './harnesses/qwenwork/adapter.ts';
+import {qwenArtifactPaths} from './harnesses/qwenwork/format.ts';
+import type {SessionFileSelection} from './harnesses/types.ts';
 import {referenceMessages,withEvidence} from './save-chat.ts';
 import {finishContent,savedTitle} from './save-content.ts';
 import type {SaveContent} from './save-options.ts';
 import {instructions, skillsOnly} from './workspace-mode.ts';
-import {resourceRoot as portableResources} from './portable-paths.ts';
+import {resourceRoot as portableResources,portableWorkspace} from './portable-paths.ts';
 import {platformTransition, appendPlatformNotice} from './platform.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { realpathSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -56,6 +59,7 @@ export interface SaveOptions extends WorkspaceCaptureOptions {
   protectText?:boolean;
   activeCaller?:CallerCapture;
   record?:import('./harnesses/types.ts').SessionRecord;
+  fileSelection?:SessionFileSelection;
   /** Verify an auto-selected session still matches the closed generation the caller inspected. */
   verifySelection?: () => void;
   harness: Harness;
@@ -93,6 +97,7 @@ export function save(store: Store, options: SaveOptions): { image: string; repor
 
 function sourceOptions(options:SaveOptions):SaveOptions{
   if(options.harness==='pi-roam')return roamOptions(options);
+  if(options.harness==='qwenwork')return qwenSaveOptions(options);
   if(options.harness!=='t3code')return options;
   const thread=selectedThread(options.session,options.record);
   const bridge=options.record?.bridge;
@@ -118,7 +123,7 @@ function nativeInput(store:Store,options:SaveOptions){
   const adapter=getHarnessAdapter(options.harness);
   const inherited=options.harness==='codex'&&codexHasHistoryBase(options.session);
   const unchanged=!options.content||options.content.chat==='full'&&!options.content.turns&&options.content.paths==='keep';
-  const receipt = unchanged && initial && !inherited && !hasRestoredHistory(options.session,options.harness) && adapter.captureFiles==='single-log' && options.ref && !options.activeCaller && options.statCache !== false && !options.runtime && !options.view
+  const receipt = unchanged && initial && !inherited && !options.fileSelection && !hasRestoredHistory(options.session,options.harness) && adapter.captureFiles==='single-log' && options.ref && !options.activeCaller && options.statCache !== false && !options.runtime && !options.view
     ? new SessionCheckpoint(store,options,initial) : undefined;
   let count: number | undefined;
   let reused: string | undefined;
@@ -132,7 +137,8 @@ function nativeInput(store:Store,options:SaveOptions){
       return cached;
     }
     contentDigest = receipt?.racyDigest(observedMs);
-    const spool = captureSessionSpool(options.harness, options.runtime, options.session, options.leaf,options.activeCaller,options.record);
+    const spool = captureSessionSpool(options.harness, options.runtime, options.session, options.leaf,
+      options.activeCaller,options.record,options.fileSelection);
     dependencies=spool.sourceDependencies??[];
     try {
       let header: RecordValue = JSON.parse(readFileSync(spool.headerPath, 'utf8'));
@@ -164,6 +170,10 @@ function nativeInput(store:Store,options:SaveOptions){
         else{
           const report={count:0,excluded:[] as string[]};
           plane.artifacts=snapshotTree(store,spool.artifactsPath,report,'resources');
+          if(options.harness==='qwenwork'){
+            if(report.excluded.length)throw new Error('A selected QwenWork file was excluded by the capture policy.');
+            qwenArtifactPaths(store,plane.artifacts);
+          }
           plane.artifactExclusions=report.excluded.map(path=>'artifacts/'+path);
           plane.redactions+=report.count;
         }
@@ -203,6 +213,7 @@ export interface MemberInput {
 // published, and the store remains pinned until the collection CAS completes.
 export function saveCollection(store:Store,inputs:MemberInput[]){
   if(inputs.length<2)throw new Error('A collection requires multiple sessions');
+  if(inputs.some(item=>item.options.harness==='qwenwork'))throw new Error('Save one QwenWork conversation at a time');
   inputs=inputs.map(item=>({...item,options:sessionSaveOptions(sourceOptions(item.options))}));
   if(inputs.some(item=>item.options.harness==='pi-roam')){
     if(inputs.some(item=>item.options.record?.historyOnly || item.options.content?.chat!=='text'))
@@ -338,7 +349,8 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
   const captured: Image = {
     ...(options.content?{content:options.content,globalSkills}:{}),
     ...(externalServices?.length && (!options.content||mode!=='none') ? {externalServices} : {}),
-    kind: 'image', version: 1, platform:{os:process.platform, arch:process.arch}, harness:plane.harness, harnessVersion:plane.harnessVersion, cwd,
+    kind: 'image', version: 1, platform:{os:process.platform, arch:process.arch}, harness:plane.harness, harnessVersion:plane.harnessVersion,
+    cwd:plane.harness==='qwenwork'?portableWorkspace:cwd,
     ...(resourcesId ? { resourceRoot: mode!=='full' && (!resourcePath || resourcePath===cwd)?portableResources:resourcePath!, resources: resourcesId } : {}),
     ...(mode!=='full'?{workspaceMode:mode}:{}),
     ...(plane.nativeExtensions ? {nativeExtensions:plane.nativeExtensions} : {}),
@@ -414,12 +426,16 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
   const id = store.resolve(imageOrRef);
   store.reachable(id);
   const image = store.image(id);
+  requireMigrationRoute(image.harness,target??image.harness);
+  if(image.harness==='qwenwork')store.validateReachable(id);
   const into = resolve(destination);
   if (existsSync(into)) throw new Error('Destination already exists');
   const requested=target??image.harness;
   const provider=requested==='t3code'?t3Provider(image.harness,options.t3Provider):undefined;
   const harness=provider??requested;
   const receiver=getReceiver(harness);
+  const continuationFiles=receiver.artifactNotice
+    ?getHarnessAdapter(image.harness).continuationArtifacts?.(store,image).map(path=>join(into,'artifacts',path)):undefined;
   if(harness==='codex'||harness==='claude') {
     const host=harness==='codex'?'Codex':'Claude';
     isolatedCodexDestination(into,host);
@@ -569,8 +585,10 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     progress(crossHarness?'convert':'write');
     const stagedSession = join(staging, sessionRelative);
     mkdirSync(dirname(stagedSession), { recursive: true });
-    const context=harness!=='pi-roam' && (platform.notice || state?.todos?.length) && (harness!=='claude' || crossHarness)
-      ?(rows:Iterable<RecordValue>)=>appendPlatformNotice(rows,platform.notice,harness,id,state?.todos):undefined;
+    const filesNotice=continuationFiles?.length?receiver.artifactNotice?.(continuationFiles):undefined;
+    const notice=[platform.notice,filesNotice].filter(Boolean).join('\n');
+    const context=harness!=='pi-roam' && (notice || state?.todos?.length) && (harness!=='claude' || crossHarness)
+      ?(rows:Iterable<RecordValue>)=>appendPlatformNotice(rows,notice||undefined,harness,id,state?.todos):undefined;
     if(lineage&&harness==='codex'){
       recovery.codexDependencies=stageCodexLineage(store,image,{staging,into,stagedSession,sessionId,mappings,home:desktop?.home},changes,!!context);
     }else{

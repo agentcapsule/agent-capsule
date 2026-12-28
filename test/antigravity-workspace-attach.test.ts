@@ -30,7 +30,7 @@ function fixture(host:typeof registeredHarnesses[number]){
   return {root,target,receipt,store,image};
 }
 
-for(const source of registeredHarnesses)test(source+' workspace handoff installs project resources and a bounded authored excerpt',()=>{
+for(const source of registeredHarnesses.filter(host=>host!=='qwenwork'))test(source+' workspace handoff installs project resources and a bounded authored excerpt',()=>{
   const f=fixture(source);
   const result=attachAntigravityWorkspace(f.store,f.image,f.target,f.receipt);
   expect(result.mode).toBe('workspace-attach');

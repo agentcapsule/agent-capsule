@@ -55,6 +55,10 @@ jobs:
           bun test test/host-fs.test.ts test/indexed-migration.test.ts test/migration-paths.test.ts test/migration-modes.test.ts test/windows-launchers.test.ts test/windows-rebuild.test.ts \
             test/core.test.ts test/cli-workflow.test.ts test/launch-entry.test.ts test/windows-sessions.test.ts \
             test/readme.test.ts test/release-workflow.test.ts test/skill-refresh.test.ts test/session-format-smoke.test.ts
+      - name: Test synthetic QwenWork migration and route rejections
+        env:
+          AGENT_GO_TEST_TMP: ${{ runner.temp }}
+        run: bun test test/qwenwork-migration.test.ts
 
       - &send
         name: Export synthetic sessions for the other OS

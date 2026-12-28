@@ -3,10 +3,10 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 
-export function capsuleHome(): string {
-  const configured = process.env.CAPSULE_HOME || process.env.AGENT_GO_HOME;
+export function capsuleHome(env=process.env,userHome=env.HOME||homedir()): string {
+  const configured = env.CAPSULE_HOME || env.AGENT_GO_HOME;
   if (configured) return resolve(configured);
-  const home = process.env.HOME ? resolve(process.env.HOME) : homedir();
+  const home = resolve(userHome);
   const primary = join(home, '.capsule');
   const legacy = join(home, '.agent-go');
   if (!existsSync(primary) && existsSync(legacy)) return legacy;

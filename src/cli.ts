@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
 import {version} from '../package.json' with {type:'json'};
-import {isHarness,registeredHarnesses,requireReceiver,restorableHarnesses} from './harnesses/catalog.ts';
+import {isHarness,registeredHarnesses,requireMigrationRoute,requireReceiver,restorableHarnesses} from './harnesses/catalog.ts';
 import {grab,grabText} from './chat-pull.ts';
 import {integrationsCurrent,setupCapsule,setupText} from './host-setup.ts';
 import {dshProfile} from './dsh-inbox.ts';
 import {selectCaller} from './caller-selection.ts';
 import {readMain} from './harnesses/pi-roam/source.ts';
 import {roamOptions} from './harnesses/pi-roam/adapter.ts';
+import {inspectQwenFiles} from './harnesses/qwenwork/files.ts';
 import {portableWorkspace} from './portable-paths.ts';
 import {attachAntigravityWorkspace} from './harnesses/antigravity/attach.ts';
 import {validProjectId} from './harnesses/t3code/claim.ts';
@@ -26,7 +27,7 @@ import {CliProgress} from './cli-progress.ts';
 import {resultText} from './cli-result.ts';
 import {progress} from './progress.ts';
 import { sessionSearchRoot, resolveWorkspace, assertSessionUnchanged, type DiscoveredSession } from './session-discovery.ts';
-import {defaultSaveRef,unusedRef,storeDirectory,storePath as resolveStorePath,restoreDestination,workspaceReference} from './capsule-paths.ts';
+import {capsuleHome,defaultSaveRef,unusedRef,storeDirectory,storePath as resolveStorePath,restoreDestination,workspaceReference} from './capsule-paths.ts';
 import {shellWord,withResume,withHandoffResume} from './cli-paths.ts';
 import * as render from './cli-render.ts';
 import {terminal,displayText,type Display} from './cli-ui.ts';
@@ -354,7 +355,8 @@ try {
     if (values.all && workspaceArgs.length) throw new CliUsageError('Use either -a or --dir, not both');
     if (values.pick && (values.json || !interactive)) throw new CliUsageError('-i requires an interactive terminal');
     const harnessFilter=harness('harness');
-    const all=!!values.all || harnessFilter==='pi-roam' && !workspaceArgs.length;
+    if(harnessFilter==='qwenwork' && workspaceArgs.length)throw new CliUsageError('QwenWork history is not associated with a workspace. Omit --dir.');
+    const all=!!values.all || (harnessFilter==='pi-roam'||harnessFilter==='qwenwork') && !workspaceArgs.length;
     const targets=all?[]:workspaceArgs.length?workspaceArgs.map(sessionSearchRoot):[project()];
     let scanned=0;
     if(interactive && err.rich){
@@ -399,6 +401,7 @@ try {
   const mode=settings.workspaceMode;
   const exclude=values.exclude as string[]|undefined;
   const include=values.include as string[]|undefined;
+  const attachments=values.attachment as string[]|undefined;
   const conflict=optional('on-conflict') as ConflictAction|undefined;
   if(conflict&&!['fail','backup','skip-workspace'].includes(conflict))throw new CliUsageError('Invalid attach conflict action');
   if((conflict||values.attach)&&(!['load','clone'].includes(command)||!values.attach))throw new CliUsageError('Overlay options require load or clone --attach');
@@ -416,7 +419,7 @@ try {
       ...(optional('large-file-bytes') ? {largeFileBytes: Number(optional('large-file-bytes'))} : {}) }),render.planText));
     process.exit(0);
   }
-  if((command==='audit'||command==='inspect') && argument){
+  if((command==='audit'||command==='inspect'&&!values.harness) && argument){
     const result=await inspectArchive(command,argument,shareOptions,optional('store')?new Store(required('store')):undefined);
     if(result){
       await printOutput('passed' in result?report(result,render.auditText):report(result,render.inspectText));
@@ -498,6 +501,8 @@ try {
     let workspace=requestedWorkspace;
     let selectedHarness=harness('harness');
     let session=optional('session');
+    if(selectedHarness==='qwenwork' && (session!==undefined || selfCapture || !row && positionalSelector===undefined && selector===undefined && !values.pick))
+      throw new CliUsageError('Choose a QwenWork ID or a number from cap sessions --harness qwenwork.');
     let workspaceAlias:string|undefined;
     let verifySelection:(()=>void)|undefined;
     let record:SaveOptions['record'];
@@ -533,17 +538,23 @@ try {
     if(missing && command!=='save')throw new CliUsageError('The original project directory is missing. Use cap save to capture its history.');
     if(missing && values.skills && settings.content.skills!=='none')throw new CliUsageError('The original project directory is missing. Omit --skills or use -s none.');
     const roam=selectedHarness==='pi-roam';
+    const qwen=selectedHarness==='qwenwork';
     const logical=selectedHarness==='t3code'&&!record?.bridge;
     const historyOnly=!!record?.historyOnly;
     if(roam && historyOnly && mode && mode!=='none')throw new CliUsageError('Pi Roam history-only requires -w none');
+    if(!qwen && attachments?.length)throw new CliUsageError('--attachment currently requires a QwenWork conversation.');
+    if(qwen && (mode && mode!=='none' || values.skills && settings.content.skills!=='none' || values.resources))
+      throw new CliUsageError('QwenWork is text-only unless files are explicitly selected. Use -w none -s none without resources.');
+    const fileSelection=qwen && (include?.length||attachments?.length)?{workspace:include??[],attachments:attachments??[]}:undefined;
+    if(fileSelection && (exclude?.length||values['strict-symlinks']))throw new CliUsageError('Select individual QwenWork files without excludes or --strict-symlinks.');
     const workspaceMode=historyOnly?'none':mode??(command==='save' && !missing?defaultWorkspaceMode(workspace):undefined);
     const content={...settings.content};
-    if((logical||roam)&&!values.chat)content.chat='text';
+    if((logical||roam||qwen)&&!values.chat)content.chat='text';
     if(historyOnly&&(!roam||!values.skills))content.skills='none';
     if(workspaceMode==='git' && !workspaceGit(workspace))throw new CliUsageError('Git mode needs a repository. Use -w used or -w all.');
     const options:SaveOptions={
-      ...capturePolicy,share:settings.share,protectText:settings.protectText,content:command==='save'||roam?content:undefined,harness:selectedHarness,verifySelection,workspaceAlias,activeCaller,statCache,workspaceMode,
-      include:historyOnly&&!roam?undefined:include,exclude,newRef,
+      ...capturePolicy,share:settings.share,protectText:settings.protectText,content:command==='save'||roam||qwen?content:undefined,harness:selectedHarness,verifySelection,workspaceAlias,activeCaller,statCache,workspaceMode,
+      include:historyOnly&&!roam?undefined:include,exclude,newRef,fileSelection,
       runtime:optional('runtime'),session:resolve(session),record,workspace,resources:historyOnly&&!roam?undefined:optional('resources'),ref,
       parent:optional('parent'),view:optional('view'),leaf:optional('leaf'),
     };
@@ -705,7 +716,7 @@ try {
         };
       };
       if(values.from!==undefined){
-        if(argument!==undefined||values.pick||values['strict-single']||values.session||values.dir||values.harness||values.recent||values.limit||
+        if(argument!==undefined||attachments?.length||values.pick||values['strict-single']||values.session||values.dir||values.harness||values.recent||values.limit||
           values.view||values.runtime||values.resources||forceScan||values['include-ephemeral']||values['strict-symlinks'])
           throw new CliUsageError('Choose --from <image> or a live session');
         const from=required('from'),root=store.resolve(from);
@@ -720,8 +731,9 @@ try {
         const saved=await deriveWithReview(store,root,{...settings,ref:optional('ref'),include,exclude,leaf:optional('leaf')},review());
         const archive=output?resolve(output):undefined;
         const bundle=archive?await exportSaved(store,saved,{output:archive,base,force:!!values.force}):undefined;
+        const receiver=!store.collection(saved.image) && store.image(saved.image).harness==='qwenwork'?' --to pi --here':'';
         result={...saved,name:saved.ref,savedPath:join(store.root,'refs',saved.ref),archive,bundle,
-          openCommand:'cap load '+shellWord(output??saved.ref)};
+          openCommand:'cap load '+shellWord(output??saved.ref)+receiver};
         break;
       }
       const source=argument;
@@ -761,12 +773,13 @@ try {
       const archive=output?resolve(output):undefined;
       const bundle=archive?await exportSaved(store,saved,{output:archive,base,force:!!values.force}):undefined;
       const storeFlag=optional('store')?' --store '+shellWord(store.root):'';
+      const receiver=options.harness==='qwenwork'?' --to pi --here':'';
       result={...saved,estimate:summary,...(confirmed?.renamedFrom?{renamedFrom:confirmed.renamedFrom}:{}),savedPath:join(store.root,'refs',ref),name:ref,
         source:'members' in saved?{workspace:options.workspace}:
           {harness:options.harness,...(options.record?.bridge?{nativeProvider:options.record.bridge.harness}:{}),version:store.image(saved.image).harnessVersion,session:options.session,...(options.record?{id:options.record.id}:{}),workspace:options.workspace},
         ...(archive && bundle?{archive,bundle}:{}),
-        openCommand:'cap load '+shellWord(output??ref)+(output?'':storeFlag),
-        loadCommand:'capsule load '+shellWord(ref)+storeFlag};
+        openCommand:'cap load '+shellWord(output??ref)+(output?'':storeFlag)+receiver,
+        loadCommand:'capsule load '+shellWord(ref)+storeFlag+receiver};
       break;
     }
     case 'import': {
@@ -886,6 +899,7 @@ try {
       if(positionals.length>2)throw new CliUsageError('Choose a single handoff source');
       const move=command==='move';
       const savedImage=move?(values.image===undefined?undefined:required('image')):argument;
+      if(savedImage && (attachments?.length||include?.length))throw new CliUsageError('Select files when capturing a live session, not a saved image.');
       if(savedImage && values.session!==undefined)throw new CliUsageError('Select a saved image or a session to capture');
       const from=values.from===undefined?undefined:required('from');
       const host=values.host===undefined?undefined:required('host');
@@ -917,7 +931,9 @@ try {
       const ssh=!!host || endpoint.startsWith('ssh://');
       if(!ssh && endpoint.includes('://'))throw new Error('Use clone or load to restore from an HTTP endpoint');
       if(!ssh && expected!==undefined)throw new Error('--expected requires a distribution transport');
-      const source=savedImage??await capture(undefined,move?argument:undefined);
+      const source=savedImage?store.resolve(savedImage):await capture(undefined,move?argument:undefined);
+      const origin=typeof source==='string'?store.json<{harness?:Harness}>(source).harness:source.harness;
+      if(origin==='qwenwork')requireMigrationRoute(origin,target);
       if(ssh && native && typeof source!=='string'){
         result=await remoteHandoff(store,endpoint,source,opts,{
           confirm:confirm && (async(capture,project,existing)=>{
@@ -937,7 +953,20 @@ try {
       }
       break;
     }
-    case 'inspect': rendered=report(inspectImage(store,image()),render.inspectText);break;
+    case 'inspect': {
+      if(values.harness){
+        if(harness('harness')!=='qwenwork'||!argument||positionals.length!==2)
+          throw new CliUsageError('Usage: cap inspect <session-id> --harness qwenwork');
+        const row=await selectCliSession({workspace:project(),constrainWorkspace:false,harness:'qwenwork',selector:argument,view:err});
+        assertSessionUnchanged(row);
+        const files=inspectQwenFiles(capsuleHome(),row.id,row.record!.revision);
+        rendered=report({id:row.id,...files},data=>[
+          'Workspace: '+displayText(data.workspace??'(unavailable)'),
+          'Attachments:',...data.attachments.map(({name,selectable})=>'  '+displayText(name)+(selectable?'':' (unavailable or ambiguous)')),
+        ].join('\n'));
+      }else rendered=report(inspectImage(store,image()),render.inspectText);
+      break;
+    }
     case 'diff':
       if(!positionals[2])throw new CliUsageError('Two image selectors are required');
       rendered=report(diffImages(store,image(),positionals[2]),render.diffText);

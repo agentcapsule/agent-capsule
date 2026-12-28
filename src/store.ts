@@ -67,7 +67,8 @@ export class Store {
     catch (error) {
       // A local image can include a link or legacy native representation that is
       // intentionally ineligible for transport. Preserve the local v1 contract.
-      if ((error as NodeJS.ErrnoException).code || this.collection(id)) throw error;
+      // New QwenWork exports have no legacy form; their native/view binding is mandatory.
+      if ((error as NodeJS.ErrnoException).code || this.collection(id) || this.image(id).harness==='qwenwork') throw error;
       this.reachable(id);
     }
   }

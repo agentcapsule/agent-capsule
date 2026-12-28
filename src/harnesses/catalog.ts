@@ -22,6 +22,7 @@ export const harnessCatalog = {
   t3code:{displayName:'T3 Code',homeVariable:'T3CODE_HOME',defaultHome:'.t3',binaryNames:['t3','t3code'],appNames:['T3 Code.app'],setup:'none',canReceive:true},
   'pi-roam':{displayName:'Pi Roam',homeVariable:'CAPSULE_PI_ROAM_HOME',defaultHome:'.local/share/pi/pis',binaryNames:['pi-roam'],appNames:['Pi Roam.app'],setup:'plugin',canReceive:true},
   antigravity:{displayName:'Antigravity',homeVariable:'CAPSULE_ANTIGRAVITY_HOME',defaultHome:'.gemini/antigravity',binaryNames:['agy','antigravity'],appNames:['Antigravity.app','Antigravity IDE.app'],alternateStateDirs:['.gemini/antigravity-cli','.gemini/antigravity-ide'],setup:'skill',canReceive:false},
+  qwenwork:{displayName:'QwenWork',homeVariable:'QWENWORK_HOME',defaultHome:'.qwenworkcn',binaryNames:[],appNames:['QwenWorkCN.app'],setup:'none',canReceive:false},
 } as const satisfies Record<string,HostMetadata>;
 
 export type Harness = keyof typeof harnessCatalog;
@@ -39,6 +40,9 @@ export function harnessId(value:string):Harness|undefined {
 export function requireReceiver(value:unknown):asserts value is ReceiverHarness {
   if(!isHarness(value))throw new Error('Unknown target harness');
   if(!harnessCatalog[value].canReceive)throw new Error('CAPSULE_RECEIVER_UNVERIFIED: '+harnessCatalog[value].displayName+' native session import and resume have not been verified. Choose '+restorableHarnesses.join(', ')+'.');
+}
+export function requireMigrationRoute(source:Harness,target:Harness=source){
+  if(source==='qwenwork' && target!=='pi')throw new Error('QwenWork text capsules currently restore only to Pi (use --to pi).');
 }
 export function harnessHome(host:Harness,env:NodeJS.ProcessEnv=process.env,home:string=env.HOME||homedir()):string {
   const spec=harnessCatalog[host], configured=env[spec.homeVariable]?.trim();
