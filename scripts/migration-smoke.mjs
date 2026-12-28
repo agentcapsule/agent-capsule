@@ -22,6 +22,18 @@ const hosts=['pi','dsh','codex','claude'];
 const header='Check the table.\n';
 function cli(...args){
   const result=spawnSync(process.execPath,[join(repo,'lib/bin.cjs'),...args,'--json'],{cwd:root,env,encoding:'utf8',timeout:45000});
+  if(args[0]==='doctor' && result.status!==0){
+    // The store result follows the profile paths, beyond the normal output
+    // preview. Report the failure category without printing those paths.
+    let store;
+    try{store=JSON.parse(result.stdout).store;}catch{}
+    if(store?.valid===false){
+      const finalized=store.errors.some(error=>error.includes('statement has been finalized'));
+      assert.fail('Store verification failed (seal: '+store.seal.status+', errors: '+store.errors.length+
+        (finalized?', SQLite statement finalized':'')+')');
+    }
+    assert.fail('Doctor failed without a store report');
+  }
   assert.equal(result.status,0,args[0]+' '+(result.error??result.stderr??'')+' '+(result.stdout??'').slice(0,600));
   return JSON.parse(result.stdout);
 }

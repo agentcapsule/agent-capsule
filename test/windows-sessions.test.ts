@@ -40,5 +40,12 @@ test('Windows can list and filter local sessions and capture the selected sessio
     expect(JSON.parse(saved.stdout).ref).toBe('example');
     expect(readFileSync(file,'utf8')).toBe(original);
     expect(existsSync(join(capsule,'store'))).toBe(true);
+    const audit=spawnSync('node',['--expose-gc','--require',join(import.meta.dir,'doctor-gc.cjs'),
+      join(root,'lib','bin.cjs'),'doctor','--json'],{cwd:join(temp,'project'),env,encoding:'utf8'});
+    const store=JSON.parse(audit.stdout).store;
+    expect(audit.status,audit.stderr+JSON.stringify(store.errors)).toBe(0);
+    expect(store.valid).toBe(true);
+    expect(store.seal.status).toBe('verified');
+    expect(store.seal.objects).toBeGreaterThan(1);
   }finally{rmSync(temp,{recursive:true,force:true});}
 },30000);
