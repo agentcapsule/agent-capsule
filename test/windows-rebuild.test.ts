@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
 import {spawnSync} from 'node:child_process';
-import {existsSync,linkSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
+import {existsSync,linkSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,win32} from 'node:path';
 import {SandboxRuntimeConfigSchema, VENDORED_SRT_WIN_EXE} from '@anthropic-ai/sandbox-runtime';
@@ -72,7 +72,10 @@ test('the Windows sandbox relay preserves argument boundaries and reports errors
 
 test('Node can load a regular build entry when profile metadata above the workspace is denied',()=>fixture(root=>{
   const node=process.env.CAPSULE_NODE24??Bun.which('node')!;
-  const cwd=join(root,'workspace','src');
+  // A runner's temp directory can itself be an alias. Only the final
+  // case below should exercise a redirected entry path.
+  const workspace=join(realpathSync.native(root),'workspace');
+  const cwd=join(workspace,'src');
   mkdirSync(cwd,{recursive:true});
   // Model a profile ACL: opening the granted file directly works, but
   // Node's component-by-component realpath walk fails above the grant.
@@ -100,6 +103,6 @@ test('Node can load a regular build entry when profile metadata above the worksp
     expect(child.status,child.stderr).toBe(0);
     expect(JSON.parse(readFileSync(join(cwd,'result'),'utf8'))).toEqual([args,denied?['--preserve-symlinks-main']:[]]);
   }
-  symlinkSync(cwd,join(root,'workspace','alias'),process.platform==='win32'?'junction':'dir');
+  symlinkSync(cwd,join(workspace,'alias'),process.platform==='win32'?'junction':'dir');
   expect(run('../alias/build.mjs',true).status).toBe(1);
 }),20000);
