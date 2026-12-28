@@ -4,10 +4,10 @@ import {unusedRef} from './capsule-paths.ts';
 import {progress} from './progress.ts';
 import {withStoreActivity} from './store-activity.ts';
 import {randomUUID} from 'node:crypto';
-import {closeSync, createReadStream, fsyncSync, linkSync, renameSync, openSync, unlinkSync} from 'node:fs';
+import {closeSync, createReadStream, fsyncSync, linkSync, mkdtempSync, renameSync, openSync, rmSync, unlinkSync} from 'node:fs';
 import {basename, dirname, join} from 'node:path';
 import {countField, FrameReader, hashField, readObject, writeFrame, writeObject} from './binary-frames.ts';
-import {assertDistributionRef, hasVerified, incomingGraph, incomingStore, publishIncoming, validateDistributionGraph} from './distribution.ts';
+import {assertDistributionRef, hasVerified, incomingStore, incomingView, publishIncoming, validateDistributionGraph, type AdmissionView} from './distribution.ts';
 import {writeAll} from './session-io.ts';
 import {Store} from './store.ts';
 
@@ -55,7 +55,8 @@ async function createBundleActive(store: Store, imageOrRef: string, output: stri
   return {image, base, format,...(collection?collectionSummary(collection):{}), transferredObjects:ids.length, transferredBytes, reachableObjects:graph.size};
 }
 
-interface UnbundleOptions {ref?:string;expected?:string|null;expectedImage?:string;autoRef?:boolean;force?:boolean}
+export type BundleAdmission = (view:AdmissionView,image:string)=>void|Promise<void>;
+interface UnbundleOptions {ref?:string;expected?:string|null;expectedImage?:string;autoRef?:boolean;force?:boolean;admit?:BundleAdmission}
 
 export async function unbundle(store: Store, input: string, options: UnbundleOptions = {}) {
   return withStoreActivity(store.root,()=> unbundleActive(store,input,options));
@@ -68,6 +69,7 @@ async function unbundleActive(store: Store, input: string, options: UnbundleOpti
   let expected = options.expected !== undefined ? options.expected : options.ref ? store.readRef(options.ref) : undefined;
   const file = createReadStream(input, {highWaterMark:64 * 1024});
   const reader = new FrameReader(file);
+  let temporary:string|undefined;
   try {
     const signature = await reader.small(CAPSULE_MAGIC.length);
     const format: BundleFormat | undefined = signature.equals(CAPSULE_MAGIC)
@@ -80,7 +82,9 @@ async function unbundleActive(store: Store, input: string, options: UnbundleOpti
     const base = header.base === null ? null : hashField(header.base);
     const count = countField(header.objects);
     const baseGraph = base ? validateDistributionGraph(store, base) : new Set<string>();
-    const stage = incomingStore(store, image);
+    // Private staging shares the target filesystem so admission can precede hard-link publication.
+    if(options.admit)temporary=mkdtempSync(join(store.root,'.capsule-admit-'));
+    const stage = temporary ? new Store(temporary) : incomingStore(store, image);
     const inventory = new Set<string>();
     let previous = '', transferredBytes = 0;
     progress('import',0,0,count);
@@ -97,11 +101,13 @@ async function unbundleActive(store: Store, input: string, options: UnbundleOpti
     }
     await reader.end();
     progress('verify');
-    const graph = incomingGraph(store, image);
+    const view=incomingView(store,image,stage);
+    const graph = validateDistributionGraph(view,image);
     for (const id of graph) {
       if (!baseGraph.has(id) && !inventory.delete(id)) throw new Error('Incomplete bundle inventory');
     }
     if (inventory.size) throw new Error('Bundle contains objects outside its image');
+    if(options.admit)await options.admit(view,image);
     let ref = options.ref;
     if (ref === undefined && options.autoRef) {
       // Name explicit CLI imports only. Publish with the verified graph so GC
@@ -116,8 +122,11 @@ async function unbundleActive(store: Store, input: string, options: UnbundleOpti
       if(!options.force)ref=unusedRef(store,ref);
       expected=options.force?store.readRef(ref):null;
     }
-    const result = publishIncoming(store, image, ref, expected);
+    const result = publishIncoming(store, image, ref, expected, undefined, stage);
     const collection=store.collection(image);
     return {...result,...(collection?collectionSummary(collection):{}), ...(options.autoRef ? {ref,...(requested!==ref?{renamedFrom:requested}:{})} : {}), format, base, transferredBytes, transferredObjects:count};
-  } finally { file.destroy(); }
+  } finally {
+    file.destroy();
+    if(temporary)rmSync(temporary,{recursive:true,force:true});
+  }
 }

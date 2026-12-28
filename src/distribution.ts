@@ -23,8 +23,7 @@ export function hasVerified(store: Store, id: string): boolean {
   catch (error:any) { if (error.code === 'ENOENT') return false; throw error; }
 }
 
-function incomingView(target: Store, root: string): Store {
-  const incoming = incomingStore(target, root);
+export function incomingView(target: Store, root: string, incoming = incomingStore(target,root)): Store {
   const proof = readSeal(target.root);
   return new class extends Store {
     override objectPath(id: string): string {
@@ -39,15 +38,19 @@ export function incomingGraph(target: Store, root: string): Set<string> {
 }
 
 export interface OfferedInventory { base?: string; offered: Set<string>; count: number }
-export function publishIncoming(target: Store, root: string, ref?: string, expected?: string|null, inventory?: OfferedInventory) {
-  return withStoreActivity(target.root,()=> publishIncomingActive(target,root,ref,expected,inventory));
+export type AdmissionView=Pick<Store,'collection'|'image'|'json'|'objectPath'>;
+export type IncomingAdmission=(view:AdmissionView,image:string)=>void;
+
+export function publishIncoming(target: Store, root: string, ref?: string, expected?: string|null, inventory?: OfferedInventory, stage?: Store, admit?: IncomingAdmission) {
+  return withStoreActivity(target.root,()=> publishIncomingActive(target,root,ref,expected,inventory,stage,admit));
 }
 
-function publishIncomingActive(target: Store, root: string, ref?: string, expected?: string|null, inventory?: OfferedInventory) {
+function publishIncomingActive(target: Store, root: string, ref?: string, expected?: string|null, inventory?: OfferedInventory, stage?: Store, admit?: IncomingAdmission) {
   if (expected !== undefined && ref === undefined) throw new Error('Expected version requires a target ref');
   if (ref !== undefined) assertDistributionRef(ref);
   if (expected !== undefined && expected !== null) assertHash(expected);
-  const union = incomingView(target,root);
+  const incoming=stage??incomingStore(target,root);
+  const union = incomingView(target,root,incoming);
   const seal = readSeal(target.root);
   const known = seal?.graph(root);
   const delta = known ? undefined : examineGraph(union,root,seal);
@@ -67,9 +70,9 @@ function publishIncomingActive(target: Store, root: string, ref?: string, expect
     }
     if (count !== inventory.offered.size) throw new Error('Unexpected object in offered inventory');
   }
+  admit?.(union,root);
   target.commitGraph(root,ref,expected,()=>{
     if (delta) {
-      const incoming = incomingStore(target,root);
       for (const id of delta.added) {
         const path = target.objectPath(id);
         if (existsSync(path)) continue;

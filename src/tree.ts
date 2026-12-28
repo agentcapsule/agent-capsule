@@ -336,8 +336,8 @@ export function snapshotGit(store: Store, workspace: string, report: TreeReport,
   return overlay(shared, local, '');
 }
 
-export function restoreTree(store: Store, treeId: string, root: string, mappings: [string, string][] = [], deferredModes?: [string,number][],
-  options:{sourceOS?:string;relocateFile?:(path:string)=>boolean}={}): void {
+export function restoreTree(store: Pick<Store,'json'|'objectPath'>, treeId: string, root: string, mappings: [string, string][] = [], deferredModes?: [string,number][],
+  options:{sourceOS?:string;relocateFile?:(path:string)=>boolean;omit?:(path:string)=>boolean}={}): void {
   // Windows mode bits carry a read-only flag, but no POSIX access policy.
   // Use private, traversable directories and never infer executable files.
   const fromWindows=options.sourceOS==='win32' && process.platform!=='win32';
@@ -356,6 +356,7 @@ export function restoreTree(store: Store, treeId: string, root: string, mappings
       assertName(entry.name);
       const path = join(directory, entry.name);
       if (!inside(root, path)) throw new Error('Tree path escapes destination');
+      if (options.omit?.(linkSpelling(relative(root,path)))) continue;
       if (entry.kind === 'tree') visit(entry.id!, path);
       else if (entry.kind === 'link') {
         if (!entry.target || !inside(root, resolve(dirname(path), entry.target))) throw new Error('Symbolic link escapes destination');

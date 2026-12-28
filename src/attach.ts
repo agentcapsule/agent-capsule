@@ -1,9 +1,11 @@
 import {applyDirectoryMode} from './host-fs.ts';
 import {randomUUID} from 'node:crypto';
-import {constants,copyFileSync,cpSync,linkSync,lstatSync,mkdirSync,readdirSync,readlinkSync,realpathSync,renameSync,rmdirSync,symlinkSync,unlinkSync} from 'node:fs';
+import {accessSync,closeSync,constants,copyFileSync,cpSync,linkSync,lstatSync,mkdirSync,openSync,readdirSync,readFileSync,readlinkSync,realpathSync,renameSync,rmdirSync,symlinkSync,unlinkSync} from 'node:fs';
 import {basename,dirname,join,relative,resolve,sep} from 'node:path';
 import {assertContainedLink,inside} from './paths.ts';
 import {instructions,skillRoots} from './workspace-mode.ts';
+import type {Store} from './store.ts';
+import type {TreeNode} from './types.ts';
 
 export type ConflictAction='fail'|'backup'|'skip-workspace';
 export const defaultAttachDestination=(path:string) => join(dirname(resolve(path)),'.capsule-'+basename(resolve(path))+'-'+randomUUID());
@@ -78,6 +80,80 @@ export function bootstrapResources(resources:string|undefined,workspace:string,h
   return added;
 }
 
+function inspectOverlayEntry(target:string,local:string,directory:boolean,policy:ConflictAction,bootstrap:readonly string[]=[]){
+  const name=basename(local);
+  if(name.toLowerCase()==='.git'||name==='.agent-go-attach.lock')throw new Error('Reserved overlay path '+local);
+  if(policy==='skip-workspace'&&!bootstrap.some(path=>path===local||local.startsWith(path+sep)||path.startsWith(local+sep)))return 'skip';
+  const dest=stat(join(target,local));
+  if(dest&&directory!==dest.isDirectory())throw new Error('Attach file/directory conflict: '+local);
+  if(dest&&!directory&&policy!=='backup')throw new Error('Attach conflict: '+local);
+  return !!dest;
+}
+
+export function checkOverlayWrites(target:string,paths:Iterable<string>,stateParent:string){
+  const dev=lstatSync(target).dev,checked=new Set<string>();
+  const incompatible=()=>new Error('Choose an attach state directory on the project filesystem for atomic backups and installation');
+  const mountAt=(path:string):string|undefined=>{
+    if(process.platform!=='linux')return;
+    // Linux O_PATH obtains the real mount ID without opening a file or device for reading.
+    const fd=openSync(path,0o10000000|constants.O_NOFOLLOW);
+    try{
+      const id=readFileSync('/proc/self/fdinfo/'+fd,'utf8').match(/^mnt_id:\s*(\d+)$/m)?.[1];
+      if(id===undefined)throw new Error('Cannot determine the attach filesystem');
+      return id;
+    }finally{closeSync(fd);}
+  };
+  const mount=mountAt(target);
+  if(lstatSync(stateParent).dev!==dev||mountAt(stateParent)!==mount)throw incompatible();
+  for(const local of paths){
+    const destination=join(target,local),entry=stat(destination);
+    if(entry&&(entry.dev!==dev||mountAt(destination)!==mount))throw incompatible();
+    let parent=dirname(destination),current=stat(parent);
+    while(!current){parent=dirname(parent);current=stat(parent);}
+    if(checked.has(parent))continue;
+    if(current.dev!==dev||mountAt(parent)!==mount)throw incompatible();
+    try{accessSync(parent,constants.W_OK|constants.X_OK);}
+    catch(error){
+      if(['EACCES','EPERM','EROFS'].includes((error as NodeJS.ErrnoException).code??''))
+        throw new Error('Attach directory is not writable: '+relative(target,parent));
+      throw error;
+    }
+    checked.add(parent);
+  }
+}
+
+export function preflightOverlay(view:Pick<Store,'json'>,tree:string,target:string,policy:ConflictAction,stateParent:string){
+  realDirectory(target);
+  const writes:string[]=[];
+  function inspect(id:string,prefix:string){
+    for(const entry of view.json<TreeNode>(id).entries){
+      const local=join(prefix,entry.name),directory=entry.kind==='tree';
+      const exists=inspectOverlayEntry(target,local,directory,policy);
+      if(exists==='skip')continue;
+      if(!exists||!directory)writes.push(local);
+      if(directory)inspect(entry.id!,local);
+    }
+  }
+  inspect(tree,'');
+  checkOverlayWrites(target,writes,stateParent);
+}
+
+type OverlayEntry={local:string;dir:boolean;exists:boolean};
+export function planStagedOverlay(source:string,target:string,policy:ConflictAction,bootstrap:readonly string[]){
+  const ops:OverlayEntry[]=[],skipped:string[]=[];
+  const inspect=(prefix:string)=>{
+    for(const name of readdirSync(join(source,prefix)).sort()){
+      const local=join(prefix,name),dir=lstatSync(join(source,local)).isDirectory();
+      const exists=inspectOverlayEntry(target,local,dir,policy,bootstrap);
+      if(exists==='skip'){skipped.push(local);continue;}
+      if(!exists||!dir)ops.push({local,dir,exists});
+      if(dir)inspect(local);
+    }
+  };
+  inspect('');
+  return {ops,skipped};
+}
+
 export interface AttachReceipt {policy:ConflictAction;added:string[];backedUp:string[];skipped:string[]}
 export function overlay(staged:string,target:string,sidecar:string,policy:ConflictAction,bootstrap:string[],modes:Map<string,number>) {
   if(!['fail','backup','skip-workspace'].includes(policy))throw new Error('Invalid attach conflict policy');
@@ -92,8 +168,6 @@ export function overlay(staged:string,target:string,sidecar:string,policy:Confli
   };
   const project=identity(target);
   const receipt:AttachReceipt={policy,added:[],backedUp:[],skipped:[]};
-  type Op={local:string;dir:boolean;exists:boolean};
-  const ops:Op[]=[];
   const lock=join(target,'.agent-go-attach.lock');
   mkdirSync(lock,{mode:0o700});
   const lockId=identity(lock);
@@ -102,7 +176,7 @@ export function overlay(staged:string,target:string,sidecar:string,policy:Confli
     if(held && identity(target)===project && identity(lock)===lockId)rmdirSync(lock);
     held=false;
   };
-  const backups:string[]=[], added:Op[]=[], installed=new Map<string,string>();
+  const backups:string[]=[], added:OverlayEntry[]=[], installed=new Map<string,string>();
   const undo=(container:string)=>{
     // Activation may await the client's registration. Preserve replacements and
     // the backup directory if another writer took over in the meantime.
@@ -122,19 +196,8 @@ export function overlay(staged:string,target:string,sidecar:string,policy:Confli
     for(const local of [...backups].reverse())renameSync(join(container,'backups',local),join(target,local));
   };
   try {
-    const inspect=(prefix:string)=>{
-      for(const name of readdirSync(join(source,prefix)).sort()){
-        const local=join(prefix,name);
-        if(name.toLowerCase()==='.git'||name==='.agent-go-attach.lock')throw new Error('Reserved overlay path '+local);
-        if(policy==='skip-workspace' && !bootstrap.some(path=>path===local||local.startsWith(path+sep)||path.startsWith(local+sep))){receipt.skipped.push(local);continue;}
-        const item=lstatSync(join(source,local)), dest=stat(join(target,local));
-        if(dest && (item.isDirectory()!==dest.isDirectory())) throw new Error('Attach file/directory conflict: '+local);
-        if(dest && !item.isDirectory() && policy!=='backup')throw new Error('Attach conflict: '+local);
-        if(!dest || !item.isDirectory())ops.push({local,dir:item.isDirectory(),exists:!!dest});
-        if(item.isDirectory())inspect(local);
-      }
-    };
-    inspect('');
+    const {ops,skipped}=planStagedOverlay(source,target,policy,bootstrap);
+    receipt.skipped=skipped;
     for(const op of ops){
       const src=join(source,op.local),dest=join(target,op.local);
       directories(target,dirname(dest),false);

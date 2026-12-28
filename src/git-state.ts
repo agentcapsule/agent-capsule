@@ -1,6 +1,6 @@
 import {execFileSync} from 'node:child_process';
 import {existsSync,lstatSync,mkdirSync,mkdtempSync,realpathSync,rmSync} from 'node:fs';
-import {basename,dirname,join} from 'node:path';
+import {basename,dirname,join,resolve} from 'node:path';
 import {devNull,tmpdir} from 'node:os';
 import {contentDefinedChunks} from './cdc.ts';
 import {verifiedObjectBuffers} from './session-io.ts';
@@ -14,15 +14,27 @@ type GitState=NonNullable<Image['gitState']>;
 
 // Never inherit a caller's index, object directory or configuration when
 // assembling a new repository. Only the source repository is queried in place.
-function repository(cwd:string,overrides:NodeJS.ProcessEnv={}){
+function repository(cwd:string,overrides:NodeJS.ProcessEnv={},filterFree=false){
   // Git for Windows accepts the DOS device name, but rejects Node's device namespace path.
   const sink=process.platform==='win32'?'NUL':devNull;
   const env:NodeJS.ProcessEnv={PATH:process.env.PATH,LANG:'C',GIT_CONFIG_NOSYSTEM:'1',
     GIT_CONFIG_GLOBAL:sink,GIT_OPTIONAL_LOCKS:'0',
     GIT_NO_REPLACE_OBJECTS:'1',GIT_NO_LAZY_FETCH:'1',GIT_TERMINAL_PROMPT:'0',...overrides};
-  return (...args:string[])=>execFileSync('git',['-c','core.fsmonitor=false','-c','core.hooksPath='+sink,
+  const run=(...args:string[])=>execFileSync('git',['-c','core.fsmonitor=false','-c','core.hooksPath='+sink,
     '-c','gc.auto=0','-c','core.quotePath=true',...args],
     {cwd,env,encoding:'utf8',stdio:['ignore','pipe','pipe'],maxBuffer:64*1024*1024,timeout:args.includes('fetch')?30000:undefined}).trimEnd();
+  if(!filterFree)return run;
+  // Status can run checkout filters even when Git hooks are disabled.
+  let keys:string[];
+  try{keys=run('config','--includes','--null','--name-only','--get-regexp','^filter\\..*\\.(clean|smudge|process|required)$').split('\0').filter(Boolean);}
+  catch(error){
+    const result=error as {status?:number;stdout?:string;stderr?:string};
+    if(result.status===1&&!result.stdout&&!result.stderr)return run;
+    throw error;
+  }
+  if(keys.some(key=>key.includes('=')))throw new Error('Cannot disable a receiving Git filter. Use -d <new-dir>.');
+  const disabled=[...new Set(keys)].flatMap(key=>['-c',key+'='+(key.endsWith('.required')?'false':'')]);
+  return (...args:string[])=>run(...disabled,...args);
 }
 function optional(git:ReturnType<typeof repository>,...args:string[]){
   try{return git(...args);}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')throw error;}
@@ -150,19 +162,24 @@ function missingBase(state:GitState){
   return new Error('Missing Git base '+state.base+'. Clone or fetch the source repository first, or re-save with -w all for offline restore.');
 }
 
-export function assertGitDestination(cwd:string|undefined,state:GitState){
+export function assertGitDestination(cwd:string|undefined,state:GitState,allowFetch=true,filterFree=false){
   if(cwd===undefined){
-    if(state.base && state.origins?.length===0)throw missingBase(state);
+    if(state.base && state.origins && (!allowFetch || !state.origins.length))throw missingBase(state);
     return;
   }
   if(!existsSync(join(cwd,'.git'))){
     if(state.base)throw missingBase(state);
     throw new Error('Git restore needs a clean clone or an unused directory. Use -d <new-dir>.');
   }
-  const git=repository(cwd);
-  if(git('status','--porcelain','--untracked-files=normal'))
-    throw new Error('Dirty Git worktree. Commit or stash changes, or use -d <new-dir>.');
+  const git=repository(cwd,{},filterFree);
   const head=currentHead(git);
+  if(filterFree){
+    const hasGitlink=(entries:string)=>entries.split('\0').some(entry=>entry.startsWith('160000 '));
+    if(hasGitlink(git('ls-files','--stage','-z')) || head&&hasGitlink(git('ls-tree','-r','-z',head)))
+      throw new Error('Git submodules require their own agent image capture. Use -d <new-dir>.');
+  }
+  if(git('status','--porcelain','--untracked-files=normal',...(filterFree?['--ignore-submodules=all']:[])))
+    throw new Error('Dirty Git worktree. Commit or stash changes, or use -d <new-dir>.');
   if(branchRef(git)!==state.branch || git('rev-parse','--show-object-format')!==state.format ||
      head!==state.head && head!==state.base && head!==undefined)
     throw new Error('Incompatible Git branch or commit. Check out the saved branch at its base or HEAD, or use -d <new-dir>.');
@@ -170,9 +187,10 @@ export function assertGitDestination(cwd:string|undefined,state:GitState){
   return head;
 }
 
-function ensureBase(cwd:string,git:Git,state:GitState){
+function ensureBase(cwd:string,git:Git,state:GitState,localOnly:boolean){
   const {base}=state;
   if(!base || hasCommit(git,base))return;
+  if(localOnly)throw missingBase(state);
   for(const origin of state.origins??[]){
     // Never run arbitrary remote helpers or use the sender's credentials.
     const protocol=new URL(origin).protocol.slice(0,-1);
@@ -202,14 +220,12 @@ function guardAdditions(cwd:string,git:Git,from:string,to:string){
   }
 }
 
-// Build both trees in a private index before touching the receiver's files.
-// A two-tree checkout changes only affected paths. The final index is the
-// staged tree, so working changes and untracked files remain unstaged.
-export function restoreGitState(store:Store,image:Image,staging:string,existing?:string){
-  const state=image.gitState!;
-  const {head,branch,format,base}=state;
+type GitRestoreSource=Parameters<typeof restoreTree>[0];
+
+function buildGitRestoreTrees(store:GitRestoreSource,image:Image,staging:string,workspace:string,previous:string|undefined,
+  localOnly:boolean,observedBase?:string,env:NodeJS.ProcessEnv={},isolatedOverlay=false){
+  const state=image.gitState!,{head,format,base}=state;
   const data=join(staging,'git-state'),files=join(staging,'git-files');
-  const workspace=existing??join(staging,'workspace');
   restoreTree(store,image.git!,data,[],undefined,{sourceOS:image.platform?.os});
 
   const file=(name:string)=>{
@@ -217,26 +233,30 @@ export function restoreGitState(store:Store,image:Image,staging:string,existing?
     if(!lstatSync(path).isFile())throw new Error('Invalid Git payload');
     return path;
   };
-  const git=repository(workspace);
-  const previous=existing?assertGitDestination(existing,state):undefined;
-  if(!existing){
-    mkdirSync(workspace);
-    git('init','-q','--template=','--object-format='+format);
-    if(branch){
-      git('check-ref-format',branch);
-      git('symbolic-ref','HEAD',branch);
-    }
-  }
+  const git=repository(workspace,env);
   // Old v1 snapshots had no origins field and supplied their own base.
   if(base && !state.origins && !hasCommit(git,base))git('bundle','unbundle',file('base.bundle'));
-  ensureBase(workspace,git,state);
+  if(base && observedBase && !hasCommit(git,base)){
+    const layout=workspaceGit(observedBase);
+    if(!layout||layout.root!==realpathSync(observedBase)||!hasCommit(repository(observedBase),base))throw missingBase(state);
+    const temporary=mkdtempSync(join(staging,'observed-base-'));
+    try{
+      const reader=repository(temporary,{GIT_ALTERNATE_OBJECT_DIRECTORIES:join(layout.common,'objects')});
+      reader('init','-q','--bare','--template=','--object-format='+format);
+      reader('update-ref','refs/heads/base',base);
+      const bundle=join(temporary,'base.bundle');
+      reader('bundle','create',bundle,'refs/heads/base');
+      git('bundle','unbundle',bundle);
+    }finally{rmSync(temporary,{recursive:true,force:true});}
+  }
+  ensureBase(workspace,git,state,localOnly);
   if(head && head!==base && !hasCommit(git,head))git('bundle','unbundle',file('local.bundle'));
   if(head && !hasCommit(git,head))throw new Error('Missing Git delta tip');
   if(head && base && optional(git,'merge-base','--is-ancestor',base,head)===undefined)
     throw new Error('Git delta does not descend from its base');
   restoreTree(store,image.workspace,files,[],undefined,{sourceOS:image.platform?.os});
   const old=previous??git('hash-object','-w','-t','tree','--stdin');
-  const scratch={GIT_INDEX_FILE:join(staging,'git-index')};
+  const scratch={...env,GIT_INDEX_FILE:join(staging,'git-index')};
   const index=repository(workspace,scratch);
   index('read-tree',head??old);
   const apply=(name:string)=>{
@@ -246,10 +266,49 @@ export function restoreGitState(store:Store,image:Image,staging:string,existing?
   apply('staged.patch');
   const staged=index('write-tree');
   if(state.origins)apply('unstaged.patch');
-  const overlay=repository(files,{...scratch,GIT_DIR:git('rev-parse','--absolute-git-dir'),GIT_WORK_TREE:files});
+  const overlayRepo=isolatedOverlay?join(staging,'git-overlay'):undefined;
+  if(overlayRepo){
+    mkdirSync(overlayRepo);
+    // The archive overlay must not invoke the receiving checkout's clean filters.
+    repository(overlayRepo)('init','-q','--bare','--template=','--object-format='+format);
+  }
+  const overlay=repository(files,{...scratch,GIT_DIR:overlayRepo??git('rev-parse','--absolute-git-dir'),GIT_WORK_TREE:files,
+    ...(overlayRepo?{GIT_OBJECT_DIRECTORY:resolve(workspace,git('rev-parse','--git-path','objects'))}:{})});
   overlay('add','-f','--ignore-removal','--','.');
-  const working=index('write-tree');
-  if(existing && assertGitDestination(existing,state)!==previous)throw new Error('Git destination changed during restore');
+  return {old,staged,working:index('write-tree'),data,files,indexPath:scratch.GIT_INDEX_FILE,overlayRepo};
+}
+
+export function preflightGitRestore(store:GitRestoreSource,image:Image,existing:string|undefined,allowFetch=false){
+  const state=image.gitState!,previous=assertGitDestination(existing,state,allowFetch,true);
+  if(!existing&&(!state.base||state.origins))return;
+  const objects=existing?resolve(existing,repository(existing)('rev-parse','--git-path','objects')):undefined;
+  const staging=mkdtempSync(join(tmpdir(),'capsule-git-admit-'));
+  try{
+    const workspace=join(staging,'repo');mkdirSync(workspace);
+    // A private index alone still writes objects to the existing checkout.
+    const env=objects?{GIT_ALTERNATE_OBJECT_DIRECTORIES:JSON.stringify(objects)}:{};
+    const git=repository(workspace,env);
+    git('init','-q','--template=','--object-format='+state.format);
+    const {old,working}=buildGitRestoreTrees(store,image,staging,workspace,previous,true,undefined,env);
+    if(existing)guardAdditions(existing,git,old,working);
+  }finally{rmSync(staging,{recursive:true,force:true});}
+}
+
+export function restoreGitState(store:GitRestoreSource,image:Image,staging:string,existing?:string,localOnly=false,observedBase?:string,isolatedOverlay=false){
+  const state=image.gitState!,{head,branch,format}=state;
+  const workspace=existing??join(staging,'workspace'),git=repository(workspace,{},isolatedOverlay);
+  const previous=existing?assertGitDestination(existing,state,true,isolatedOverlay):undefined;
+  if(!existing){
+    mkdirSync(workspace);
+    git('init','-q','--template=','--object-format='+format);
+    if(branch){
+      git('check-ref-format',branch);
+      git('symbolic-ref','HEAD',branch);
+    }
+  }
+  const {old,staged,working,data,files,indexPath,overlayRepo}=buildGitRestoreTrees(store,image,staging,workspace,previous,
+    localOnly,observedBase,{},!!existing&&isolatedOverlay);
+  if(existing && assertGitDestination(existing,state,true,isolatedOverlay)!==previous)throw new Error('Git destination changed during restore');
   guardAdditions(workspace,git,old,working);
   git('read-tree','-u','-m',old,working);
   const ref=branch??'HEAD';
@@ -263,7 +322,7 @@ export function restoreGitState(store:Store,image:Image,staging:string,existing?
       throw new Error('Git destination changed during restore. Review the checkout before retrying.');
     const probe=mkdtempSync(join(tmpdir(),'capsule-rollback-'));
     try{
-      const check=repository(workspace,{GIT_INDEX_FILE:join(probe,'index')});
+      const check=repository(workspace,{GIT_INDEX_FILE:join(probe,'index')},isolatedOverlay);
       check('read-tree',working);
       check('update-index','--refresh');
     }finally{rmSync(probe,{recursive:true,force:true});}
@@ -283,7 +342,7 @@ export function restoreGitState(store:Store,image:Image,staging:string,existing?
       git('update-ref','--no-deref',ref,head,previous??'0'.repeat(head.length));
       advanced=true;
     }
-    for(const path of [data,files,scratch.GIT_INDEX_FILE])rmSync(path,{recursive:true,force:true});
+    for(const path of [data,files,indexPath,overlayRepo])if(path)rmSync(path,{recursive:true,force:true});
   }catch(error){
     if(existing)rollback();
     throw error;
