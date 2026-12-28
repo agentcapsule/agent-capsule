@@ -93,7 +93,9 @@ Classic Pi uses the last entry saved to disk to select the active branch. Run `c
 - List other paths with `cap history --branches MAIN_ID` or search just those paths with `cap history "phrase" --branches MAIN_ID`. Use `cap history --session BRANCH_ID` to read a branch from its shared beginning.
 - If the active path has no visible text, find alternatives with `cap history --harness pi --include-internal`. **Pi History stores alternate branches in plaintext and includes them in exports and SSH collection.** Check earlier wording before sharing. [Branches and edits](session-formats/pi.md#offline-history)
 
-For Pi Roam, explicitly run `cap recall --local --harness pi-roam`, then `cap history --harness pi-roam`. Choose a named instance with `CAPSULE_PI_ROAM_INSTANCE`. The read-only scan saves visible user and assistant text from the active range of idle main conversations to plaintext Capsule History. Default scans, `--harness all`, SSH and History exports skip Roam. Registration times for imported text do not count toward annual totals. Native handoff remains text-only. [Coverage and limits](session-formats/pi-roam.md#local-history)
+For Pi Roam, explicitly run `cap recall --local --harness pi-roam`, then `cap history --harness pi-roam`. Choose a named instance with `CAPSULE_PI_ROAM_INSTANCE`. The read-only scan saves verified user and assistant text since the latest reset to plaintext Capsule History, including turns before compaction. Edits and omissions still apply. Find other verified paths with `cap history --branches MAIN_ID`. Annual totals count only main-path messages with original dates.
+
+Default scans, `--harness all`, SSH and History exports skip Roam. Native handoff sends only active text and any current context summary. Earlier turns recovered by History and alternate paths stay local. Refreshing retires obsolete search entries, though older plaintext files may remain on disk. [Coverage and limits](session-formats/pi-roam.md#local-history)
 
 ### Office chats
 

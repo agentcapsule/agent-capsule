@@ -4,9 +4,9 @@ import {basename,dirname,isAbsolute,join} from 'node:path';
 import {inside} from '../../paths.ts';
 import {SessionChangedError,stamp} from '../../session-io.ts';
 import {entries} from '../session-files.ts';
-import {serverTables,snapshot,workerTables} from './chord.ts';
-import {activeTranscript,check,decode,id,type ObserveText} from './durable.ts';
-import {readWorker} from './worker.ts';
+import {serverTables,snapshot,workerTables,type Snapshot} from './chord.ts';
+import {activeTranscript,check,decode,id} from './durable.ts';
+import {readWorker,readWorkerHistory} from './worker.ts';
 
 const serverPath=(instance:string)=>join(instance,'server','store.sqlite');
 const sessionPattern=/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/;
@@ -34,16 +34,23 @@ function selection(instance:string,sessionId:string,key:unknown){
   return sessionId+'@'+encodeURIComponent(basename(instance))+':'+key;
 }
 
-export function listMain(instance:string){
+export function listMain(instance:string,history=false){
   return snapshot(serverPath(instance),serverTables,({db})=>{
     const result=[];
-    const rows=db.prepare('SELECT session,main,lastMessageAt FROM "pi.sessions.store:pi.sessions.agents"');
+    // A confirmed archive is absent from a History refresh. Discovery still
+    // diagnoses it as an invalid capture target.
+    const visible=history?` WHERE NOT EXISTS (SELECT 1 FROM "pi.sessions.store:pi.sessions.conversations" c
+      WHERE c.agentThing=a.agentThing AND c.conversation=a.main AND c."$v"=1 AND (c.archived=1 OR c.subagent=1))`:'';
+    const rows=db.prepare('SELECT session,main,lastMessageAt FROM "pi.sessions.store:pi.sessions.agents" a'+visible);
     for(const row of rows.iterate()){
       if(typeof row.session!=='string' || !sessionPattern.test(row.session))continue;
       // A broken main is diagnosed on discovery without dropping its siblings.
       let key:string;
       try{key=selection(instance,row.session,row.main);}
-      catch{key=row.session+'@'+encodeURIComponent(basename(instance))+':unknown';}
+      catch(error){
+        if(history)throw error; // Cannot safely retire an unidentified family.
+        key=row.session+'@'+encodeURIComponent(basename(instance))+':unknown';
+      }
       result.push({session:join(instance,'workers',row.session,'store.sqlite'),
         id:key,modified:Number(row.lastMessageAt)});
     }
@@ -59,7 +66,7 @@ function location(json:unknown){
   return {machine,folder};
 }
 
-function agent(path:string){
+function agent(path:string,history=false){
   const {instance,sessionId}=locator(path);
   return snapshot(serverPath(instance),serverTables,({db,identity})=>{
     const rows=db.prepare(`SELECT agentThing,session,incarnation,seq,main,location,machine,busy,pending,active,run,wakeAt,
@@ -93,8 +100,25 @@ function agent(path:string){
     const local=machine?.kind==='pi.environments.this-device' && machine.archivedAt===0;
     // Other sessions share this store. Bind the report fence and selected
     // rows, since unrelated commits also advance the store-wide sequence.
-    const proof=JSON.stringify([identity,a,c,setting,machine]);
-    return {key,main:Number(a.main),actual,local,proof,modified:Number(a.lastMessageAt)};
+    const alternatives=history?db.prepare(`SELECT c.conversation,c.forked,c.run,c.lastActivityAt,c."$v",c."run$v",
+      s.session,s."$v" AS settingsVersion FROM "pi.sessions.store:pi.sessions.conversations" c
+      LEFT JOIN "pi.sessions.store:pi.sessions.settings" s
+      ON s.agentThing=c.agentThing AND s.conversation=c.conversation
+      WHERE c.agentThing=? AND c.conversation<>? AND c.archived=0 AND c.subagent=0
+      ORDER BY c.forked DESC,c.conversation LIMIT 257`).all(a.agentThing,a.main):[];
+    const proof=JSON.stringify([identity,a,c,setting,machine,...alternatives]);
+    const forks:{key:number;forked:boolean}[]=[];
+    let partial=alternatives.length>256;
+    for(const row of alternatives.slice(0,256)){
+      try{
+        check(row.$v===1 && row['run$v']===1 && decode(row.run).kind==='idle');
+        check(row.settingsVersion===null || row.settingsVersion===1 && row.session===sessionId);
+        check(typeof row.conversation==='string' && /^[1-9]\d*$/.test(row.conversation));
+        check(row.forked===0 || row.forked===1);
+        forks.push({key:id(Number(row.conversation)),forked:row.forked===1});
+      }catch{partial=true;}
+    }
+    return {key,main:Number(a.main),actual,local,proof,modified:Number(a.lastMessageAt),forks,partial};
   });
 }
 
@@ -110,22 +134,33 @@ function physicalWorkspace(path:string,source:ReturnType<typeof agent>){
   }catch{/* The workspace can be unavailable while its history is intact. */}
 }
 
-export function readMain(path:string,full:boolean,roots?:Set<string>,observe?:ObserveText){
-  const before=agent(path);
+function readStable<T>(path:string,history:boolean,roots:Set<string>|undefined,
+  read:(source:Snapshot,before:ReturnType<typeof agent>)=>T){
+  const before=agent(path,history);
   const directory=physicalWorkspace(path,before),workspace=directory?.folder;
   if(roots)check(workspace && roots.has(workspace),'outside selected workspace');
   const generation=()=>JSON.stringify([stamp(path),lstatSync(path+'-wal',{throwIfNoEntry:false})?stamp(path+'-wal'):null]);
   const initial=generation();
-  const imported=observe?new Set<number>():undefined;
   const worker=snapshot(path,workerTables,source=>({
-    identity:[source.identity,source.seq,source.next],entries:full?readWorker(source,before.main,imported):undefined,
+    identity:[source.identity,source.seq,source.next],value:read(source,before),
   }));
-  const after=agent(path);
+  const after=agent(path,history);
   if(before.proof!==after.proof || directory?.identity!==physicalWorkspace(path,after)?.identity ||
     initial!==generation())throw new SessionChangedError();
   const revision=createHash('sha256').update(JSON.stringify([path,before.proof,worker.identity,directory,initial])).digest('hex');
   return {id:before.key,revision,workspace,modified:before.modified,
-    machine:before.actual?.machine,folder:before.actual?.folder,
-    transcript:worker.entries && activeTranscript(worker.entries,observe?
-      line=>observe(imported?.has(line.entry)?{...line,time:null}:line):undefined)};
+    machine:before.actual?.machine,folder:before.actual?.folder,value:worker.value};
+}
+
+export function readMain(path:string,full:boolean,roots?:Set<string>){
+  const {value,...meta}=readStable(path,false,roots,(source,before)=>full?readWorker(source,before.main):undefined);
+  return {...meta,transcript:value && activeTranscript(value)};
+}
+
+export function readRoamHistory(path:string){
+  const {id,workspace,value}=readStable(path,true,undefined,(source,before)=>{
+    const result=readWorkerHistory(source,before.main,before.forks);
+    return {...result,partial:before.partial || result.partial};
+  });
+  return {id,workspace,...value};
 }

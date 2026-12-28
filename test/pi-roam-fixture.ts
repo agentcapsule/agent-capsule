@@ -68,11 +68,15 @@ export function fixture(workspace?:string){
     server.put('pi.sessions.conversations',{agentThing,conversation:'10',location,run,lastActivityAt:100});
     const worker=create(join(instance,'workers',session,'store.sqlite'),true,cleanup);
     const {db,put}=worker;
-    for(const [key,kind,version,content] of [[11,'pi.live',4,'{}'],[12,'pi.inbox',1,'{"items":[]}']] as const){
-      put('record_ids',{id:key,record_type:'document'});
-      db.prepare("INSERT INTO chord_documents VALUES(?,'pi.harness.durable','conversation:10',?,'','latest',1,NULL,NULL,1,?,'',NULL)").run(key,kind,version);
-      db.prepare("INSERT INTO chord_revisions VALUES(?,1,'base',?,?)").run(key,version,content);
+    function documents(conversation:number){
+      for(const [key,kind,version,content] of [[conversation+1,'pi.live',4,'{}'],[conversation+2,'pi.inbox',1,'{"items":[]}']] as const){
+        put('record_ids',{id:key,record_type:'document'});
+        db.prepare("INSERT INTO chord_documents VALUES(?,'pi.harness.durable',?,?,'','latest',1,NULL,NULL,1,?,'',NULL)")
+          .run(key,'conversation:'+conversation,kind,version);
+        db.prepare("INSERT INTO chord_revisions VALUES(?,1,'base',?,?)").run(key,version,content);
+      }
     }
+    documents(10);
     function append(id:number,conversationId:number,values:Record<string,unknown>){
       put('entries',{id,conversation_id:conversationId,commit_seq:id,record:{id,conversationId,...values}});
       put('record_ids',{id,record_type:'entry'});
@@ -102,7 +106,15 @@ export function fixture(workspace?:string){
     put('tasks',{id:18,conversation_id:10,kind:'generation',status:'terminal',record:{id:18,conversationId:10,kind:'generation',
       background:false,abortRequested:false,state:{status:'terminal',outcome:'excluded-task'}}});
     put('submissions',{id:19,conversation_id:10,status:'done',record:{id:19,conversationId:10,status:'done',type:'input',entry:14,answer:17}});
-    return {...worker,append,answer};
+    function fork(key=30,parent:{conversationId:number;at:number}|null={conversationId:10,at:17}){
+      server.put('pi.sessions.conversations',{agentThing,conversation:String(key),location,run,forked:1,lastActivityAt:100});
+      put('record_ids',{id:key,record_type:'conversation'});
+      put('conversations',{id:key,record:{id:key,...(parent?{parent}:{})}});
+      documents(key);
+      append(key+3,key,input('branch prompt '+key));
+      append(key+4,key,answer('branch answer '+key));
+    }
+    return {...worker,append,answer,fork};
   }
   const worker=addSession('sample');
   return {root,home,pis,instance,project,server,worker,addSession,onCleanup:(close:()=>void)=>cleanup.push(close)};

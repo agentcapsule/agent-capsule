@@ -64,9 +64,23 @@ The versioned text stream contains a header and user or assistant text blocks. A
 
 ### Local History
 
-Run `cap recall --local --harness pi-roam` to index the selected instance, then `cap history --harness pi-roam` to search offline. Select a named instance with `CAPSULE_PI_ROAM_INSTANCE` or set `CAPSULE_PI_ROAM_HOME` for a custom data directory. History uses the same main, fork, context, idle and revision checks as capture. It reads the stores without starting a plugin, creating a conversation or submitting anything. It writes plaintext only to Capsule History. A refresh of one instance preserves other instances. Busy or changed conversations can leave an older result marked as a previous scan.
+Select a named instance with `CAPSULE_PI_ROAM_INSTANCE` or set `CAPSULE_PI_ROAM_HOME` for a custom data directory. Replace the IDs below with the History IDs returned by the previous commands.
 
-Only visible user and assistant text in the active range is searchable. Sibling conversations, earlier ranges, summaries, tool activity, tasks and media stay out. A summary or omitted media marks coverage as partial. Lines written together with Capsule's import marker have no original time, so they stay searchable without affecting annual totals. Default collection, `--harness all`, SSH and History exports skip Roam. This opt-in does not change the text handoff format or native registration. [Local History tests](../../test/pi-roam-history.test.ts)
+```sh
+cap recall --local --harness pi-roam
+cap history --harness pi-roam
+cap history --branches MAIN_ID
+cap history "phrase" --branches MAIN_ID
+cap history --session BRANCH_ID
+```
+
+The explicit scan reads the original server and Worker stores without starting a plugin, creating a conversation or submitting anything. It stores plaintext in Capsule History. The main path includes authored text still present before compaction, back to the latest reset. Each retained turn appears once. The last edit to each target wins even if a later compaction dropped the edit from model context. An explicit omission can leave a question without a reply. Summaries, tools, tasks, media, thinking and sender metadata stay out. Registration times on Capsule imports do not count toward annual totals.
+
+Only idle, unarchived, non-subagent conversations from the same agent are candidates. A fork must share the Durable root, have a verified parent chain and pass the Worker checks in the same snapshot. A registered ancestor with an independent continuation can also qualify. A branch that predates the main reset or would reveal an older copy of an edited turn cannot restore that text. Default searches and annual totals exclude alternate paths. Use `--include-internal --harness pi-roam` to find them across sessions.
+
+The scanner checks up to 256 alternate candidates per main. Alternate paths share an additional budget of 100,000 entries and 128 MiB, including shared prefixes. Incomplete or invalid paths are skipped and reported as gaps. A busy or changed main can keep its last successful result marked as a previous scan. Other instances are unchanged. Retirement removes search entries. Older plaintext files can remain in the local History directory.
+
+Default scans, `--harness all`, SSH and History exports skip Roam. The independent History projection never feeds native handoff. Receivers still get the active text and any current context summary described above. [History tests](../../test/pi-roam-history.test.ts) and [cross-client migration tests](../../test/pi-roam.test.ts) exercise both paths using the same stores.
 
 ### Setup and commands
 

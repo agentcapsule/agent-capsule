@@ -93,7 +93,9 @@ cap audit ../lesson.capsule
 - 用 `cap history --branches MAIN_ID` 列出这段会话的其他分支，或用 `cap history "关键词" --branches MAIN_ID` 只搜这些分支。把编号代入 `cap history --session BRANCH_ID`，即可从共同的开头读到该分支末尾。
 - 当前分支没有可见文字时，用 `cap history --harness pi --include-internal` 找其他分支。**其他分支也以明文保存，并随 Pi 历史导出或通过 SSH 收集**，分享前请检查旧版本里的内容。[分支与编辑规则](session-formats/pi.md#offline-history)
 
-Pi Roam 需要单独运行 `cap recall --local --harness pi-roam`，再用 `cap history --harness pi-roam` 检索。可用 `CAPSULE_PI_ROAM_INSTANCE` 选择实例。只读收集空闲主会话当前有效范围内的用户和助手文字，明文写入 Capsule 历史。默认扫描、`--harness all`、SSH 和历史导出均跳过 Roam。导入时生成的时间不计入年度统计。原生迁移仍只传文字。[收集范围和限制](session-formats/pi-roam.md#local-history)
+Pi Roam 需要单独运行 `cap recall --local --harness pi-roam`，再用 `cap history --harness pi-roam` 检索。可用 `CAPSULE_PI_ROAM_INSTANCE` 选择实例。收集器只读访问原库，把最近一次重置后仍可验证的用户和助手原文以明文保存到本机，包括压缩前的文字。编辑和省略仍然生效。用 `cap history --branches MAIN_ID` 单独查看其他已验证的分支。年度统计只计算主路径上有原始时间的消息。
+
+默认扫描、`--harness all`、SSH 和历史导出均跳过 Roam。迁移时只传递当前有效文字和必要的上下文摘要。回溯出的旧文字和其他分支不会发给接收端。刷新会把失效记录移出搜索结果，旧的本机明文文件可能仍然存在。[收集范围和限制](session-formats/pi-roam.md#local-history)
 
 ### 办公助手
 

@@ -50,6 +50,7 @@ interface Scan {
   status:string;
   // Source -> client -> one profile, or null for every profile.
   refreshed:ReadonlyMap<string,ReadonlyMap<string,string|null>>;
+  retained?:ReadonlySet<string>;
 }
 
 // The index is disposable. JSONL remains the only copy of message text.
@@ -127,10 +128,12 @@ export function beginIndex(root:string,run:string){
       existing:(entry:Entry)=>exists.get(digest(entry.path))?.sha,
       close:()=>db.close(),finish(scan?:Scan){
       for(const [source,clients] of scan?.refreshed??[]){
-        const stale=db.prepare('SELECT s.id,s.harness,p.profile FROM sessions s LEFT JOIN office_profiles p ON s.id=p.sid WHERE source=? AND seen<>?');
+        const stale=db.prepare('SELECT s.id,s.harness,p.profile,l.parent FROM sessions s LEFT JOIN office_profiles p ON s.id=p.sid '+
+          'LEFT JOIN history_links l ON s.id=l.child WHERE source=? AND seen<>?');
         for(const row of stale.all(source,run)){
           const owner=clients.get(String(row.harness));
           if(owner===undefined || owner!==null && owner!==row.profile)continue;
+          if(scan?.retained?.has(String(row.parent??row.id)))continue;
           if(row.profile)dropProfile.run(row.id);
           clear(String(row.id));
           unlink.run(row.id);

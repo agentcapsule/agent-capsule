@@ -1,5 +1,6 @@
 import {harnessHome} from '../harnesses/catalog.ts';
-import {listMain,readMain} from '../harnesses/pi-roam/source.ts';
+import {listMain,readRoamHistory} from '../harnesses/pi-roam/source.ts';
+import type {HistoryPath} from '../harnesses/pi-roam/durable.ts';
 import {roamTarget} from '../harnesses/pi-roam/target.ts';
 import {SessionChangedError} from '../session-io.ts';
 import type {Source} from './collect.ts';
@@ -18,23 +19,28 @@ export function roamHistorySource(env=process.env):Source{
   const profile=digest(harness,instance);
   return {name:'local',profiles:new Map([[harness,profile]]),*read():Generator<SourceResult>{
     let mains;
-    try{mains=listMain(instance);}
+    try{mains=listMain(instance,true);}
     catch{yield {harness,reason:'unreadable-source'};return;}
     for(const main of mains){
       const id=digest(profile,main.id);
       try{
-        // Stage sanitized text only. Discard it if any later record or the
-        // closed tool-round check invalidates the selected main conversation.
-        const out=new Transcript();
-        const current=readMain(main.session,true,undefined,({entry,index,role,content,time})=>{
-          out.add(entry+':'+index,role,content,time);
-        });
-        if(main.id!==current.id)throw new SessionChangedError();
-        if(!out.messages.size){yield {harness,id,reason:'no-visible-text'};continue;}
-        if(current.transcript?.media || current.transcript?.messages.some(m=>m.capsuleCompactionContext))
-          out.gaps.add('visible-only');
-        const project=projectLabel(current.workspace);
-        yield {harness,id,profile,messages:[...out.messages.values()],gaps:[...out.gaps],...(project?{project}:{})};
+        const result=readRoamHistory(main.session);
+        if(main.id!==result.id)throw new SessionChangedError();
+        const project=projectLabel(result.workspace);
+        function visible(path:HistoryPath,side=false){
+          const out=new Transcript();
+          for(const {entry,index,role,content,time} of path.lines)out.add(entry+':'+index,role,content,time,side);
+          if(path.partial)out.gaps.add('visible-only');
+          if(!side && result.partial)out.gaps.add('unsupported');
+          return {messages:[...out.messages.values()],gaps:[...out.gaps]};
+        }
+        const current=visible(result.current);
+        if(current.messages.length)yield {harness,id,profile,...current,...(project?{project}:{})};
+        for(const {key,path} of result.branches){
+          const side=visible(path,true);
+          if(side.messages.length)yield {harness,id:digest('roam-branch',id,String(key)),profile,
+            linkedParent:id,...side};
+        }
       }catch(error){
         yield {harness,id,reason:error instanceof SessionChangedError?'changed':'unreadable-session'};
       }

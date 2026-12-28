@@ -290,13 +290,23 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     const finished=new Date().toISOString();
     const profiles=local && 'profiles' in local ? local.profiles : undefined;
     const refreshed=new Map<string,ReadonlyMap<string,string|null>>();
+    const retained=new Set<string>();
     const readers=selected??historyReaders;
     for(const report of sources){
       const localScan=report.source==='local';
       const accounts=localScan?profiles:undefined;
       const incomplete=Object.keys(report.issues).some(reason=>
         !gaps.includes(reason as Gap) && (accounts!==undefined || reason!=='no-visible-text'));
-      if(incomplete)continue;
+      if(incomplete){
+        // A Roam server enumeration identifies each main independently.
+        // A busy worker keeps its last snapshot, without reviving a reset
+        // or archived fork in another worker. Never prune on a failed list.
+        const profile=accounts?.get('pi-roam');
+        if(!profile || accounts?.size!==1 || report.issues['unreadable-source'])continue;
+        const skipped=failures.filter(f=>f.source===report.source);
+        if(!skipped.length || skipped.some(f=>!f.id || f.harness!=='pi-roam'))continue;
+        for(const f of skipped)retained.add(digest(sessionPath(report.source,f.harness,profile,f.id!)));
+      }
       // Only a full enumeration can retire records. Profile readers own
       // exactly one account per client. Default readers own all their profiles.
       const clients=localScan?readers:readers.filter(isSSHReader);
@@ -304,7 +314,7 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     }
     const selection=profiles?[...profiles.keys()]:selected;
     const localStatus=selection && sources[0].status==='complete'?'scoped':sources[0].status;
-    current.finish({finished,status:localStatus,refreshed});
+    current.finish({finished,status:localStatus,refreshed,retained});
     atomic(manifest,JSON.stringify({version:1,started,finished,selected:selection,
       status,complete,partial,sources,sessions,failures},null,2)+'\n');
     return {directory:root,machine:hostname(),status,complete,partial,sources,web:current.web()};

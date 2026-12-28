@@ -199,7 +199,7 @@ const helpSpecs: Record<string, CommandHelp> = {
     environment: [['CAPSULE_HOME', 'History lives under this directory (default ~/.capsule/history)']],
     examples: ['cap recall', 'cap recall --list-hosts --json', 'cap recall --host laptop --host devbox'],
     notes: ['Machine scans skip archives. Scripted scans default to native clients. Use --harness all to include both browser sites.',
-      'Pi Roam requires --local --harness pi-roam. Only active authored text from idle main conversations in the selected instance is indexed.',
+      'Pi Roam requires --local --harness pi-roam. History includes authored text before compaction and verified forks since the last reset.',
       'Office clients require explicit selection. Export uses their indexed records and cannot use --index.',
       remoteSetupNotice,
       'History is plaintext. The receipt reports unreadable sources and partial sessions without message text.',
@@ -215,7 +215,7 @@ const helpSpecs: Record<string, CommandHelp> = {
     options:[
       ['--status','Check for a local collection today without reading chat text or contacting SSH hosts'],
       ['--session <id>','Read a conversation in original line order'],
-      ['--branches <id>','List or search alternate branches of one classic Pi conversation by its main History ID'],
+      ['--branches <id>','List or search alternate branches of a Pi or Pi Roam conversation by its main History ID'],
       ['--year <YYYY>','Filter by UTC calendar year or count messages by client with --status'],
       ['--since <YYYY-MM-DD>','Include messages from this UTC date'],
       ['--until <YYYY-MM-DD>','Stop before this UTC date'],

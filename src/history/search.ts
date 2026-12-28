@@ -121,11 +121,12 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
       if(found.length!==1)throw new Error(found.length?'Ambiguous session ID. Use a longer prefix.':'Session not found. Run cap history to list local IDs.');
       const owner=found[0];
       if(opts.branches){
-        if(owner.harness!=='pi' || opts.harness && opts.harness!=='pi' ||
+        if(owner.harness!=='pi' && owner.harness!=='pi-roam' || opts.harness && opts.harness!==owner.harness ||
            !db.prepare('SELECT 1 FROM messages WHERE sid=? AND side=0 LIMIT 1').get(owner.id))
-          throw new Error('Use --branches with the main History ID of a classic Pi conversation.');
-        if(!hasLinks)throw new Error('Refresh Pi branches with cap recall --local --harness pi.');
-        filters.push("s.harness='pi' AND m.side=1");
+          throw new Error('Use --branches with the main History ID of a Pi or Pi Roam conversation.');
+        if(!hasLinks)throw new Error('Refresh branches with cap recall --local --harness '+owner.harness+'.');
+        where('s.harness=?',owner.harness);
+        filters.push('m.side=1');
         where('s.source=?',String(owner.source));
         where('s.id IN (SELECT child FROM history_links WHERE parent=?)',String(owner.id));
       }else where('s.id=?',String(owner.id));
@@ -180,7 +181,7 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
       // Browser date labels can identify a day without an instant.
       const time=(row.harness==='chatgpt'||row.harness==='gemini') && typeof message.time==='string' && /^\d{4}-\d\d-\d\d$/.test(message.time)?
         message.time:row.day===1?iso(row.at)?.slice(0,10):iso(row.at);
-      const piBranch=row.harness==='pi' && message.sidechain;
+      const piBranch=(row.harness==='pi' || row.harness==='pi-roam') && message.sidechain;
       const parentId=row.harness==='antigravity'||piBranch?parent?.get(row.id,row.source)?.id:undefined;
       // Takeout labels one activity, not the individual send times of its
       // prompt and response. Preserve that distinction on the matched copy.
@@ -208,7 +209,8 @@ export function searchText(result:ReturnType<typeof searchHistory>,command='cap'
     lines.push([item.id,item.source,item.harness,item.project,item.last??item.time??'undated',
       item.timeBasis?'activity time':'',item.dateSource?'matched turn':'',
       item.retained?'previous scan':'',item.subagent?'subagent':'',item.gaps?'partial':'',
-      item.harness==='pi' && item.sidechain?'Pi branch':'',item.mainId?'main '+item.mainId:'',
+      item.harness==='pi' && item.sidechain?'Pi branch':'',
+      item.harness==='pi-roam' && item.sidechain?'Pi Roam branch':'',item.mainId?'main '+item.mainId:'',
       item.parentId?'parent '+item.parentId:''].filter(Boolean).map(v=>displayText(String(v))).join(' · '),
       '  '+item.line+'  '+item.role+'  '+displayText(item.text));
   }

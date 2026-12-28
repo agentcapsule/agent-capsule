@@ -59,6 +59,11 @@ test('explicit profile, XDG and macOS defaults separate same-ID instances, pin m
 test('Roam CLI captures a local main, exports and restores a text-only archive to every receiver',()=>{
   const {project,root,pis,run,invoke,store,worker,server,addSession}=setup();
   const other=addSession('sibling');
+  worker.fork();
+  run('recall','--local','--harness','pi-roam');
+  const [main]=run('history','question sample','--harness','pi-roam').items;
+  expect(run('history','excluded-before-summary','--session',main.id).items).toHaveLength(1);
+  expect(run('history','branch answer 30','--branches',main.id).items).toHaveLength(1);
   writeFileSync(join(project,'read.txt'),'selected file');
   writeFileSync(join(project,'unrelated.txt'),'excluded-local');
   const found=run('sessions','pi-roam','--grep','sample').sessions;
@@ -70,7 +75,7 @@ test('Roam CLI captures a local main, exports and restores a text-only archive t
   expect(image).toMatchObject({harness:'pi-roam',workspaceMode:'used',content:{chat:'text'},view:{summaryRows:[0]}});
   expect(store.json(image.workspace)).toMatchObject({entries:[{name:'read.txt'}]});
   const archive=[...validateDistributionGraph(store,saved.image)].map(key=>readFileSync(store.objectPath(key),'utf8')).join('');
-  expect(archive).not.toMatch(/excluded-|sibling|toolCall|toolResult|approval|providerCache/);
+  expect(archive).not.toMatch(/excluded-|sibling|branch (prompt|answer)|toolCall|toolResult|approval|providerCache/);
   expect(archive).toContain('kept summary');
   expect(run('export','draft','-o',join(root,'copy.capsule')).image).toBe(saved.image);
   expect(invoke('save','--harness','pi-roam','--session',worker.path,'-c','full').stderr).toContain('only -c text');
@@ -89,7 +94,8 @@ test('Roam CLI captures a local main, exports and restores a text-only archive t
     expect(text).toContain('inherited');
     expect(text).toContain('question sample');
     expect(text).toContain('final answer');
-    expect(text).not.toContain('excluded-');
+    expect(text,host).not.toMatch(/excluded-|sibling|branch (prompt|answer)/);
+    expect(output,host).not.toMatch(/excluded-|sibling|branch (prompt|answer)/);
     expect(surface.calls).toHaveLength(0);
     expect(surface.results).toHaveLength(0);
     expect(readFileSync(join(restored.workspace,'read.txt'),'utf8')).toBe('selected file');
@@ -98,8 +104,11 @@ test('Roam CLI captures a local main, exports and restores a text-only archive t
 
 test('load queues text once, then returns the allocated Roam session on retry without touching either store',async()=>{
   const {project,run,env,instance,server,worker}=setup();
+  worker.fork();
   const snapshot=()=>[server,worker].map(store=>store.db.prepare('SELECT last_seq,next_id FROM chord_meta').get());
   const before=snapshot();
+  run('recall','--local','--harness','pi-roam');
+  expect(run('history','branch answer 30','--include-internal').items).toHaveLength(1);
   run('save','sample@default:10','-t','handoff');
   const load=()=>run('load','handoff','--to','pi-roam','--here');
   const first=load();
@@ -114,7 +123,7 @@ test('load queues text once, then returns the allocated Roam session on retry wi
       commits++;
       expect(id).toBe('allocated');
       expect(job.lines[0]).toMatchObject({summary:true,role:'user'});
-      expect(JSON.stringify(job)).not.toMatch(/excluded-|toolCall|toolResult|approval|providerCache/);
+      expect(JSON.stringify(job)).not.toMatch(/excluded-|branch (prompt|answer)|toolCall|toolResult|approval|providerCache/);
       expect(job.lines).toEqual([...rowsFromFile(first.session)]);
     },
   });
