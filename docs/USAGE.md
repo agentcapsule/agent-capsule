@@ -103,6 +103,8 @@ cap recall --harness chatgpt,gemini
 
 The first run collects chats visible in the sidebar. Later runs save only new or changed chats. Run `cap recall` to choose sites or a date range. The `--local` option skips the browser.
 
+**If a site rate-limits you**, other sites continue. Once the limit lifts, retry with the same range. Incremental and past-year runs keep confirmed progress.
+
 ### Import an official ZIP
 
 Download your ZIP from [ChatGPT Data Controls](https://chatgpt.com/#settings/DataControls) or [Google Takeout](https://takeout.google.com/) (My Activity → Gemini Apps). Run the following command in your downloads folder, replacing `export.zip` with your filename. No extraction is needed.
