@@ -198,7 +198,10 @@ test.skipIf(process.platform==='win32')('mock osascript permission errors provid
 test('the packaged CLI documents Safari and rejects incompatible combinations before launching',()=>{
   const run=(...args:string[])=>spawnSync(process.execPath,[join(import.meta.dir,'../lib/cli.js'),'recall',...args],
     {env:{HOME:root,CAPSULE_HOME:home,LANG:'en_US.UTF-8',SSH_TTY:'test',CAPSULE_NO_UPDATE_CHECK:'1'},encoding:'utf8'});
-  expect(run('--help').stdout).toContain('--safari');
+  const help=run('--help').stdout.replace(/\s+/g,' ');
+  expect(help).toContain('Chrome, Chromium, Edge or Brave');
+  expect(help).toContain('--safari');
+  expect(help).toContain('Allow JavaScript from Apple Events');
   for(const args of [['--local'],['--web'],['--harness','codex'],['--web-range','month'],['--safari'],['--harness','gemini']])
     expect(run('--safari',...args).status).not.toBe(0);
   for(const folder of ['history','browser'])expect(existsSync(join(home,folder))).toBe(false);

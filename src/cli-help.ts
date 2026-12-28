@@ -171,7 +171,8 @@ const helpSpecs: Record<string, CommandHelp> = {
       'Setup upgrades older enabled DSH and Pi plugins to the CLI version. Disabled plugins stay disabled.'],
   },
   recall: {
-    summary: 'Choose harnesses and start collection with Enter. Desktop selection defaults to all native clients and both browser sites. SSH hosts and ZIP files are opt-in.',
+    summary: 'Choose harnesses and start collection with Enter. Desktop selection defaults to all native clients and both browser sites. SSH hosts and ZIP files are opt-in. '
+      + 'Web collection uses your default Chrome, Chromium, Edge or Brave, or finds one installed locally. Use --safari for Safari on a Mac.',
     usage: ['cap '+recallUsage+' [--json]', 'cap recall --harness <all|client,...> [--web-range since|year|all] [--json]','cap recall --safari [--harness chatgpt,gemini] [--web-range since|year|all] [--json]','cap recall diagnose-web [--json]','cap '+numberedUsage+' [--json]','cap recall export [--index] [--harness all|client,...] [-o chats.hcapsule] [--json]',
       'cap recall --local --harness workbuddy,qwenwork,dumate [--json]',
       'cap recall export --harness <client> [--profile ID] [-o office.hcapsule] [--json]',
@@ -205,7 +206,6 @@ const helpSpecs: Record<string, CommandHelp> = {
       'History is plaintext. The receipt reports unreadable sources and partial sessions without message text.',
       'cap recall agentsview <chatgpt|gemini> <sessions.db> [--on-conflict keep-both] reads a local AgentsView 0.52.0 database across accounts, including archived chats.',
       'Use Left/Right in the source picker to change the web range, or F2 while searching. Enter starts collection.',
-      'Web collection uses your default Chrome, Chromium, Edge or Brave, or finds one installed locally. Use --safari for Safari sessions on a Mac.',
       'Selecting chatgpt or gemini opens a local browser job. Run cap setup --browser to find the extension folder. Import a .capchat file or use cap recall --web [--on-conflict keep-both] for manual previews. Web chats may lack dates.',
       'Use diagnose-web to check sidebar discovery only. Your browser downloads counts and scroll diagnostics without chat text, identifiers or URLs.',
       'Import an official ChatGPT or Google Takeout ZIP directly. Extracted conversation JSON, folders of numbered files, and Gemini Apps activity HTML (single turns) or JSON (prompts only) also work.'],
