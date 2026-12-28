@@ -37,7 +37,26 @@ When the user asks for a migration, run `cap.cmd sessions` in the source project
 
 On the receiver, run `cap.cmd load .\handoff.capsule codex --into .\restored` from the directory containing the copied file. Choose an unused destination. A Git delta instead needs the matching base commit. Use `--here` in an existing project or `--isolated-state` to keep the new session outside the active client profile. Read the printed receipt and use its PowerShell command to reopen the session. For Codex, set `CAPSULE_CODEX_BIN` to a trusted CLI executable if automatic discovery misses your installation.
 
-Windows may require Developer Mode for symbolic links. The receiving filesystem must support the project names. The separate `rebuild --sandbox` command needs Linux or macOS, including Linux in WSL2. The SSH bootstrap expects a POSIX shell on the remote machine.
+Windows may require Developer Mode for symbolic links. The receiving filesystem must support the project names. The SSH bootstrap expects a POSIX shell on the remote machine.
+
+### Optional native Windows rebuild
+
+Saving, loading and reopening sessions require no sandbox setup. A project can omit generated files and declare a command to rebuild them. Only when the user requests that rebuild, review the command and output paths in the restored `policy-manifest.json`. Run trusted projects only. The Windows SRT backend is alpha and requires a local NTFS workspace and Windows-compatible build tools.
+
+For a global Capsule installation, use the same npm prefix for the optional runtime. The one-time setup prompts for administrator approval, creates a local sandbox account and installs network filters. Obtain permission for those system changes first. Keep `--skip-profile-grant` to avoid sharing the user's tool directories and package manager configuration. A source checkout already has the pinned dependency and can use `node .\node_modules\@anthropic-ai\sandbox-runtime\dist\cli.js` in place of `srt.cmd`.
+
+```powershell
+npm.cmd install -g @anthropic-ai/sandbox-runtime@0.0.83
+srt.cmd windows-install --skip-profile-grant
+```
+
+Run the rebuild from a regular PowerShell session after setup. Use the recovery file for the restored project.
+
+```powershell
+cap.cmd rebuild --recovery .\restored\recovery.json --sandbox
+```
+
+Check for `verified` in `rebuild-verification.json` beside the receipt. Capsule never reruns a failed command outside the sandbox. An existing SRT profile grant is incompatible with this mode. Use a separate account without that grant. See [Windows isolation limits](docs/WORKSPACE-POLICY.md#windows-isolation-limits) before using a shared machine.
 
 ## Search history after setup
 

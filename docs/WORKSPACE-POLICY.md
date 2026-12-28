@@ -107,7 +107,15 @@ Restoring a capsule writes the contract into `recovery.json` (`policyManifest` p
 cap rebuild --recovery /path/to/restored/recovery.json --sandbox
 ```
 
-Capsule runs `argv` inside `srt` with read access scoped to the workspace, writes restricted to the declared cache paths, an empty credential environment, and network access disabled. It verifies lockfile digests both before and after execution, checks every output’s byte count and SHA-256, and writes the pass/fail verdict atomically to `rebuild-verification.json`.
+Capsule runs `argv` inside `srt`. It requests read access to the workspace, write access to the declared cache paths and an empty network allowlist. It verifies lockfile digests both before and after execution, checks every output’s byte count and SHA-256, and writes the pass/fail verdict atomically to `rebuild-verification.json`.
+
+### Windows isolation limits
+
+Use the [native Windows setup](../INSTALL.md#optional-native-windows-rebuild) on x64 or ARM64. Prefer a portable declaration such as `["node", "build.mjs"]` with a machine-wide runtime. Arguments are passed literally. Batch files need an explicit interpreter. A Linux executable path in a saved command still requires a compatible environment.
+
+Windows uses the alpha `srt-win` backend. The build runs as a dedicated local user with its own profile, a restricted token and a process job. SRT checks the Windows Filtering Platform rules before launch. Direct connections and proxy requests are restricted, but the filter does not cover every Windows service, including traffic sent on behalf of a process by the SMB client. The account can still read files already accessible to it and write to its own profile and publicly writable locations. Use trusted builds on a private machine.
+
+Capsule refuses an existing SRT profile read grant, grants literal output paths and rejects links along declared paths. For a missing single-file target it first creates an empty file so the parent directory stays read-only. Prefer a directory rule for tools that create temporary siblings or rename files into place. After the command, Capsule resets SRT and asks it to forget newly granted write paths. An interruption can leave permissions behind. Inspect `srt-win.exe user status` before removing a specific stale grant with `srt-win.exe acl forget <path>`. Other SRT sessions on the machine can read a retained write directory.
 
 ## Regression Coverage
 
