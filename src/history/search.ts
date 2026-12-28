@@ -121,8 +121,15 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
       if(found.length!==1)throw new Error(found.length?'Ambiguous session ID. Use a longer prefix.':'Session not found. Run cap history to list local IDs.');
       const owner=found[0];
       if(opts.branches){
+        const main=db.prepare('SELECT 1 FROM messages WHERE sid=? AND side=0 LIMIT 1').get(owner.id);
+        const emptyParent=!main && owner.harness==='pi-roam' && owner.source==='local' && hasLinks &&
+          db.prepare(`SELECT 1 FROM history_links l JOIN sessions c ON c.id=l.child
+            JOIN office_profiles p ON p.sid=l.parent JOIN office_profiles q ON q.sid=l.child AND q.profile=p.profile
+            WHERE l.parent=? AND c.source='local' AND c.harness='pi-roam' AND c.agent=0
+            AND NOT EXISTS (SELECT 1 FROM messages WHERE sid=l.parent)
+            AND EXISTS (SELECT 1 FROM messages WHERE sid=l.child AND side=1) LIMIT 1`).get(owner.id);
         if(owner.harness!=='pi' && owner.harness!=='pi-roam' || opts.harness && opts.harness!==owner.harness ||
-           !db.prepare('SELECT 1 FROM messages WHERE sid=? AND side=0 LIMIT 1').get(owner.id))
+           !main && !emptyParent)
           throw new Error('Use --branches with the main History ID of a Pi or Pi Roam conversation.');
         if(!hasLinks)throw new Error('Refresh branches with cap recall --local --harness '+owner.harness+'.');
         where('s.harness=?',owner.harness);

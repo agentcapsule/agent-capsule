@@ -34,12 +34,16 @@ export function roamHistorySource(env=process.env):Source{
           if(!side && result.partial)out.gaps.add('unsupported');
           return {messages:[...out.messages.values()],gaps:[...out.gaps]};
         }
-        const current=visible(result.current);
-        if(current.messages.length)yield {harness,id,profile,...current,...(project?{project}:{})};
+        const current={harness,id,profile,...visible(result.current),...(project?{project}:{})} as const;
+        let published=current.messages.length>0;
+        if(published)yield current;
         for(const {key,path} of result.branches){
           const side=visible(path,true);
-          if(side.messages.length)yield {harness,id:digest('roam-branch',id,String(key)),profile,
-            linkedParent:id,...side};
+          if(!side.messages.length)continue;
+          // Keep a zero-message parent only while a searchable fork needs
+          // its stable ID. Never borrow an inherited prompt from the fork.
+          if(!published){yield current;published=true;}
+          yield {harness,id:digest('roam-branch',id,String(key)),profile,linkedParent:id,...side};
         }
       }catch(error){
         yield {harness,id,reason:error instanceof SessionChangedError?'changed':'unreadable-session'};

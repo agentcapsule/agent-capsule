@@ -263,3 +263,32 @@ test('a broken alternate never publishes a prefix and old media does not prevent
   expect(searchHistory(['branch prompt 30'],{'include-internal':true},state).items).toHaveLength(0);
   expect(readFileSync(join(state,'history',main.path),'utf8')).not.toMatch(/private-media|incomplete branch/);
 });
+
+test('a fully omitted Roam main owns live branches without restoring a single main message',async()=>{
+  const {home,pis,worker,server}=fixture(),state=join(home,'.capsule');
+  const env={HOME:home,CAPSULE_PI_ROAM_HOME:pis};
+  const refresh=()=>collectHistory([],state,roamHistorySource(env));
+  const search=(opts={})=>searchHistory([],opts,state).items;
+  worker.fork();
+  worker.append(33,30,{kind:'pi.user',model:[{role:'user',content:'branch prompt 30',timestamp:Date.UTC(2026,1)}]});
+  await refresh();
+  const [main]=search(),[branch]=search({branches:main.id});
+  worker.append(40,10,{kind:'pi.context-edit',edits:[4,5,6,14,15,16,17].map(target=>({target,action:'omit'}))});
+  await refresh();
+  expect(search()).toEqual([]);
+  expect(search({branches:main.id})).toMatchObject([{id:branch.id,mainId:main.id,sidechain:true}]);
+  expect(search({session:main.id})).toEqual([]);
+  expect(search({'include-internal':true})).toMatchObject([{id:branch.id,mainId:main.id}]);
+  expect(search({session:branch.id}).map(m=>m.text)).toEqual(['branch prompt 30','branch answer 30']);
+  expect(()=>search({branches:branch.id})).toThrow('main History ID');
+  expect(searchHistory(['question sample'],{'include-internal':true},state).items).toEqual([]);
+  expect(historyStatus(state,new Date(),2026).annual?.clients['pi-roam']).toBeUndefined();
+  server.db.exec('UPDATE "pi.sessions.store:pi.sessions.agents" SET busy=1');
+  await refresh();
+  expect(search({branches:main.id})).toMatchObject([{id:branch.id,mainId:main.id,retained:true}]);
+  server.db.exec(`UPDATE "pi.sessions.store:pi.sessions.agents" SET busy=0;
+    UPDATE "pi.sessions.store:pi.sessions.conversations" SET archived=1 WHERE conversation='30'`);
+  await refresh();
+  expect(search({'include-internal':true})).toEqual([]);
+  expect(()=>search({branches:main.id})).toThrow('not found');
+});
