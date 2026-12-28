@@ -103,6 +103,8 @@ cap recall --harness chatgpt,gemini
 
 首次收集侧栏可见的会话，以后只保存新增或变化的内容。想选网站或时间范围，运行 `cap recall`。`cap recall --local` 不会打开浏览器。
 
+**遇到限流时**，Cap 先收集其他网站，等待后自动续收，每站最多重试两次。若需等待超过一小时或重试后仍受限，按提示用相同范围再收集。首次收集量大时，建议用官方 ZIP。
+
 ### 从官方 ZIP 导入
 
 从 [ChatGPT 数据控制](https://chatgpt.com/#settings/DataControls) 或 [Google Takeout](https://takeout.google.com/)（我的活动 → Gemini 应用）下载 ZIP。在下载目录运行以下命令，把 `export.zip` 换成实际文件名，无需解压。

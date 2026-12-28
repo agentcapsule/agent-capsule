@@ -1,14 +1,13 @@
 import {captureChat, readChat, listChats} from "./capture.js";
+import {guarded, cooldown, limitNotice} from "./limits.js";
+import {sitePace, pacedRead, waitUntil} from "./pacing.js";
+import {t} from "./controls.js";
 
 const field = id => document.getElementById(id);
 const sourceId = Number(location.hash.slice(1));
 const status = text => field("status").textContent = text;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-let stopped = false, temporary, borrowed;
-async function inject(tabId, func, args = []) {
-  const [frame] = await chrome.scripting.executeScript({target: {tabId}, func, args});
-  return frame.result;
-}
+let stopped = false, temporary, borrowed, controller;
 
 async function closeTemporary() {
   if (temporary === undefined) return;
@@ -24,8 +23,13 @@ async function release() {
   await chrome.permissions.remove(access).catch(() => {});
 }
 
-window.addEventListener("pagehide", () => {
+function stop() {
   stopped = true;
+  controller?.abort();
+}
+
+window.addEventListener("pagehide", () => {
+  stop();
   closeTemporary();
   release();
 });
@@ -48,7 +52,8 @@ async function readSelection(item) {
         return;
       }
       if (state.status !== "complete") continue;
-      const data = await inject(tab.id, captureChat, [item.url]);
+      const data = await guarded(tab.id, captureChat, [item.url]);
+      if (data?.error === "rateLimited") return data;
       if (!data || data.error === "page" || data.error === "size") return;
       if (data.error) { previous = undefined; continue; }
       const snapshot = JSON.stringify(data);
@@ -127,8 +132,10 @@ function preview(title, data) {
   field("previews").append(item);
 }
 
-async function collect(site, chosen) {
+async function collect(site, client, chosen) {
   stopped = false;
+  controller = new AbortController();
+  const pace = sitePace();
   resetPreview();
   field("selection").disabled = true;
   field("stop").hidden = false;
@@ -144,12 +151,26 @@ async function collect(site, chosen) {
       }
     }
     const chats = [];
+    let notice = "";
     let bytes = 0, skipped = 0;
     for (const item of chosen) {
       if (stopped) break;
-      status("Reading " + (chats.length + skipped + 1) + " of " + chosen.length + "…");
-      const data = await readSelection(item).catch(() => null);
+      let data;
+      while (!stopped) {
+        data = await pacedRead(client, pace, controller.signal,
+          next => status(t("Next chat after ", "下一条读取时间 ") + new Date(next).toLocaleTimeString()),
+          () => {
+            status("Reading " + (chats.length + skipped + 1) + " of " + chosen.length + "…");
+            return readSelection(item);
+          });
+        if (stopped || data?.error !== "rateLimited") break;
+        const until = pace.retry(client, data);
+        if (!until) break;
+        status(t("Site paused. Resuming after ", "网站限流，将在此时间后自动继续 ") + new Date(until).toLocaleTimeString());
+        await waitUntil(until, controller.signal);
+      }
       if (stopped) break;
+      if (data?.error === "rateLimited") { notice = limitNotice(client,data,t); break; }
       if (!data?.messages) { skipped++; continue; }
       const size = new Blob([JSON.stringify(data)]).size;
       if (bytes + size > 64 * 1024 * 1024 - 1024) { skipped++; continue; }
@@ -159,7 +180,7 @@ async function collect(site, chosen) {
     }
     const unread = chosen.length - chats.length - skipped;
     status(chats.length + " ready · " + skipped + " skipped · " + unread + " unread" +
-      (skipped ? ". Try skipped chats individually after they finish loading." : ""));
+      (notice ? ". " + notice : skipped ? ". Try skipped chats individually after they finish loading." : ""));
     if (!chats.length) return;
     const file = new Blob([JSON.stringify({format: "capsule.browser.batch.v1", chats})], {type: "application/octet-stream"});
     const save = field("save");
@@ -178,7 +199,10 @@ async function collect(site, chosen) {
 }
 
 async function choose() {
-  const {site, items} = await inject(sourceId, listChats);
+  const client = (await chrome.tabs.get(sourceId)).url.startsWith("https://chatgpt.com/") ? "chatgpt" : "gemini";
+  const result = cooldown(client) || await guarded(sourceId, listChats);
+  if (result?.error === "rateLimited") return status(limitNotice(client,result,t));
+  const {site, items} = result;
   if (!items.length) return status("No chats found. Open a saved chat and expand the sidebar first.");
   field("title").textContent = site.includes("chatgpt") ? "Choose ChatGPT chats" : "Choose Gemini chats";
   const all = field("all");
@@ -201,8 +225,8 @@ async function choose() {
     field("read").disabled = count === 0;
     field("read").textContent = "Preview selected (" + count + ")";
   };
-  field("stop").onclick = () => { stopped = true; };
-  field("read").onclick = () => collect(site, selected()).catch(() => status("Unable to read chats. Check Chrome site access."));
+  field("stop").onclick = stop;
+  field("read").onclick = () => collect(site, client, selected()).catch(() => status("Unable to read chats. Check Chrome site access."));
   field("selection").hidden = false;
   status("");
 }

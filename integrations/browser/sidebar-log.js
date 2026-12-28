@@ -9,13 +9,19 @@ export function sidebarLog(version, mode) {
   const browser = navigator.userAgent.includes("Edg/") ? "Edge" : navigator.brave ? "Brave" : "Chromium";
   const report = {format:"capsule.sidebar.v1", browser, version:release(version),
     registered:release(chrome.runtime.getManifest().version),mode,sites};
+  let entry;
   function begin(site) {
-    const entry = {site, startMs:elapsed(), found:0, reason:"scanning", samples:[]};
-    sites.push(entry);
+    // A paused scan can resume after a different site has finished.
+    entry = sites.find(row => row.site === site);
+    if (!entry) {
+      entry = {site, startMs:elapsed(), samples:[]};
+      sites.push(entry);
+    }
+    entry.reason = "scanning";
+    entry.found = 0;
     return entry;
   }
   function sample(data,found) {
-    const entry = sites.at(-1);
     if (!entry || !data || entry.reason !== "scanning") return;
     const point = {ms:elapsed(),found:count(found)};
     for (const name of ["links","hidden","recognized","otherAccount","mounted","areas","quiet","width","viewport"])
@@ -29,10 +35,9 @@ export function sidebarLog(version, mode) {
     entry.samples.push(point);
   }
   function finish(reason,found) {
-    const entry = sites.at(-1);
     entry.endMs=elapsed();
     if (found!==undefined) entry.found=count(found);
-    entry.reason=["settled","sidebar","stalled","limit","verification","stopped","timeout"].includes(reason)
+    entry.reason=["settled","sidebar","stalled","limit","verification","rateLimited","stopped","timeout"].includes(reason)
       ? reason : "unavailable";
   }
   function download() {
