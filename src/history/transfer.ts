@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {closeSync,constants,createReadStream,createWriteStream,lstatSync,mkdirSync,openSync,statfsSync,unlinkSync,writeFileSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
 import {pipeline} from 'node:stream/promises';
@@ -16,14 +16,14 @@ import type {DatabaseSync} from '../sqlite.ts';
 import {webImportHint,webLines,type WebCoverage} from './web-coverage.ts';
 import {historyFrames} from './frames.ts';
 import {digest} from './messages.ts';
-import {readHistory,type SourceResult} from './read.ts';
+import {readHistory,type Session,type SourceResult} from './read.ts';
 import {receiveHistory} from './ssh.ts';
 import {readAgentsView} from './agentsview.ts';
 import {browserChats,previewLimit} from './browser.ts';
 import {readWebFiles,type WebClient} from './web.ts';
 import {officeSource} from './office/local.ts';
 import {officeArchive} from './office/archive.ts';
-import {acceptsWebFile,historyReaders,isProfileClient,officeName,isOfficeSelector,isWebClient} from './clients.ts';
+import {acceptsWebFile,historyReaders,isOfficeClient,isProfileClient,officeName,isOfficeSelector,isWebClient} from './clients.ts';
 import {officeFile} from './office/file.ts';
 
 const suffix='.hcapsule';
@@ -42,6 +42,15 @@ function deviceId(home:string){
   const bytes=readObservation(file,32,true);
   if(!bytes)throw new Error('Invalid history device identifier');
   return bytes.toString('hex');
+}
+
+// Indexed copies lack local project labels and can have a different field order.
+// Compare the portable transcript without retaining message bodies across sessions.
+function officeVersion(session:Session){
+  const hash=createHash('sha256');
+  hash.update(JSON.stringify([session.harness,session.profile,[...session.gaps].sort()]));
+  for(const {id,role,time,text} of session.messages)hash.update(JSON.stringify([id,role,time,text]));
+  return hash.digest('hex');
 }
 
 export async function exportHistory(path:string|undefined,workspace:string,home=capsuleHome(),env=process.env,index=false,scope='all',profile?:unknown){
@@ -66,39 +75,38 @@ export async function exportHistory(path:string|undefined,workspace:string,home=
   const web:WebCoverage={};
   let sessions=0,partial=0,skipped=0,messages=0;
   const accounts=new Map<string,Set<string>>();
-  function track(harness:string,profile:string){
-    const ids=accounts.get(harness)??new Set<string>();
-    ids.add(profile);
-    accounts.set(harness,ids);
+  const officeVersions=new Map<string,string>();
+  function include(result:SourceResult){
+    if('reason' in result){skipped++;return true;}
+    if(isOfficeClient(result.harness)){
+      const version=officeVersion(result),previous=officeVersions.get(result.id);
+      if(previous===version)return false;
+      if(previous!==undefined)throw new Error('Multiple versions of one office session. Export a single version before transferring.');
+      officeVersions.set(result.id,version);
+      const ids=accounts.get(result.harness)??new Set<string>();
+      ids.add(result.profile);
+      accounts.set(result.harness,ids);
+    }
+    sessions++;messages+=result.messages.length;
+    if(result.gaps.length)partial++;
+    return true;
   }
   function* indexed(db?:DatabaseSync){
     yield* webSnapshot(home,selected.web,db,web);
-    if(indexedOffices.length)for(const session of officeArchive(home,indexedOffices,profileId,db,fresh)){
-      track(session.harness,session.profile);
-      yield session;
-    }
+    if(indexedOffices.length)yield* officeArchive(home,indexedOffices,profileId,db,fresh);
   }
   function* local(accept?:(row:SourceResult)=>void,db?:DatabaseSync){
-    // Indexed rows retain their original identity. Only freshly scanned
-    // native sessions go through the local writer.
-    for(const result of indexed(db)){
-      sessions++;messages+=result.messages.length;
-      if(result.gaps.length)partial++;
-      yield result;
-    }
+    for(const result of indexed(db))if(include(result))yield result;
     function* scan(){
       yield* readHistory(env,workspace,undefined,selected.native);
       yield* desktop.read();
     }
     for(const result of scan()){
-      if('reason' in result)skipped++;
-      else {
-        if(isProfileClient(result.harness))track(result.harness,result.profile);
-        sessions++;messages+=result.messages.length;
-        if(result.gaps.length)partial++;
-      }
+      // --index still needs every local observation, even if an imported
+      // copy already supplied the one permitted archive entry for this ID.
+      const emit=include(result);
       accept?.(result);
-      yield result;
+      if(emit)yield result;
     }
   }
   function* bounded(accept?:(row:SourceResult)=>void,db?:DatabaseSync){

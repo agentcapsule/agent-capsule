@@ -3,7 +3,7 @@ import {gunzipSync} from 'node:zlib';
 import {importHistory} from '../src/history/transfer.ts';
 import {receiveHistory} from '../src/history/ssh.ts';
 import {spawnSync} from 'node:child_process';
-import {mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from '../src/sqlite.ts';
@@ -518,6 +518,40 @@ test('all local accounts export by default and explicit profile exports stay nar
   rmSync(file);
   expect(cli(...args,'--profile',ids[1])).toMatchObject({sessions:1,messages:1});
   expect(gunzipSync(readFileSync(file)).toString()).not.toContain('预算');
+});
+
+test('office re-export writes overlapping imported and local sessions once while refreshing both accounts',async()=>{
+  buddy();
+  const first=join(root,'first.hcapsule');
+  cli('recall','export','-o',first);
+  home=join(root,'second-device');
+  expect(cli('recall','import',first).imported).toBe(2);
+  for(const mode of [[],['--index'],['--harness','workbuddy']]){
+    const file=join(root,'copy-'+mode.length+'.hcapsule');
+    const result=cli('recall','export',...mode,'-o',file);
+    const receiver=join(root,'receiver-'+mode.length);
+    expect(await importHistory(file,false,receiver)).toMatchObject({imported:2,duplicates:0});
+    expect(result).toMatchObject({sessions:2,messages:4,partial:1,officeAccounts:{workbuddy:2}});
+    expect(searchHistory(['other two'],{},receiver).items).toHaveLength(1);
+    expect(searchHistory(['预算'],{},receiver).items).toHaveLength(2);
+    if(mode.includes('--index'))expect(result.history.sources[0].clients.workbuddy).toMatchObject({sessions:2,accounts:2});
+  }
+});
+
+test('office re-export refuses different versions of one session without leaving a broken archive',()=>{
+  const {path}=buddy();
+  const first=join(root,'first.hcapsule'),copy=join(root,'copy.hcapsule');
+  cli('recall','export','-o',first);
+  home=join(root,'second-device');
+  cli('recall','import',first);
+  writeFileSync(path,readFileSync(path,'utf8').replace('答复','修订'));
+  for(const mode of [[],['--index']]){
+    const result=run('recall','export',...mode,'-o',copy);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Multiple versions of one office session');
+    expect(existsSync(copy)).toBe(false);
+  }
+  expect(find('答复',{role:'assistant'})).toHaveLength(1);
 });
 
 test('a partial QwenWork refresh cannot erase a known conversation or mix different log owners',()=>{

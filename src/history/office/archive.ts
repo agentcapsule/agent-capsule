@@ -34,7 +34,6 @@ export function* officeArchive(home:string,selectors:OfficeSelector[],profileId?
     }
     const rows=db.prepare('SELECT s.id,s.path,s.source,s.sha,s.gaps,p.profile,p.native_id FROM sessions s '+
       'LEFT JOIN office_profiles p ON p.sid=s.id WHERE s.harness=? AND s.agent=0 ORDER BY s.id');
-    const emitted=new Set<string>();
     const clients=new Set<OfficeClient>();
     for(const selector of selectors){
       if(selector==='doubao')for(const client of doubaoClients)clients.add(client);
@@ -65,8 +64,6 @@ export function* officeArchive(home:string,selectors:OfficeSelector[],profileId?
           if(sidechain || !['user','assistant'].includes(role) || officeTime(time)!==time || !text || typeof text!=='string')invalid();
           messages.push({id:hash(id),role,time,text});
         }
-        if(emitted.has(id))throw new Error('Multiple versions of one office session. Export a single version before transferring.');
-        emitted.add(id);
         yield {harness,id,profile,messages,gaps:flags};
       }
     }
