@@ -23,15 +23,18 @@ export interface GraphDelta {
   root: string; base?: string; size: number; added: Set<string>; roles: RoleDetails;
 }
 export type SealReader = Pick<SqlSealReader, 'hasCopy'|'graph'|'role'|'inheritedRoleIds'|'fileVerified'|'filesVerified'|'path'|'audit'>;
-function fileStamp(path: string): string {
-  const s = statSync(path, { bigint: true });
+function fileStamp(path: string, byHandle=false): string {
+  const s = byHandle ? statForHandle(path) : statSync(path, { bigint: true });
   return [s.dev, s.ino, s.size, s.ctimeNs, s.mtimeNs, s.mode].join('/');
 }
 const database = (root: string) => join(root, '.graph-v1.sqlite');
+// On Windows Server 2025, Node 22.13 stat(path).dev can disagree with Bun.
+// Both runtimes report the same volume ID for an open handle.
+const databaseStamp = (root:string) => fileStamp(database(root),true);
 const marker = (root: string) => join(root, '.graph-v1.stamp');
 type CachedReader = SealReader & { close():void };
 type ReadSql = <T>(query:(reader:SqlSealReader)=>T)=>T;
-const connections = new Map<string, { stamp:string; sql:CachedReader; revision:string; view:SealReader; journal?:Journal }>();
+const connections = new Map<string, { stamp:string; baseStamp:string; sql:CachedReader; revision:string; view:SealReader; journal?:Journal }>();
 const localFlushes = new Map<string,{epoch:string; digest:string}>();
 function rememberFlush(root:string, epoch:string, digest:string) {
   if (localFlushes.size>=16) localFlushes.delete(localFlushes.keys().next().value!);
@@ -195,7 +198,7 @@ function openSql(root:string,expectedStamp?:string) {
   const db=new DatabaseSync(database(root));
   try {
     db.exec('PRAGMA busy_timeout=30000; PRAGMA query_only=ON');
-    if (expectedStamp && fileStamp(database(root))!==expectedStamp) throw new Error('Graph seal changed during read');
+    if (expectedStamp && databaseStamp(root)!==expectedStamp) throw new Error('Graph seal changed during read');
     return new SqlSealReader(db);
   } catch(error) {db.close();throw error;}
 }
@@ -213,7 +216,7 @@ function windowsReader(root:string, stamp:string):CachedReader {
   }
   function read<T>(query:(reader:SqlSealReader)=>T):T {
     if (active) return query(active);
-    const current=fileStamp(database(root));
+    const current=databaseStamp(root);
     if (current!==stamp) {
       // Consolidation can append to the same database between pages. Only
       // resume if its new stamp is authenticated and the file identity agrees.
@@ -260,7 +263,21 @@ function hashFile(path: string) {
 
 export function readSeal(root: string): SealReader | undefined {
   try {
-    const stamp = fileStamp(database(root));
+    const stamp=databaseStamp(root);
+    const view=readStampedSeal(root,stamp,stamp);
+    if (view || process.platform!=='win32') return view;
+    // Accept an older path-based marker only if it matches the complete
+    // legacy stat and the handle agrees on every field except the volume ID.
+    const legacy=fileStamp(database(root));
+    if (legacy!==stamp && legacy.slice(legacy.indexOf('/'))===stamp.slice(stamp.indexOf('/')))
+      return readStampedSeal(root,stamp,legacy);
+  } catch(error) {
+    if ((error as NodeJS.ErrnoException).code!=='ENOENT') throw error;
+  }
+}
+
+function readStampedSeal(root:string,stamp:string,baseStamp:string):SealReader|undefined {
+  try {
     let digest:string|undefined, epoch:string|undefined;
     const fd=openSync(marker(root),constants.O_RDONLY|(constants.O_NOFOLLOW ?? 0));
     try {
@@ -284,7 +301,7 @@ export function readSeal(root: string): SealReader | undefined {
         if (alias.dev!==st.dev || alias.ino!==st.ino) return;
       } else {
         const [expected, legacyDigest, extra]=prefix.toString('utf8').split('\n');
-        if (expected!==stamp || extra!==undefined) return;
+        if (expected!==baseStamp || extra!==undefined) return;
         if (legacyDigest?.startsWith('journal1/')) {
           epoch=legacyDigest.slice(9);
           if (!/^[a-f0-9]{32}$/.test(epoch)) return;
@@ -295,12 +312,12 @@ export function readSeal(root: string): SealReader | undefined {
       }
     } finally {closeSync(fd);}
     const file=epoch ? journalPath(root,epoch) : digest ? join(root,tailName+'.'+digest) : undefined;
-    const key=stamp+'/'+(epoch ?? digest)+'/';
-    const revision=file ? key+fileStamp(file) : stamp;
+    const key=baseStamp+'/'+(epoch ?? digest)+'/';
+    const revision=file ? key+fileStamp(file) : baseStamp;
     const cached=connections.get(root);
-    if (cached?.revision===revision && (!cached.journal || journalStillEndsAt(root,cached.journal))) return cached.view;
-    const journal=epoch ? readJournal(root,epoch,stamp) : undefined;
-    const tail=journal ? journal.tail : file ? loadTail(file,stamp,digest!) : undefined;
+    if (cached?.stamp===stamp && cached.revision===revision && (!cached.journal || journalStillEndsAt(root,cached.journal))) return cached.view;
+    const journal=epoch ? readJournal(root,epoch,baseStamp) : undefined;
+    const tail=journal ? journal.tail : file ? loadTail(file,baseStamp,digest!) : undefined;
     if (file && revision!==key+fileStamp(file)) return;
     let sql=cached?.stamp===stamp ? cached.sql : undefined;
     if (!sql) {
@@ -309,7 +326,7 @@ export function readSeal(root: string): SealReader | undefined {
     }
     const view=tail ? new TailReader(sql,tail,(journal?.digest ?? digest)!,fileStamp) : sql;
     if (!cached && connections.size>=16) evict(connections.keys().next().value!);
-    connections.set(root,{stamp,revision,sql,view,journal});
+    connections.set(root,{stamp,baseStamp,revision,sql,view,journal});
     return view;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code==='ENOENT' || (error instanceof Error && /^(Graph tail|Invalid graph tail)/.test(error.message))) return;
@@ -405,7 +422,8 @@ export function sealDelta(root: string, delta: GraphDelta, source: (id: string)=
     const journal=valid ? connections.get(root)?.journal : undefined;
     const previous=!journal && valid instanceof TailReader ? valid.digest : undefined;
     if (valid && delta.base) {
-      const stamp=fileStamp(database(root));
+      // Keep a journal's original base stamp until consolidation replaces its marker.
+      const stamp=journal ? connections.get(root)!.baseStamp : databaseStamp(root);
       const body=encodeTail(stamp,tail,delta,source,fileStamp,id=>valid.hasCopy(id));
       if (body && journal && appendJournal(root,journal,body)) {
         rememberFlush(root,journal.epoch,createHash('sha256').update(body).digest('hex'));
@@ -443,7 +461,7 @@ export function sealDelta(root: string, delta: GraphDelta, source: (id: string)=
       db.prepare('INSERT INTO roots VALUES(?,?,?)').run(delta.root,delta.base??null,delta.size);
       db.exec('COMMIT');
     } finally { db.close(); }
-    const stamp=fileStamp(database(root));
+    const stamp=databaseStamp(root);
     // Bound the two-MiB reservation to at most 1/16 of the verified database.
     const epoch=statSync(database(root)).size>=32*1024*1024 ? createJournal(root) : undefined;
     publishStamp(root,epoch ? stamp+'\njournal1/'+epoch : stamp,!!(epoch || tail || journal));
