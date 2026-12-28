@@ -10,6 +10,7 @@ import {appendJournal,createJournal,flushJournal,journalPath,journalStillEndsAt,
 import {encodeTail, loadTail, tailName, TailReader, writeTail, type Tail} from './graph-tail.ts';
 import {statForHandle} from './session-io.ts';
 import { DatabaseSync, sqliteBlob } from './sqlite.ts';
+import {onStoreIdle} from './store-activity.ts';
 
 export interface VerifiedGraph {
   readonly root: string;
@@ -28,18 +29,23 @@ function fileStamp(path: string): string {
 }
 const database = (root: string) => join(root, '.graph-v1.sqlite');
 const marker = (root: string) => join(root, '.graph-v1.stamp');
-const connections = new Map<string, { stamp:string; sql:SqlSealReader; revision:string; view:SealReader; journal?:Journal }>();
+type CachedReader = SealReader & { close():void };
+type ReadSql = <T>(query:(reader:SqlSealReader)=>T)=>T;
+const connections = new Map<string, { stamp:string; sql:CachedReader; revision:string; view:SealReader; journal?:Journal }>();
 const localFlushes = new Map<string,{epoch:string; digest:string}>();
 function rememberFlush(root:string, epoch:string, digest:string) {
   if (localFlushes.size>=16) localFlushes.delete(localFlushes.keys().next().value!);
   localFlushes.set(root,{epoch,digest});
 }
 const hierarchy = 'WITH RECURSIVE chain(id) AS (SELECT ? UNION ALL SELECT g.base FROM roots g JOIN chain c ON c.id=g.id WHERE g.base IS NOT NULL)';
-// Only the owner of a disposable store or exclusive maintenance can end all
-// reads. Ordinary cache eviction must leave streaming graph iterators alive.
-export function closeGraphSeal(root: string) {
-  connections.get(root)?.sql.close();
+// POSIX iterators can keep using an unlinked database. Windows graph views
+// borrow a connection per page, so eviction can release the handle immediately.
+function evict(root:string,exclusive=false) {
+  if (exclusive || process.platform==='win32') connections.get(root)?.sql.close();
   connections.delete(root);
+}
+export function closeGraphSeal(root: string) {
+  evict(root,true);
   localFlushes.delete(root);
 }
 function tailFiles(root:string):string[] {
@@ -55,11 +61,8 @@ export function graphSealBytes(root: string) {
   return size;
 }
 export function discardGraphSeal(root: string, exclusive=false) {
-  if (exclusive) closeGraphSeal(root);
-  else {
-    connections.delete(root);
-    localFlushes.delete(root);
-  }
+  evict(root,exclusive);
+  localFlushes.delete(root);
   rmSync(marker(root), { force: true });
   for (const file of tailFiles(root)) rmSync(join(root,file),{force:true});
   for (const suffix of ['', '-journal', '-shm', '-wal']) rmSync(database(root) + suffix, { force: true });
@@ -120,29 +123,32 @@ class SqlSealReader {
     for (const row of query.all(base, kind, ...ids)) result.add(String(row.id));
     return result;
   }
-  graph(root: string): VerifiedGraph | undefined {
+  graph(root: string, read:ReadSql=query=>query(this)): VerifiedGraph | undefined {
     const result = this.size.get(root);
     if (!result) return;
-    const reader = this;
-    return { root, size: Number(result.count), has(id) { return !!reader.member.get(root,id); },
+    return { root, size: Number(result.count), has(id) { return read(r=>!!r.member.get(root,id)); },
       *ids(base) {
         if (base === root) return;
-        const inherited = base && reader.ancestor.get(root, base);
-        const other = !inherited && base ? reader.graph(base) : undefined;
+        const exclude = base && read(r=>!r.ancestor.get(root,base) && r.size.get(base)) ? base : undefined;
         let current: string | undefined = root;
         while (current && current !== base) {
+          const head:string=current;
           let cursor = '';
           while (true) {
-            // End the SQLite statement before yielding network backpressure.
-            const page = reader.page.all(current,cursor);
-            if (!page.length) break;
-            for (const row of page) {
-              cursor=String(row.id);
-              if (!other?.has(cursor)) yield cursor;
-            }
-            if (page.length < 256) break;
+            // Finish all SQL work for a page before yielding to the network.
+            const page = read(r=>{
+              const rows=r.page.all(head,cursor);
+              const ids:string[]=[];
+              for (const row of rows) {
+                cursor=String(row.id);
+                if (!exclude || !r.member.get(exclude,cursor)) ids.push(cursor);
+              }
+              return {ids,more:rows.length===256};
+            });
+            yield* page.ids;
+            if (!page.more) break;
           }
-          current = reader.lineage.get(current)?.base as string | undefined;
+          current = read(r=>r.lineage.get(head)?.base as string | undefined);
         }
       } };
   }
@@ -183,6 +189,58 @@ class SqlSealReader {
     } finally { closeSync(fd); rmSync(temp, { force:true }); }
     return loose;
   }
+}
+
+function openSql(root:string,expectedStamp?:string) {
+  const db=new DatabaseSync(database(root));
+  try {
+    db.exec('PRAGMA busy_timeout=30000; PRAGMA query_only=ON');
+    if (expectedStamp && fileStamp(database(root))!==expectedStamp) throw new Error('Graph seal changed during read');
+    return new SqlSealReader(db);
+  } catch(error) {db.close();throw error;}
+}
+
+// A graph or a capture predicate can outlive its store operation. Cache the
+// view, but only keep the Windows SQLite handle while an operation owns it.
+function windowsReader(root:string, stamp:string):CachedReader {
+  let active:SqlSealReader|undefined, unsubscribe:(()=>void)|undefined;
+  function close() {
+    unsubscribe?.();
+    unsubscribe=undefined;
+    const reader=active;
+    active=undefined;
+    reader?.close();
+  }
+  function read<T>(query:(reader:SqlSealReader)=>T):T {
+    if (active) return query(active);
+    const current=fileStamp(database(root));
+    if (current!==stamp) {
+      // Consolidation can append to the same database between pages. Only
+      // resume if its new stamp is authenticated and the file identity agrees.
+      const [dev,ino]=stamp.split('/');
+      if (!current.startsWith(dev+'/'+ino+'/') || !readSeal(root) || connections.get(root)?.stamp!==current)
+        throw new Error('Graph seal changed during read');
+    }
+    const reader=openSql(root,current);
+    // An evicted view must not pin a handle that discardGraphSeal cannot find.
+    if (connections.get(root)?.sql===view && (unsubscribe=onStoreIdle(root,close))) {
+      active=reader;
+      return query(reader);
+    }
+    try {return query(reader);}
+    finally {reader.close();}
+  }
+  const view:CachedReader={close,
+    graph:id=>read(r=>r.graph(id,read)),
+    hasCopy:id=>read(r=>r.hasCopy(id)),
+    fileVerified:id=>read(r=>r.fileVerified(id)),
+    filesVerified:ids=>read(r=>r.filesVerified(ids)),
+    role:(base,kind,id)=>read(r=>r.role(base,kind,id)),
+    inheritedRoleIds:(base,kind,ids)=>read(r=>r.inheritedRoleIds(base,kind,ids)),
+    path:(id,loose)=>read(r=>r.path(id,loose)),
+    audit:()=>read(r=>r.audit()),
+  };
+  return view;
 }
 
 function stream(path: string, consume: (part: Buffer) => void) {
@@ -246,14 +304,11 @@ export function readSeal(root: string): SealReader | undefined {
     if (file && revision!==key+fileStamp(file)) return;
     let sql=cached?.stamp===stamp ? cached.sql : undefined;
     if (!sql) {
-      const db=new DatabaseSync(database(root));
-      try {
-        db.exec('PRAGMA busy_timeout=30000; PRAGMA query_only=ON');
-        sql=new SqlSealReader(db);
-      } catch(error) {db.close();throw error;}
+      if (cached) evict(root);
+      sql=process.platform==='win32' ? windowsReader(root,stamp) : openSql(root);
     }
     const view=tail ? new TailReader(sql,tail,(journal?.digest ?? digest)!,fileStamp) : sql;
-    if (!cached && connections.size>=16) connections.delete(connections.keys().next().value!);
+    if (!cached && connections.size>=16) evict(connections.keys().next().value!);
     connections.set(root,{stamp,revision,sql,view,journal});
     return view;
   } catch (error) {
