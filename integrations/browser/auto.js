@@ -371,8 +371,8 @@ function dateCoverage(run, service, total, dated, days, activity = 0) {
   link.textContent = chat ? t("Get dated chats from ChatGPT · Export data ↗", "从 ChatGPT 导出带日期的记录 ↗") :
     t("Google Takeout · My Activity → Gemini Apps ↗", "Google Takeout · 我的活动 → Gemini 应用 ↗");
   const hint = document.createElement("small");
-  hint.textContent = t("To import later, run cap recall, choose ZIP · ",
-    "稍后导入可运行 cap recall，选择 ZIP · ") + service.name + t(" and drop the file.", " 并拖入文件。");
+  hint.textContent = t("To import later, give your agent the ",
+    "稍后可以把 ") + service.name + t(" ZIP file.", " 的 ZIP 文件交给 Agent 导入。");
   box.append(note,link,hint);
   run.missing.set(service,[note,link,hint]);
 }
@@ -411,8 +411,8 @@ function offerExports(run) {
       input.value = "";
       if (!file || button.disabled) return;
       if (!/\.zip$/i.test(file.name) || !file.size || file.size > 256 * 1024 ** 2) {
-        result.textContent = t("Choose a ZIP up to 256 MiB. Use cap recall for larger files.",
-          "请选择 256 MiB 以内的 ZIP。更大的文件可通过 cap recall 导入。");
+        result.textContent = t("Choose a ZIP up to 256 MiB. Ask your agent to import larger files.",
+          "请选择 256 MiB 以内的 ZIP。更大的文件可让 Agent 导入。");
         return;
       }
       clearTimeout(timer);
@@ -433,8 +433,8 @@ function offerExports(run) {
           label.remove();
         }
       } catch {
-        result.textContent = t("Import not confirmed. Check the ZIP and service or retry in cap recall.",
-          "未能确认导入。请检查导出文件和网站，或通过 cap recall 重试。");
+        result.textContent = t("Import not confirmed. Check the ZIP and service or ask your agent to retry.",
+          "未能确认导入。请检查导出文件和网站，或让 Agent 重试。");
       } finally {
         for (const action of box.querySelectorAll("button")) action.disabled = false;
         if (box.isConnected) timer = setTimeout(close, 300000);
@@ -456,16 +456,15 @@ function offerExports(run) {
       const result = await run.receiver.pack();
       if (!result.file?.endsWith(".hcapsule") || !result.bytes) throw new Error();
       const saved = document.createElement("small"), path = document.createElement("code");
-      saved.textContent = t("Saved locally. Transfer privately and open on the other device with cap recall import.",
-        "已保存到本机。请安全传递文件，在另一台设备使用 cap recall import 导入。");
+      saved.textContent = t("Saved locally. Transfer privately and ask the agent on your other device to import it.",
+        "已保存到本机。请安全传递文件，让另一台设备上的 Agent 导入。");
       path.textContent = result.file;
       field("dates").append(saved,path);
       await close();
     } catch {
       pack.textContent = t("Retry .hcapsule", "重新保存 .hcapsule");
-      note.textContent = t("Save not confirmed. Check local History and disk space. You can also run ",
-        "未能确认保存。请检查本机历史与磁盘空间。也可运行 ") +
-        "cap recall export --harness " + run.receiver.sites.join(",") + " -o web.hcapsule";
+      note.textContent = t("Save not confirmed. Check free space or ask your agent to export the collected chats.",
+        "未能确认保存。请检查磁盘空间，或让 Agent 导出已收集的聊天。");
       for (const action of box.querySelectorAll("button")) action.disabled = false;
       timer = setTimeout(close, 300000);
     }
@@ -781,8 +780,8 @@ async function start(launch, receiver) {
     if (direct && !receiver) {
       const ready = await native({format:"capsule.browser.ping.v1"}).catch(() => null);
       if (!ready?.ready) {
-        field("setup").open = true;
-        state(t("Connect Cap first or choose file mode.", "请先连接本机 Cap，或选择自动打包带走。"));
+        field("setup").open = false;
+        state(t("Ask your agent for a new web collection link or choose file mode.", "请让 Agent 生成网页收集链接，或选择自动打包带走。"));
         return;
       }
     }
@@ -986,7 +985,7 @@ if (sourceId === "recall") {
       }
     }
   } catch {
-    info.textContent = t("Could not connect. Run cap recall again.", "连接已失效，请重新运行 cap recall。");
+    info.textContent = t("Return to your chat and ask for a new web collection link.", "连接已过期，请回到刚才的聊天让 Agent 重新生成网页收集链接。");
   }
 } else if (nonce) {
   const launch = JSON.parse(localStorage.getItem("capsule.launch") || "null");

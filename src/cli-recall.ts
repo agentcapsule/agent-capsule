@@ -68,13 +68,17 @@ export async function selectRecallSources({hosts,incomplete}:HostList,view:Displ
   const label=chinese?'网页范围':'Web range';
   let range:WebRange=fixedRange??'since';
   function selection(numbers:Iterable<number>){
-    const result=recallSelection(choices,numbers);
-    return {...result,range:hasBrowser(result.readers)?range:undefined};
+    const picked=[...numbers];
+    const result=recallSelection(choices,picked);
+    return {...result,implicit:!picked.length,range:hasBrowser(result.readers)?range:undefined};
   }
   const names=defaults.map(entry=>entry.label).join(', ');
-  output.write((chinese?'默认全部 · ':'Default all · ')+names+'\n'+(chinese?
-    '回车开始。SSH 和 ZIP 只在勾选时使用。网页来源会打开浏览器并写入本机历史。\n':
-    'Enter starts collection. SSH and ZIP require selection. Browser sources open a window and save to local history.\n'));
+  const webHint=available ? (chinese?'默认附上网页收集链接，单独选择网站时打开浏览器。':
+    'Use the optional web link or select a site to open the browser.') :
+    (chinese?'请在有桌面的电脑收集网页聊天，或导入 ZIP 或 .hcapsule。':
+    'Collect web chats on a desktop or import a ZIP or .hcapsule.');
+  output.write((chinese?'默认全部 · ':'Default all · ')+names+'\n'+
+    (chinese?'回车开始。SSH 和 ZIP 只在勾选时使用。':'Enter starts collection. SSH and ZIP require selection. ')+webHint+'\n');
   const options=choices.map(({label},i)=>({value:i+1,label}));
   if(view.rich && (view.columns??0)>=40 && output.columns){
     const {AutocompletePrompt,CANCEL_SYMBOL}=await import('@clack/core');
@@ -198,13 +202,13 @@ function openSite(client:WebClient){
 
 export async function guideWebImport(client:WebClient){
   const output=process.stderr,chinese=zh(),chat=client==='chatgpt';
-  const remote=!!(process.env.SSH_CONNECTION||process.env.SSH_TTY);
+  const remote=!desktopAvailable();
   output.write('\n'+webNames[client]+' · '+sites[client]+'\n');
   output.write((chinese?'如需登录，请在官网完成。':'If asked, sign in on the official site. ')+
     (chat?(chinese?'设置 → 数据控制 → 导出数据，从邮件下载 ZIP。':'Settings → Data Controls → Export Data. Download the ZIP from your email.'):
       (chinese?'取消全选 → 我的活动 → Gemini 应用 → 创建导出，下载 ZIP。':'Deselect all → My Activity → Gemini Apps → Create export. Download the ZIP.'))+'\n');
-  if(remote)output.write(chinese?'当前是远程终端，文件需要在运行 Cap 的机器上。\n':
-    'Remote terminal. Use a file on the computer running Capsule.\n');
+  if(remote)output.write(chinese?'当前没有本机桌面，文件需要在运行 Cap 的机器上。\n':
+    'No local desktop. Use a file on the computer running Capsule.\n');
   while(true){
     const files=suggestedExports(client);
     for(const [i,file] of files.entries())output.write((i+1)+'  '+file.name+' · '+byteSize(file.size)+' · '+

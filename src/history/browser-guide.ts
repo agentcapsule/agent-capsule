@@ -60,7 +60,10 @@ get('developer').textContent=t('On the extensions page, turn on Developer mode.'
 get('load').textContent=t('Choose Load unpacked and select this folder.',
   edge?'点击「加载解压缩的扩展」，选择下方文件夹。':'点击「加载未打包的扩展程序」，选择下方文件夹。');
 const drag=!edge && navigator.userAgent.includes('Chrome/') && !navigator.brave;
-get('drag').hidden=get('show').hidden=!drag;
+get('drag').hidden=!drag;
+// Finder can reveal the hidden extension folder even when the browser
+// requires the file picker instead of drag and drop.
+get('show').hidden=!drag && !navigator.userAgent.includes('Macintosh');
 get('load').hidden=drag;
 get('manual').open=!drag;
 get('manual').ontoggle=()=>{get('load').hidden=drag && !get('manual').open;};
@@ -89,7 +92,8 @@ get('show').onclick=async()=>{
 const target='${origin}/launch.html';
 async function connect(){
   if(Date.now()>${expires}){
-    state.textContent=t('Expired. Run cap recall again.','连接过期，请重新运行 cap recall。');
+    state.textContent=t('This link expired. Return to your chat and ask your agent for a new web collection link.',
+      '连接已过期，请回到刚才的聊天让 Agent 重新生成网页收集链接。');
     install.hidden=true;
     return;
   }
@@ -100,6 +104,9 @@ async function connect(){
   install.hidden=false;
   setTimeout(connect,1500);
 }
-connect();
+if(/Version.*Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Edg|CriOS|FxiOS/.test(navigator.userAgent)){
+  state.textContent=t('Safari is not supported yet. Copy this page’s link into Chrome, Edge or Brave.',
+    '暂不支持 Safari，请复制本页链接到 Chrome、Edge 或 Brave 中打开。');
+}else connect();
 </script></html>`;
 }

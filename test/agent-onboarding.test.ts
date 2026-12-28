@@ -353,6 +353,13 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
         await expect(run('recall import @"my activity.json" --harness chatgpt',host)).rejects.toThrow();
       }
       expect(notices).toHaveLength(6);
+      for(const host of ['pi','dsh'] as const){
+        const mixed=await run('recall --local --harness codex,workbuddy',host);
+        expect(mixed).toContain('Codex');
+        expect(mixed).not.toMatch(/\/cap |--[a-z]|unreadable/);
+        await expect(run('recall --harness chatgpt --web-range invalid',host)).rejects.toThrow('range');
+        await expect(run('recall --harness workbuddy --host laptop',host)).rejects.toThrow('coding client');
+      }
       const reply=await run('save');
       expect(reply).toContain('/cap save <number> [-t <name>]');
       expect(reply).toContain('new session without completed turns');

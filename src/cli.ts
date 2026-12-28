@@ -14,7 +14,7 @@ import {cliVerb,parseCliArgs,validateFlags,CliUsageError} from './cli-args.ts';
 import { join, resolve } from 'node:path';
 import {homedir} from 'node:os';
 import {selectMembers,chooseReceiver,selectMany,customizeCapture,selectCliSession,browseSessionsInteractive} from './cli-selection.ts';
-import {selectRecallSources,guideWebImport,webRangeLabel} from './cli-recall.ts';
+import {selectRecallSources,guideWebImport} from './cli-recall.ts';
 import {interactiveRecall} from './cli-recall-progress.ts';
 import {hasStoredRef} from './load-source.ts';
 import {prepareLoad} from './operations/load.ts';
@@ -34,11 +34,12 @@ import {renderMainHelp,commandHelp} from './cli-help.ts';
 import {collectHistory,historyText,recoverInterruptedHistory} from './history/collect.ts';
 import {historyOutput} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
-import {transferHistory,transferText,upgradeBrowserHistory} from './history/transfer.ts';
+import {transferHistory,transferText} from './history/transfer.ts';
 import {receiveBrowser} from './history/receive-browser.ts';
-import {chineseUI,webClients,webSource} from './history/web-coverage.ts';
+import {chineseUI,webClients} from './history/web-coverage.ts';
 import {collectionSelection} from './history/harness-scope.ts';
 import {historyReaders,localReaders} from './history/clients.ts';
+import {browserPlan,startBrowser} from './history/browser-recall.ts';
 import {browserDirectory,launchBrowser,isWebRange} from './history/browser-launch.ts';
 import {connectBrowser} from './history/browser-setup.ts';
 import {configuredHosts,listedHosts,hostListText,recallScope,recallUsage,numberedUsage} from './history/hosts.ts';
@@ -195,33 +196,23 @@ try {
     const chosen=picking?await selectRecallSources(configuredHosts(),err,requested):undefined;
     const range=requested??chosen?.range;
     const selection=scope==='choose'?chosen?.hosts??[]:scope;
-    // Scripted machine scans keep their offline default. A desktop selection
-    // or an explicit harness list can also request a browser collection.
     const {native,web,office}=explicit??(chosen && !chosen.readers.length ? {native:[],web:[],office:{clients:[]}} :
       collectionSelection({harness:(chosen?.readers??localReaders).join(',')}));
     if(range && !web.length)throw new CliUsageError('Choose a web source with --web-range, e.g. --harness chatgpt,gemini.');
     if(!native.length && (!Array.isArray(selection)||selection.length))
       throw new CliUsageError('Choose at least one native harness for SSH collection.');
     const filter=native.length===historyReaders.length?undefined:native;
+    const implicit=chosen?chosen.implicit && range==='since' && !requested:!explicit;
+    const plan=browserPlan(web,implicit || (String(values.harness).toLowerCase()==='all' && !range),range);
     if(!picking && !native.length && web.length)recover();
     const receipt=!native.length && !office.clients.length?undefined:interactive?
-      await interactiveRecall({selection,filter,office},err,web.length>0):
+      await interactiveRecall({selection,filter,office},err,!!plan && !plan.standby):
       await collectHistory(sshSources(selection,filter),undefined,undefined,process.cwd(),filter,undefined,office);
     // Release the index lock before opening a browser or waiting for files.
-    if(web.length && interactive)process.stderr.write(chineseUI()?'正在启动网页收集…\n':'Starting browser collection…\n');
-    if(web.length)await upgradeBrowserHistory();
-    const browser=web.length?await launchBrowser(web,range):undefined;
+    const {browser,browserError,text:link}=await startBrowser(plan);
     if(receipt||browser){
-      const result=browser?{...receipt,browser}:receipt;
-      const chinese=chineseUI();
-      const text=[receipt && historyText(receipt,'cap',!chosen && !browser && !filter),
-        browser && browser.sites.map(site=>webSource(site,chinese)).join(' + ')+
-          (range?' · '+webRangeLabel(range,chinese):'')+' · '+(browser.opened?
-          (chinese?'正在打开收集页面…':'Opening collection…'):(chinese?'请在本机浏览器打开':'Open on this computer')),
-        browser?.url,browser && (chinese?'首次安装使用此文件夹 · ':'Extension folder · ')+displayText(browser.directory),
-        browser && (chinese?'请等待浏览器收集完成，用 cap history --status 查看日期覆盖情况。':
-          'Wait for the browser to finish. Check date coverage with cap history --status.')].filter(Boolean).join('\n');
-      await printOutput(values.json?JSON.stringify(result):text);
+      const text=[receipt && historyText(receipt,'cap',!plan && !chosen && !filter),link].filter(Boolean).join('\n');
+      await printOutput(values.json?JSON.stringify({...receipt,browser,browserError}):text);
     }
     for(const client of chosen?.web??[])await guideWebImport(client);
     process.exit(receipt?.status==='failed'?1:0);

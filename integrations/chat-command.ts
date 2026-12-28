@@ -140,7 +140,7 @@ function parse(text:string){
   const {positionals:[raw='',...args],values,tokens}=parseArgs({args:argv,allowPositionals:true,tokens:true,options:{
     tag:{type:'string',short:'t'},local:{type:'boolean'},'list-hosts':{type:'boolean'},'all-hosts':{type:'boolean'},
     'pick-hosts':{type:'string'},'except-hosts':{type:'string'},'list-id':{type:'string'},
-    profile:{type:'string'},year:{type:'string'},since:{type:'string'},until:{type:'string'},offset:{type:'string'},source:{type:'string'},
+    'web-range':{type:'string'},profile:{type:'string'},year:{type:'string'},since:{type:'string'},until:{type:'string'},offset:{type:'string'},source:{type:'string'},
     project:{type:'string'},role:{type:'string'},session:{type:'string'},status:{type:'boolean'},
     ...workflowFlags,store:{type:'string'},resources:{type:'string'},target:{type:'string'},to:{type:'string'},
     from:{type:'string'},host:{type:'string'},image:{type:'string'},harness:{type:'string'},ref:{type:'string'},expected:{type:'string'},
@@ -166,7 +166,7 @@ function parse(text:string){
   }
   const allowed:Record<string,string[]>={
     ...Object.fromEntries([...lookupStrings,'session','status'].map(key=>[key,['history']])),
-    'list-hosts':['recall'],'all-hosts':['recall'],
+    'web-range':['recall'],'list-hosts':['recall'],'all-hosts':['recall'],
     ...Object.fromEntries(numberedFlags.map(key=>[key,['recall']])),
     resources:['plan','save','fork','move'],target:['load','move','migrate'],to:['load','move','migrate','push','sync'],
     from:['save','move','pull','sync'],host:['move','recall'],local:['recall'],image:['move'],profile:['recall'],harness:['sessions','save','move','history','recall'],dir:['sessions','save','move','plan','load'],
@@ -219,16 +219,12 @@ export async function chatCommand(text:string,host:ChatHost):Promise<string>{
       if(reply.notice)host.historyNotice?.(reply.notice);
       return reply.text;
     }
-    if(!args.length && (values.harness!==undefined || values.profile!==undefined)){
-      if(!values.local || Object.keys(values).some(k=>!['local','harness','profile'].includes(k)))
-        throw new Error('Use /cap recall --local --harness <client,...> [--profile ID].');
-      const reply=await hostRequest('recall',[cwd,[],values]);
-      if(reply.notice)host.historyNotice?.(reply.notice);
-      return reply.text;
-    }
-    const scope=recallScope(tokens);
-    if(args.length || !scope)throw new Error('Usage: /cap '+recallUsage+' or /cap '+numberedUsage);
-    const receipt=await hostRequest('recall',[cwd,scope]);
+    const selected=values.harness!==undefined || values.profile!==undefined || values['web-range']!==undefined;
+    const scope=recallScope(tokens.filter(t=>t.kind!=='option'||!['harness','profile','web-range'].includes(t.name)));
+    if(args.length || !scope || selected && scope==='list' ||
+        tokens.filter(t=>t.kind==='option' && t.name==='web-range').length>1)
+      throw new Error('Usage: /cap '+recallUsage+' or /cap '+numberedUsage);
+    const receipt=await hostRequest('recall',[cwd,selected && scope==='choose'?[]:scope,selected?values:undefined]);
     if(receipt.notice)host.historyNotice?.(receipt.notice);
     return receipt.text;
   }

@@ -1,5 +1,6 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {createServer} from 'node:http';
+import {requireDesktop} from './browser-launch.ts';
 import {previewLimit} from './browser.ts';
 import {importBrowserChats} from './transfer.ts';
 
@@ -8,6 +9,7 @@ type Receipt=Awaited<ReturnType<typeof importBrowserChats>>;
 // Only started by an explicit terminal command. A stale or mistyped code
 // must fail before the extension transmits any private text.
 export function receiveBrowser(ready:(code:string)=>void,keepBoth=false,home?:string,timeout=300000){
+  requireDesktop();
   return new Promise<Receipt>((resolve,reject)=>{
     const secret=randomBytes(24).toString('base64url');
     const proof=createHash('sha256').update(secret).digest('hex');

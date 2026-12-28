@@ -13,7 +13,7 @@ export function isWebRange(value:string):value is WebRange{
 }
 
 export function desktopAvailable(){
-  return !process.env.SSH_CONNECTION && !process.env.SSH_TTY &&
+  return !process.env.SSH_CONNECTION && !process.env.SSH_TTY && !process.env.SSH_CLIENT &&
     (process.platform!=='linux'||!!(process.env.DISPLAY||process.env.WAYLAND_DISPLAY));
 }
 
@@ -49,7 +49,12 @@ export function browserDirectory(home=capsuleHome()){
   return {directory,id};
 }
 
-export async function launchBrowser(sites:WebClient[],mode:'collect'|'diagnose'|WebRange='collect'){
+export function requireDesktop(){
+  if(!desktopAvailable())throw new Error('Web collection needs a local desktop. Collect there once or import an official ZIP or .hcapsule here.');
+}
+
+export async function launchBrowser(sites:WebClient[],mode:'collect'|'diagnose'|WebRange='collect',standby=false){
+  requireDesktop();
   const home=capsuleHome();
   const {directory,id}=browserDirectory(home);
   const worker=join(packageRoot,'lib','browser-receiver.js');
@@ -80,7 +85,7 @@ export async function launchBrowser(sites:WebClient[],mode:'collect'|'diagnose'|
     });
   });
   let opened=false;
-  if(desktopAvailable()){
+  if(!standby){
     const opener=process.platform==='win32'?'explorer.exe':process.platform==='darwin'?'open':'xdg-open';
     const browser=spawn(opener,[url],{detached:true,windowsHide:true,stdio:'ignore'});
     opened=await new Promise<boolean>(done=>{
@@ -88,5 +93,5 @@ export async function launchBrowser(sites:WebClient[],mode:'collect'|'diagnose'|
       browser.once('spawn',()=>{browser.unref();done(true);});
     });
   }
-  return {status:'waiting-for-browser' as const,sites,directory,url,opened,...(mode==='diagnose'?{diagnose:true}:mode==='collect'?{}:{range:mode})};
+  return {status:'waiting-for-browser' as const,sites,directory,url,opened,standby,expiresInSeconds:300,...(mode==='diagnose'?{diagnose:true}:mode==='collect'?{}:{range:mode})};
 }

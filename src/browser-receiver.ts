@@ -11,10 +11,11 @@ import {exportHistory,importBrowserChats,importSessions} from './history/transfe
 import {exportDirectory} from './history/collect.ts';
 import {readWebZip} from './history/web-zip.ts';
 import {installationGuide,revealExtension} from './history/browser-guide.ts';
-import {desktopAvailable} from './history/browser-launch.ts';
+import {desktopAvailable,requireDesktop} from './history/browser-launch.ts';
 import {historyStatus} from './history/status.ts';
 import {webClients} from './history/web-coverage.ts';
 
+requireDesktop();
 const [id,...requested]=process.argv.slice(2);
 const diagnose=requested[0]==='--diagnose';
 const range=requested[0]==='--year'?'year':requested[0]==='--all'?'all':undefined;
