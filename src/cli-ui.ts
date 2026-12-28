@@ -24,6 +24,10 @@ export function theme(color=false){
 
 export {width};
 
+export function toolCounts(calls:number,results:number){
+  return calls+(calls===1?' call':' calls')+' · '+results+(results===1?' tool result':' tool results');
+}
+
 // Measure and clip *before* coloring. Never cut a grapheme or an ANSI escape.
 export function clip(text:string,limit:number){
   if(limit<1)return '';

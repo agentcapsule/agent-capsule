@@ -1,7 +1,7 @@
 import {harnessSummary} from './cli-images.ts';
 import {byteSize} from './cli-progress.ts';
 import {shellWord} from './cli-paths.ts';
-import {displayText,pairs,table,theme,wrap,type Display,type Pair} from './cli-ui.ts';
+import {displayText,pairs,table,theme,toolCounts,wrap,type Display,type Pair} from './cli-ui.ts';
 import {harnessCatalog} from './harnesses/catalog.ts';
 import {hostIntegrations} from './harnesses/install-registry.ts';
 import type {doctor} from './doctor.ts';
@@ -118,7 +118,7 @@ export function planText(plan:ReturnType<typeof planWorkspace>,view:Display){
 
 function turnLabel(item:TurnPreview){
   return [String(item.turn),item.question,item.answered?'answered':'incomplete',
-    item.toolCalls+' calls',item.toolResults+' tool results'].join(' · ');
+    toolCounts(item.toolCalls,item.toolResults)].join(' · ');
 }
 
 export function inspectText(report:ReturnType<typeof inspectImage>,view:Display){

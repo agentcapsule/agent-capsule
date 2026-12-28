@@ -5,7 +5,7 @@ import {referenceMessages,selectedMessages} from './save-chat.ts';
 import type {TurnPreview} from './save-chat.ts';
 import {usedWorkspacePaths} from './tool-paths.ts';
 import {basename} from 'node:path';
-import {clip,displayText,width,type Display} from './cli-ui.ts';
+import {clip,displayText,toolCounts,width,type Display} from './cli-ui.ts';
 import {promptChoice,terminalAnswer} from './cli-confirm.ts';
 import {cliRecentSelection,cliRecentSelections,rememberCliRecent} from './cli-recent.ts';
 import {ageText,isMainSession,sessionPrefixes,sessionTitle} from './cli-sessions.ts';
@@ -219,7 +219,7 @@ export async function pickTurns(previews:TurnPreview[]){
   const selected=await promptChoice<number[]>(signal=>multiselect<number>({
     message:'Choose turns to share (Space to select, Enter to confirm)',output:process.stderr,signal,maxItems:8,required:true,
     options:previews.map(({turn,question,answered,toolCalls,toolResults})=>{
-      const status=(answered?'answered':'incomplete')+(toolCalls||toolResults?' · '+toolCalls+' calls, '+toolResults+' results':'');
+      const status=(answered?'answered':'incomplete')+(toolCalls||toolResults?' · '+toolCounts(toolCalls,toolResults):'');
       return {value:turn,label:turn+' · '+clip(question,Math.max(12,columns-width(status)-18))+' · '+status};
     }),
   }));

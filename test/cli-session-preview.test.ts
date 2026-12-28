@@ -90,7 +90,11 @@ test('plan previews tool evidence, per-turn exclusions and Git recovery requirem
 test('turn snippets are opt-in, filtered by share numbering and omit replies and tool details',()=>{
   ok('save','1','-t','private','-o','../private.capsule');
   expect(ok('inspect','private').turnPreviews).toBeUndefined();
-  const preview=ok('inspect','private','--preview-turns').turnPreviews;
+  const report=ok('inspect','private','--preview-turns');
+  const preview=report.turnPreviews;
+  const text=inspectText(report,{columns:100});
+  expect(text).toContain('1 call · 1 tool result');
+  expect(text).toContain('0 calls · 0 tool results');
   expect(preview).toEqual([
     {turn:1,question:'Read the note',answered:true,toolCalls:1,toolResults:1},
     {turn:2,question:'Another question',answered:true,toolCalls:0,toolResults:0},
