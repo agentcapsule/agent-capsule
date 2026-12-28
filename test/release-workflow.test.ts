@@ -30,6 +30,8 @@ test('migration annotations identify doctor failures without displaying paths, r
     'doctor exit=1 store=invalid seal=changed errors=1 causes=seal-unavailable');
   expect(failure('invalid',['Error: EBUSY: '+privateText])).toBe(
     'doctor exit=1 store=invalid seal=invalid errors=1 causes=EBUSY');
+  expect(failure('invalid',['Error: statement has been finalized '+privateText])).toBe(
+    'doctor exit=1 store=invalid seal=invalid errors=1 causes=statement-finalized');
   expect(failure('verified',[privateText+': Error: Corrupt object '+privateText,privateText])).toBe(
     'doctor exit=1 store=invalid seal=verified errors=2 causes=corrupt-object,other');
   expect(failure(privateText,[privateText])).toBe('doctor exit=1 store=invalid seal=unknown errors=1 causes=other');

@@ -29,7 +29,10 @@ import {assertReceivingProject,captureReceivingProject,receivingProject} from '.
 
 // Copy on the receiver filesystem, then link without replacing any existing file.
 // A failed or interrupted copy never appears in the receiver's session listing.
-interface PublishedTranscript {path:string;dev:number;ino:number}
+// NTFS file IDs can exceed Number.MAX_SAFE_INTEGER. Keep the exact identity
+// through registration and rollback, as captureReceivingProject does.
+interface PublishedIdentity {dev:bigint;ino:bigint}
+interface PublishedTranscript extends PublishedIdentity {path:string}
 function publishTranscript(source:string,destination:string,home:string):PublishedTranscript {
   mkdirSync(home,{recursive:true,mode:0o700});
   const tmp=mkdtempSync(join(home,'.capsule-import-'));
@@ -39,7 +42,7 @@ function publishTranscript(source:string,destination:string,home:string):Publish
     mkdirSync(dirname(destination),{recursive:true,mode:0o700});
     if(!inside(realpathSync(home),realpathSync(dirname(destination))))throw new Error('Native transcript destination escapes receiver home');
     linkSync(staged,destination);
-    const stat=lstatSync(destination);return {path:destination,dev:stat.dev,ino:stat.ino};
+    const stat=lstatSync(destination,{bigint:true});return {path:destination,dev:stat.dev,ino:stat.ino};
   }finally{rmSync(tmp,{recursive:true,force:true});}
 }
 
@@ -102,7 +105,7 @@ async function publishNative(store:Store,id:string,selector:string,requested:Har
   let submitted=false;
   const published:PublishedTranscript[]=[];
   progress('publish');
-  let workspaceInode:ReturnType<typeof lstatSync>|undefined;
+  let workspaceInode:PublishedIdentity|undefined;
   try{
     verifyDestination();
     if(newProject){
@@ -114,7 +117,7 @@ async function publishNative(store:Store,id:string,selector:string,requested:Har
         else cpSync(source,workspace,{recursive:true,verbatimSymlinks:true,preserveTimestamps:true,mode:constants.COPYFILE_FICLONE});
         verifyDestination();
         publishDirectory(workspace,cwd);
-        workspaceInode=lstatSync(cwd);
+        workspaceInode=lstatSync(cwd,{bigint:true});
         rmSync(source,{recursive:true,force:true});
       }finally{rmSync(staging,{recursive:true,force:true});}
     }
@@ -179,10 +182,10 @@ async function publishNative(store:Store,id:string,selector:string,requested:Har
   }catch(error){
     if(submitted)throw error; // Desktop owns the import and its bound workspace.
     for(const item of published.reverse()){
-      const current=lstatSync(item.path,{throwIfNoEntry:false});
+      const current=lstatSync(item.path,{bigint:true,throwIfNoEntry:false});
       if(current?.dev===item.dev&&current.ino===item.ino)rmSync(item.path,{force:true});
     }
-    const stat=workspaceInode&&lstatSync(cwd,{throwIfNoEntry:false});
+    const stat=workspaceInode&&lstatSync(cwd,{bigint:true,throwIfNoEntry:false});
     if(stat&&stat.ino===workspaceInode?.ino&&stat.dev===workspaceInode.dev)rmSync(cwd,{recursive:true});
     if(undo)undo();else rmSync(directory,{recursive:true,force:true});
     throw error;

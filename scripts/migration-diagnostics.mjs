@@ -9,6 +9,7 @@ function category(message){
   if(message.includes('Corrupt object'))return 'corrupt-object';
   if(message.includes('Damaged graph journal'))return 'damaged-journal';
   if(message.includes('database is locked'))return 'database-locked';
+  if(message.includes('statement has been finalized'))return 'statement-finalized';
   if(message.includes('database disk image is malformed'))return 'malformed-database';
   if(message.includes('Invalid object prefix'))return 'invalid-prefix';
   if(message.includes('SyntaxError'))return 'invalid-json';
