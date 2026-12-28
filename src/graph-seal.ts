@@ -75,6 +75,7 @@ class SqlSealReader {
 
   private readonly file;
   private readonly blob;
+  private readonly blobIds;
   private readonly parts;
   close(){this.db.close();}
   constructor(private db: DatabaseSync) {
@@ -86,6 +87,7 @@ class SqlSealReader {
     this.lineage = db.prepare('SELECT base FROM roots WHERE id=?');
     this.file = db.prepare("SELECT 1 FROM roles WHERE role='file' AND id=? LIMIT 1");
     this.blob = db.prepare('SELECT stamp FROM blobs WHERE id=?');
+    this.blobIds = db.prepare('SELECT id FROM blobs');
     this.parts = db.prepare('SELECT data FROM bytes WHERE id=? ORDER BY n');
   }
   hasCopy(id: string) { return !!this.blob.get(id); }
@@ -149,7 +151,9 @@ class SqlSealReader {
   audit() {
     const errors: string[] = [];
     let objects = 0;
-    for (const obj of this.db.prepare('SELECT id FROM blobs').iterate()) {
+    // Node 22.13 iterators do not retain their StatementSync. Keep both
+    // statements on the reader while hashing the nested byte streams.
+    for (const obj of this.blobIds.iterate()) {
       const id = String(obj.id), hash = createHash('sha256');
       for (const row of this.parts.iterate(id)) hash.update(sqliteBlob(row.data));
       if (hash.digest('hex') !== id) errors.push('Corrupt sealed object ' + id);
