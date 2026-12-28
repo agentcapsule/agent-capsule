@@ -86,11 +86,11 @@ test('recall Enter shows the effective scope in the terminal language and starts
   expect(zh.status,zh.text).toBe(0);
   expect(zh.text).not.toContain('items selected');
   expect(zh.text).not.toContain('to navigate');
-  expect(zh.text).toContain('已选 5 个来源');
+  expect(zh.text).toContain('已选 8 个来源');
   expect(zh.text).toContain('正在收集');
   const en=f.tty(['recall'],[['Choose sources','\r']]);
   expect(en.status,en.text).toBe(0);
-  expect(en.text).toContain('5 sources selected');
+  expect(en.text).toContain('8 sources selected');
   expect(en.text).not.toContain('0 items selected');
   const search=f.tty(['recall'],[['Choose sources','codex\r'],['Press Tab to select','\x03']]);
   expect(search.status,search.text).toBe(130);
@@ -132,9 +132,9 @@ test.skipIf(process.platform!=='linux')('recall passes the menu web range to the
   await run('\x1b[Dgemini\t\r','all',['gemini']);
   await run('chatgpt\t\x1bOQ\r','year',['chatgpt']);
   await run('\x1b[Cgemini\t\r','all',['gemini'],['--web-range','all']);
-  await run('8,9 year\r','year',both,[],true);
-  await run('9 since\r','since',['gemini'],[],true);
-  const fixed=f.tty(['recall','--web-range','year'],[['Add sources','8 all\r']],{...env,TERM:'dumb'});
+  await run('11,12 year\r','year',both,[],true);
+  await run('12 since\r','since',['gemini'],[],true);
+  const fixed=f.tty(['recall','--web-range','year'],[['Add sources','11 all\r']],{...env,TERM:'dumb'});
   expect(fixed.status).toBe(1);
   expect(fixed.text).toContain('Conflicting web ranges');
   const localOnly=f.tty(['recall'],[['Add sources','3 year\r']],{...env,TERM:'dumb'});

@@ -197,9 +197,9 @@ test('the source selector keeps SSH aliases and web services distinct with or wi
   expect(choices.slice(-2).map(item=>item.label)).toEqual(['ChatGPT (Web)','Gemini (Web)']);
   expect(recallChoices([],{},true,true).slice(-2).map(item=>item.label)).toEqual(['ChatGPT（网页端）','Gemini（网页端）']);
   expect(recallChoices([],{},false,false).some(item=>item.label.includes('(Web)'))).toBeFalse();
-  expect(recallSelection(choices,[1,3,4,5])).toEqual({hosts:['gemini','lab'],web:['chatgpt','gemini'],readers:['pi','dsh','codex','claude','antigravity']});
-  expect(recallSelection(choices,[])).toEqual({hosts:[],web:[],readers:['pi','dsh','codex','claude','antigravity','chatgpt','gemini']});
-  expect(recallSelection(choices,[8,11])).toEqual({hosts:[],web:[],readers:['codex','chatgpt']});
+  expect(recallSelection(choices,[1,3,4,5])).toEqual({hosts:['gemini','lab'],web:['chatgpt','gemini'],readers:['pi','dsh','codex','claude','antigravity','workbuddy','qwenwork','dumate']});
+  expect(recallSelection(choices,[])).toEqual({hosts:[],web:[],readers:['pi','dsh','codex','claude','antigravity','workbuddy','qwenwork','dumate','chatgpt','gemini']});
+  expect(recallSelection(choices,[8,14])).toEqual({hosts:[],web:[],readers:['codex','chatgpt']});
   expect(()=>recallSelection(choices,[99])).toThrow('displayed list');
   const local=recallChoices([],{},true);
   expect(recallSelection(local,[2])).toEqual({hosts:[],web:['gemini'],readers:[]});

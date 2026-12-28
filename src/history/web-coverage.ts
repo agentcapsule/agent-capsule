@@ -60,12 +60,15 @@ export function webDateHelp(command:string,web:WebCoverage){
   return webClients.filter(site=>web[site]?.undated).map(site=>{
     const label=site==='chatgpt'?'ChatGPT':'Gemini';
     const activity=site==='chatgpt'?(chinese?'ChatGPT 数据控制':'ChatGPT Data Controls'):'Google Takeout';
+    if(command==='/cap')return chinese?'如需补充日期，可以从 '+activity+' 下载 ZIP 并让我导入。':
+      'For dated records, download the ZIP from '+activity+' and ask me to import it.';
     return chinese?'如需补充日期，从 '+activity+' 下载官方导出，运行 '+command+' recall，选择 ZIP · '+label+'。':
       'For dated records, export from '+activity+', then run '+command+' recall and choose ZIP · '+label+'.';
   });
 }
 
 export function webImportHint(command:string,web:WebCoverage){
+  if(command==='/cap')return '';
   const tips=[
     !web.chatgpt?.first && '  ChatGPT → Settings → Data Controls → Export Data (conversations.json)',
     !web.gemini?.first && '  Google Takeout → My Activity → Gemini Apps (MyActivity.html or MyActivity.json for prompts only)',

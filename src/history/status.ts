@@ -6,7 +6,7 @@ import {DatabaseSync,openReadOnlyDatabase,sqliteBackend} from '../sqlite.ts';
 import {checkedIndex,indexName} from './index.ts';
 import {chineseUI,webCoverage,webDateHelp,webLines,webSource,type WebCoverage} from './web-coverage.ts';
 import {historyMessages} from './web-dates.ts';
-import {isHistoryClient,type HistoryClient} from './clients.ts';
+import {isHistoryClient,isProfileClient,officeName,type HistoryClient} from './clients.ts';
 
 // Use the calendar of the machine running Capsule, including across DST.
 function localDay(date:Date){
@@ -105,19 +105,26 @@ export function historyStatusText(info:ReturnType<typeof historyStatus>,command=
     partial:'Last local collection had gaps.',stale:'Local chats have not been refreshed today.',
     current:'Local chats were collected today.',
   };
+  const chat=command==='/cap';
   const annual=info.annual;
   const counts=annual?Object.entries(annual.clients).map(([client,row])=>{
-    const name=client==='gemini'||client==='chatgpt'?webSource(client,chinese):client;
+    const name=client==='gemini'||client==='chatgpt'?webSource(client,chinese):isProfileClient(client)?officeName(client,chinese):client;
     return name+' · '+(chinese?row.sessions+' 个会话 · '+row.messages+' 条消息 · 提问 '+row.user+' · 回复 '+row.assistant:
       row.sessions+' sessions · '+row.messages+' messages · '+row.user+' user · '+row.assistant+' assistant');
   }):[];
+  const search=chat?
+    (chinese?'可以直接问我之前聊过什么。':'Ask me about earlier chats.'):
+    (chinese?'使用 '+command+' history 检索已有记录。':'Search existing history with '+command+' history.');
+  const refresh=chat?
+    (chinese?'告诉我只汇总这台电脑，还是也要选几台 SSH 主机。':'Ask me to collect chats on this computer or include selected SSH hosts.'):
+    (chinese?'使用 '+command+' recall --local 刷新本机，或用 '+command+' recall --list-hosts 查看 SSH 主机。':
+      'Refresh this computer with '+command+' recall --local or see SSH choices with '+command+' recall --list-hosts.');
   return [labels[info.status],...(info.lastLocalScanAt?[(chinese?'上次本机收集 · ':'Last local scan · ')+info.lastLocalScanAt]:[]),
     ...(annual?[annual.year+(chinese?' 年 · 按消息日期统计（UTC）':' · Messages by date (UTC)'),
       ...(counts.length?counts:[chinese?'该年没有带日期的消息。':'No dated messages this year.']),
       ...(Object.keys(info.web).length?[chinese?'网页端 · 全部年份':'Web · All years']:[])]:[]),
     ...webLines(info.web),...webDateHelp(command,info.web),
-    ...(info.hasHistory?[chinese?'使用 '+command+' history 检索已有记录。':'Search existing history with '+command+' history.']:[]),
-    ...(info.needsRecall && info.status!=='scoped' && !(info.status==='empty' && info.hasHistory)?
-      [chinese?'使用 '+command+' recall --local 刷新本机，或用 '+command+' recall --list-hosts 查看 SSH 主机。':'Refresh this computer with '+command+' recall --local or see SSH choices with '+command+' recall --list-hosts.']:[]),
+    ...(info.hasHistory?[search]:[]),
+    ...(info.needsRecall && info.status!=='scoped' && !(info.status==='empty' && info.hasHistory)?[refresh]:[]),
   ].join('\n');
 }

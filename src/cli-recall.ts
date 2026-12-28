@@ -7,7 +7,7 @@ import {terminalAnswer,promptChoice} from './cli-confirm.ts';
 import {byteSize} from './cli-progress.ts';
 import {clip,displayText,theme,type Display} from './cli-ui.ts';
 import {incompleteHosts,remoteSetupNotice,type HostList} from './history/hosts.ts';
-import {historyReaders} from './history/clients.ts';
+import {localReaders,isProfileClient,officeName} from './history/clients.ts';
 import {harnessCatalog} from './harnesses/catalog.ts';
 import {desktopAvailable,webRanges,isWebRange,type WebRange} from './history/browser-launch.ts';
 import {historyStatus} from './history/status.ts';
@@ -28,7 +28,7 @@ export function recallChoices(hosts:string[],web:WebCoverage,chinese=zh(),deskto
     return {label:'ZIP · '+webNames[client]+' · '+state,client};
   });
   // Appending web choices keeps SSH numbers stable even for a host named "gemini".
-  const local=historyReaders.map(reader=>({reader,label:harnessCatalog[reader].displayName}));
+  const local=localReaders.map(reader=>({reader,label:isProfileClient(reader)?officeName(reader,chinese):harnessCatalog[reader].displayName}));
   const browser=desktop?webClients.map(reader=>({reader,label:webSource(reader,chinese)})):[];
   return [...hosts.map(host=>({label:'SSH · '+host,host})),...services,...local,...browser];
 }
@@ -45,7 +45,7 @@ export function recallSelection(choices:ReturnType<typeof recallChoices>,numbers
   // Empty selection means all available harnesses. SSH and file imports
   // are opt-in and never implied by the default.
   if(!readers.length){
-    if(hosts.length)readers.push(...historyReaders);
+    if(hosts.length)readers.push(...localReaders);
     else if(!web.length)for(const choice of choices)if('reader' in choice)readers.push(choice.reader);
   }
   return {hosts,web,readers};

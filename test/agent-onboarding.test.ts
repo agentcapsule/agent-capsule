@@ -308,17 +308,22 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
       }
       for(const host of ['pi','dsh'] as const){
         const receipt=await run('recall --local',host);
-        expect(await run('history --status',host)).toContain('Local chats were collected today');
+        const status=await run('history --status',host);
+        expect(status).toContain('Local chats were collected today');
+        for(const reply of [status,await run('recall --list-hosts',host),await run('history "no-such-phrase"',host)])
+          expect(reply).not.toMatch(/\/cap |--[a-z]/);
         await expect(run('history --status --role user',host)).rejects.toThrow('without search terms');
         const directory=join(home,'.capsule','history');
         expect(receipt).toContain(directory);
-        expect(receipt).toContain('/cap recall import "<path to ZIP>"');
+        expect(receipt).toContain('ask about earlier chats');
+        expect(receipt).not.toMatch(/\/cap |--[a-z]/);
         expect(receipt).not.toContain('Fix login redirect');
         expect(JSON.parse(notices.at(-1)!)).toMatchObject({directory,complete:1,partial:0,status:'complete'});
         expect(JSON.parse(readFileSync(join(directory,'manifest.json'),'utf8')).sessions).toHaveLength(1);
         expect(JSON.parse(notices.at(-1)!).lookup.args).toEqual(['history','--json']);
         const lookup=await run('history "login redirect" --role user',host);
         expect(lookup).toContain('Fix login redirect');
+        expect(lookup).not.toMatch(/\/cap |--[a-z]/);
         expect(lookup).not.toContain('Google Takeout');
         await expect(run('history --host other',host)).rejects.toThrow();
         await expect(run('recall --local --host other',host)).rejects.toThrow('Usage');
@@ -326,9 +331,9 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
       expect(notices).toHaveLength(2);
       for(const host of ['pi','dsh'] as const){
         const packed=await run('recall export --index',host);
-        expect(packed).toContain('/cap history');
-        expect(packed).toContain('/cap recall import "<path to .hcapsule>"');
-        expect(packed).toContain('/cap recall import "<path to ZIP>"');
+        expect(packed).toContain('ask about earlier chats');
+        expect(packed).toContain('agent on that device');
+        expect(packed).not.toMatch(/\/cap |--[a-z]/);
         expect(notices.at(-1)).not.toContain('Google Takeout');
         expect(packed).toContain('Codex · 2025-01-01');
         expect(packed).not.toContain('Fix login redirect');

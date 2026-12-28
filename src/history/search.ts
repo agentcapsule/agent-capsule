@@ -3,7 +3,8 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {capsuleHome} from '../capsule-paths.ts';
 import {displayText} from '../cli-ui.ts';
-import {doubaoClients,isHistoryClient,isHistorySelector} from './clients.ts';
+import {doubaoClients,isHistoryClient,isHistorySelector,isProfileClient,officeName} from './clients.ts';
+import {chineseUI} from './web-coverage.ts';
 import {historyMessages} from './web-dates.ts';
 import {DatabaseSync,openReadOnlyDatabase,sqliteBackend} from '../sqlite.ts';
 import {checkedIndex,normalize,terms} from './index.ts';
@@ -27,7 +28,7 @@ export function historyOutput(args:string[],opts:Options,command='cap'){
     const info=historyStatus(undefined,undefined,calendarYear(opts));
     return opts.json?JSON.stringify(info):historyStatusText(info,command);
   }
-  const result=searchHistory(args,opts);
+  const result=searchHistory(args,opts,undefined,command==='/cap');
   return opts.json?JSON.stringify(result):searchText(result,command);
 }
 
@@ -88,7 +89,7 @@ function excerpt(text:string,match:number,max:number){
   return (start?'…':'')+text.slice(start,start+max)+(start+max<text.length?'…':'');
 }
 
-export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
+export function searchHistory(args:string[],opts:Options={},home=capsuleHome(),chat=false){
   if(args.length>1 || args[0]!==undefined && (!args[0].trim() || args[0].length>1024))
     throw new Error('Use one quoted search phrase of up to 1024 characters.');
   const query=normalize(args[0]??'');
@@ -100,11 +101,11 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
   if(opts.role!==undefined && opts.role!=='user' && opts.role!=='assistant')throw new Error('Use --role user or --role assistant.');
   if(opts.session!==undefined && !/^[a-f0-9]{8,64}$/.test(String(opts.session)))throw new Error('Use a session ID from cap history.');
   const path=join(home,'history');
-  const missing='No local history yet. Run cap recall --local for this device, or cap recall --list-hosts to see SSH choices.';
+  const missing=chat?'No local history yet. Ask me to collect chats on this computer.':'No local history yet. Run cap recall --local for this device, or cap recall --list-hosts to see SSH choices.';
   const dir=lstatSync(path,{throwIfNoEntry:false});
   if(!dir)throw new Error(missing);
   if(!dir.isDirectory() || (process.getuid && process.getuid()!==dir.uid))throw new Error('Unsafe history directory');
-  const root=realpathSync(path),file=checkedIndex(root);
+  const root=realpathSync(path),file=checkedIndex(root,false,chat?missing:undefined);
   const db=sqliteBackend==='node:sqlite'?openReadOnlyDatabase(file):new DatabaseSync(file);
   const reader=lineReader(root);
   try{
@@ -184,13 +185,23 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
 }
 
 export function searchText(result:ReturnType<typeof searchHistory>,command='cap'){
+  const chat=command==='/cap',chinese=chineseUI();
   const lines=['Local history · '+result.mode+' · '+result.directory];
   for(const item of result.items){
-    lines.push([item.id,item.source,item.harness,item.project,item.last??item.time??'undated',
+    const client=isProfileClient(item.harness)?officeName(item.harness,chinese):item.harness;
+    lines.push([item.id,item.source,client,item.project,item.last??item.time??'undated',
       item.timeBasis?'activity time':'',item.dateSource?'matched turn':'',
       item.retained?'previous scan':'',item.subagent?'subagent':'',item.gaps?'partial':'',
       item.parentId?'parent '+item.parentId:''].filter(Boolean).map(v=>displayText(String(v))).join(' · '),
       '  '+item.line+'  '+item.role+'  '+displayText(item.text));
+  }
+  if(chat){
+    if(!result.items.length)lines.push(chinese?'没找到匹配的聊天。可以换个关键词，或让我刷新本机记录。':
+      'No matching chats. Try another phrase or ask me to refresh local history.');
+    if(result.nextOffset!==null)lines.push(chinese?'还有更多结果，可以让我继续翻页。':'Ask me for the next page to see more.');
+    if(result.items.length && result.mode!=='session')lines.push(chinese?'告诉我想看哪条对话，我可以找出上下文。':
+      'Tell me which conversation to read for context.');
+    return lines.join('\n');
   }
   if(!result.items.length)lines.push('No matches in this local index. Check the filters or run '+command+' recall to refresh.');
   if(result.nextOffset!==null)lines.push('More results available. Repeat with --offset '+result.nextOffset+'.');
