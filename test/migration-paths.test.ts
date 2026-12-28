@@ -5,9 +5,17 @@ import {relocate,relocateText} from '../src/paths.ts';
 import {archiveDirectory,withinArchive} from '../src/migration-paths.ts';
 import {usedWorkspacePaths,relocateBuiltinPaths} from '../src/tool-paths.ts';
 import {relocateTextChunks} from '../src/stream-sanitizer.ts';
-import {sourceLabelPath} from '../scripts/build-label.ts';
+import {rewriteSourceLabels,sourceLabelPath} from '../scripts/build-label.ts';
 
 const drive='R:', windows=win32.join(drive+'\\','项目 A'), unix=posix.join('/','project A');
+test('Bun block and line labels map only standalone source comments across drives',()=>{
+  const file=win32.join(windows,'project.ts').replaceAll('\\','/');
+  const path='../../'+file;
+  const untouched=['/* '+path+' */ const x=1; /* local.ts */','/* other.ts */','const s="// '+path+'";'];
+  const text=['/* '+path+' */','// '+path,...untouched].join('\r\n');
+  expect(rewriteSourceLabels(text,label=>label===file?'pi/project.ts':undefined,'win32')).toBe(
+    ['/* pi/project.ts */','// pi/project.ts',...untouched].join('\r\n'));
+});
 test('Bun source labels keep drive roots when checkout and runtime use different volumes',()=>{
   const file=win32.join(windows,'project.ts');
   for(const path of [file,file.replaceAll('\\','/').toLowerCase()]){
