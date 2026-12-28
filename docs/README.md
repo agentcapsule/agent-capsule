@@ -5,6 +5,7 @@
 | Question | Reference |
 | --- | --- |
 | Where do save, handoff and restore decisions live? | [Architecture and source map](ARCHITECTURE.md) |
+| How do I collect ChatGPT and Gemini from a browser? | [Chromium extensions, Safari and ZIP imports](USAGE.md#import-web-chats) · [中文操作指南](USAGE.zh-CN.md#导入网页聊天) |
 | What bytes and objects make up a portable `.capsule`? | [Capsule image format v1](CAPSULE-IMAGE-V1.md) |
 | What does each harness store, and which parts reach the next request? | [Session formats and image fidelity](session-formats/README.md) |
 | How are historical calls rewritten for a different receiver? | [Built-in tool dialects](BUILTIN-TOOL-DIALECTS.md) |

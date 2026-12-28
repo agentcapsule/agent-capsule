@@ -49,7 +49,8 @@ Codex、Claude Code、DSH 和 Pi 支持双向迁移。Antigravity 能导出会�
 ## 还能做什么
 
 - **[换台电脑继续工作](docs/USAGE.zh-CN.md#跨设备交接)**。把会话和项目文件打包成 `.capsule`。只加载可信文件，恢复到新目录，或先备份已有改动。
-- **[检索过去的聊天](docs/USAGE.zh-CN.md#跨设备检索)**。用 `cap recall --local` 汇总本机聊天，再用 `cap history "缓存"` 搜索。[收集 ChatGPT 和 Gemini](docs/USAGE.zh-CN.md#导入网页聊天) · [办公助手](docs/OFFICE-RECAP.md)。本机历史以明文保存，导出的 `.hcapsule` 文件未加密。
+- **[检索过去的聊天](docs/USAGE.zh-CN.md#跨设备检索)**。用 `cap recall --local` 汇总本机编程客户端的聊天，再用 `cap history "缓存"` 搜索。[办公助手需单独选择](docs/OFFICE-RECAP.md)。本机历史以明文保存，导出的 `.hcapsule` 文件未加密。
+- **[收集 ChatGPT 和 Gemini 网页聊天](docs/USAGE.zh-CN.md#导入网页聊天)**。在已登录的电脑上运行 `cap recall --harness chatgpt,gemini`。Cap 优先使用默认的 Chrome、Chromium、Edge 或 Brave。在 Mac 上，若 `cap recall --help` 列出了 `--safari`，可运行 `cap recall --safari` 免扩展收集。
 - **[分享解决方案](docs/USAGE.zh-CN.md#分享解决方案)**。选几轮问答，去掉项目文件，审计后再人工检查对话里有没有私人信息。
 
 ### 年度汇总

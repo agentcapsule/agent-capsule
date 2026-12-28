@@ -11,6 +11,18 @@ import {retainHostIO} from '../integrations/host-io.ts';
 const root=resolve(import.meta.dir,'..');
 const read=(relativePath:string)=>readFileSync(join(root,relativePath),'utf8');
 
+test('browser collection is discoverable from both homepages, the user guides and agent instructions',()=>{
+  for(const file of ['README.md','README.zh-CN.md','docs/USAGE.md','docs/USAGE.zh-CN.md','INSTALL.md','skills/codex/recall/README.md']){
+    const page=read(file);
+    expect(page).toContain('recall --safari');
+    expect(page).toContain('Chromium');
+    if(!file.startsWith('README.'))expect(page).toContain('--web-range year');
+  }
+  const guide=read('skills/codex/recall/README.md');
+  expect(guide).toContain('waiting-for-browser');
+  expect(guide).toContain('Allow JavaScript from Apple Events');
+});
+
 test('all skill and plugin entry points check local history before refreshing and let users select SSH hosts',()=>{
   const guide=read('skills/codex/recall/README.md');
   for(const dir of ['skills/codex','skills/claude','skills/antigravity','integrations/claude/skills/capsule','integrations/antigravity/skills/cap']){

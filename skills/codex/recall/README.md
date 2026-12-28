@@ -63,9 +63,15 @@ For both packaging and collection, briefly name any unavailable device or client
 
 ## Collect selected harnesses
 
-The selection authorizes collection. Do not ask again. On the computer with the browser, run `~/.capsule/bin/cap recall --harness all --json` for all seven clients or substitute the selected comma-separated IDs from codex, claude, pi, dsh, antigravity, chatgpt and gemini. Pass only the requested IDs. A browser-only selection skips native scans. Apply machine options only to native clients. On a headless server, keep browser collection on the user's desktop.
+The selection authorizes collection. Do not ask again. Collect websites on the user's desktop. For an agent running on a headless server, use a local desktop collection and a private `.hcapsule` transfer. Keep sign-in and verification in the browser. Never request passwords, codes or cookies.
 
-The CLI starts a local receiver and opens the extension. Help the user load the displayed folder once and let the browser handle site grants and login. A waiting-for-browser receipt means collection is pending. Check `~/.capsule/bin/cap history --status --json` for imported counts. Never share a local launch URL with other people or report a completed collection from a launch receipt.
+- **Default browser flow.** Run `~/.capsule/bin/cap recall --harness all --json` for all seven clients or substitute only the selected IDs from codex, claude, pi, dsh, antigravity, chatgpt and gemini. A web-only choice skips native scans. Apply SSH options only to native clients.
+- **Safari on a Mac.** When the user asks for Safari or signs in only there, run `~/.capsule/bin/cap recall --safari --harness chatgpt,gemini --json` on that Mac with only the requested sites. Run native and SSH scans separately. Skip the extension flow for those sites. On first use, guide the user through Safari → Settings → Advanced → Show features for web developers, then Develop → Allow JavaScript from Apple Events. Let them grant macOS Automation access. If a permission error stops the command, retry the same selection once access is granted. Wait for the terminal receipt. Check `complete` and each site's status, including on partial failure.
+- **Time range.** For either flow use `--web-range year` for the past 12 months of dated messages or `--web-range all` for a full reread. The default `since` starts with all visible sidebar chats and then saves changes. For a calendar year, use the History year filter after collecting the requested scope.
+
+The default flow prefers the user's Chrome, Chromium, Edge or Brave and looks for an installed alternative if needed. A `waiting-for-browser` receipt means collection is pending. If the guide opens in Firefox or Safari, choose **Copy this link** and paste it into a supported browser on the same computer within five minutes. Keep the link private. Help the user enable Developer mode and load the displayed folder once. If no compatible browser is available, offer Safari on Mac or a selected official ZIP.
+
+After either flow, check `~/.capsule/bin/cap history --status --json` for imported counts and date coverage. Wait for collection to finish before exporting. A scoped web export includes earlier records for the selected sites.
 
 ## Add selected web chats and resume
 
