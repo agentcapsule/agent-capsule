@@ -37,10 +37,12 @@ function selection(instance:string,sessionId:string,key:unknown){
 export function listMain(instance:string,history=false){
   return snapshot(serverPath(instance),serverTables,({db})=>{
     const result=[];
-    // A confirmed archive is absent from a History refresh. Discovery still
-    // diagnoses it as an invalid capture target.
+    // Roam archives the workspace by stamping its agent Thing. The main
+    // conversation can still report archived=0. Only retire confirmed rows.
     const visible=history?` WHERE NOT EXISTS (SELECT 1 FROM "pi.sessions.store:pi.sessions.conversations" c
-      WHERE c.agentThing=a.agentThing AND c.conversation=a.main AND c."$v"=1 AND (c.archived=1 OR c.subagent=1))`:'';
+      WHERE c.agentThing=a.agentThing AND c.conversation=a.main AND c."$v"=1 AND (c.archived=1 OR c.subagent=1))
+      AND NOT EXISTS (SELECT 1 FROM "pi.things.store:pi.things.things" t WHERE t.thing=a.agentThing
+        AND a."$v"=1 AND t."$v"=1 AND t.kind='pi.sessions.agent' AND t.archivedAt>0)`:'';
     const rows=db.prepare('SELECT session,main,lastMessageAt FROM "pi.sessions.store:pi.sessions.agents" a'+visible);
     for(const row of rows.iterate()){
       if(typeof row.session!=='string' || !sessionPattern.test(row.session))continue;
@@ -74,6 +76,10 @@ function agent(path:string,history=false){
     check(rows.length===1,'unknown or ambiguous session');
     const a=rows[0],key=selection(instance,sessionId,a.main);
     check(a.$v===1 && a['location$v']===1 && a['run$v']===1 && typeof a.agentThing==='string','unsupported agent row');
+    const thing=db.prepare(`SELECT kind,archivedAt,"$v" FROM "pi.things.store:pi.things.things"
+      WHERE thing=?`).get(a.agentThing);
+    check(thing && thing.$v===1 && thing.kind==='pi.sessions.agent','invalid session agent');
+    check(thing.archivedAt===0,'archived session agent');
     const c=db.prepare(`SELECT location,run,archived,subagent,lastActivityAt,"$v","location$v","run$v"
       FROM "pi.sessions.store:pi.sessions.conversations" WHERE agentThing=? AND conversation=?`).get(a.agentThing,String(a.main));
     check(c && c.$v===1 && c['location$v']===1 && c['run$v']===1 && c.archived===0 && c.subagent===0,'invalid main conversation');
@@ -101,21 +107,21 @@ function agent(path:string,history=false){
     // Other sessions share this store. Bind the report fence and selected
     // rows, since unrelated commits also advance the store-wide sequence.
     const alternatives=history?db.prepare(`SELECT c.conversation,c.forked,c.run,c.lastActivityAt,c."$v",c."run$v",
-      s.session,s."$v" AS settingsVersion FROM "pi.sessions.store:pi.sessions.conversations" c
+      s.session,s.name,s."$v" AS settingsVersion FROM "pi.sessions.store:pi.sessions.conversations" c
       LEFT JOIN "pi.sessions.store:pi.sessions.settings" s
       ON s.agentThing=c.agentThing AND s.conversation=c.conversation
       WHERE c.agentThing=? AND c.conversation<>? AND c.archived=0 AND c.subagent=0
-      ORDER BY c.forked DESC,c.conversation LIMIT 257`).all(a.agentThing,a.main):[];
+      ORDER BY c.lastActivityAt DESC,c.conversation LIMIT 257`).all(a.agentThing,a.main):[];
     const proof=JSON.stringify([identity,a,c,setting,machine,...alternatives]);
-    const forks:{key:number;forked:boolean}[]=[];
+    const forks:number[]=[];
     let partial=alternatives.length>256;
     for(const row of alternatives.slice(0,256)){
       try{
         check(row.$v===1 && row['run$v']===1 && decode(row.run).kind==='idle');
-        check(row.settingsVersion===null || row.settingsVersion===1 && row.session===sessionId);
+        check(row.settingsVersion===null || row.settingsVersion===1 && row.session===sessionId && row.name==='');
         check(typeof row.conversation==='string' && /^[1-9]\d*$/.test(row.conversation));
         check(row.forked===0 || row.forked===1);
-        forks.push({key:id(Number(row.conversation)),forked:row.forked===1});
+        forks.push(id(Number(row.conversation)));
       }catch{partial=true;}
     }
     return {key,main:Number(a.main),actual,local,proof,modified:Number(a.lastMessageAt),forks,partial};

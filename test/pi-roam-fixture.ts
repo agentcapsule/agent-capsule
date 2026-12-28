@@ -64,6 +64,7 @@ export function fixture(workspace?:string){
   function addSession(session:string,local=true,folder=project){
     const machine=local?'here':'elsewhere',location={machine,folder},run={kind:'idle'},agentThing='thing-'+session;
     server.put('pi.things.things',{thing:machine,kind:local?'pi.environments.this-device':'pi.ssh.machine',name:'This device'});
+    server.put('pi.things.things',{thing:agentThing,kind:'pi.sessions.agent'});
     server.put('pi.sessions.agents',{agentThing,session,main:'10',machine,location,run,lastMessageAt:100,answeredAt:100,seq:2});
     server.put('pi.sessions.conversations',{agentThing,conversation:'10',location,run,lastActivityAt:100});
     const worker=create(join(instance,'workers',session,'store.sqlite'),true,cleanup);
@@ -107,7 +108,8 @@ export function fixture(workspace?:string){
       background:false,abortRequested:false,state:{status:'terminal',outcome:'excluded-task'}}});
     put('submissions',{id:19,conversation_id:10,status:'done',record:{id:19,conversationId:10,status:'done',type:'input',entry:14,answer:17}});
     function fork(key=30,parent:{conversationId:number;at:number}|null={conversationId:10,at:17}){
-      server.put('pi.sessions.conversations',{agentThing,conversation:String(key),location,run,forked:1,lastActivityAt:100});
+      // setMain registers ownerless conversations without the subagent fork flag.
+      server.put('pi.sessions.conversations',{agentThing,conversation:String(key),location,run,forked:0,lastActivityAt:100});
       put('record_ids',{id:key,record_type:'conversation'});
       put('conversations',{id:key,record:{id:key,...(parent?{parent}:{})}});
       documents(key);

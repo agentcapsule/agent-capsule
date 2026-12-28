@@ -143,19 +143,20 @@ export function readWorker(source:Snapshot,main:number,history?:HistoryScan){
 
 // Use one worker snapshot for the complete family. Only the server can
 // nominate conversations. Durable must independently prove the shared root.
-export function readWorkerHistory(source:Snapshot,main:number,candidates:{key:number;forked:boolean}[]){
+export function readWorkerHistory(source:Snapshot,main:number,candidates:number[]){
   const lineage=new Set<number>(),imported=new Set<number>();
   const entries=readWorker(source,main,{lineage,imported,budget:{count:0,bytes:0}});
   const current=historyPath(entries,imported);
   const branches:{key:number;path:HistoryPath}[]=[];
   const mainIds=new Set(current.lines.map(line=>line.entry));
-  const allowed=new Set([...lineage,...candidates.filter(c=>c.forked).map(c=>c.key)]);
+  // Roam 1.11 sets forked for subagent registrations. A top-level fork
+  // selected via setMain has forked=0. Its Durable parent proves the link.
+  const allowed=new Set([...lineage,...candidates]);
   const family={root:[...lineage][0],allowed};
   // Shared prefixes count against the aggregate alternate-path budget.
   const budget={count:0,bytes:0};
   let partial=false;
-  for(const {key} of candidates){
-    if(!allowed.has(key))continue;
+  for(const key of candidates){
     if(budget.count>=100000 || budget.bytes>=2*MAX_SESSION_RECORD_BYTES){partial=true;break;}
     try{
       const imported=new Set<number>();

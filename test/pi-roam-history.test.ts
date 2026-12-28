@@ -157,8 +157,10 @@ test('Roam drops old copies of main edits and refuses forks outside server and D
   worker.fork(70);
   worker.fork(80);
   worker.fork(90,{conversationId:1,at:2});
+  worker.fork(25);
+  server.put('pi.sessions.settings',{agentThing:'thing-sample',session:'sample',conversation:'25',name:'hidden agent'});
   server.db.exec(`UPDATE "pi.sessions.store:pi.sessions.conversations" SET archived=1 WHERE conversation='50';
-    UPDATE "pi.sessions.store:pi.sessions.conversations" SET subagent=1 WHERE conversation='60';
+    UPDATE "pi.sessions.store:pi.sessions.conversations" SET subagent=1,forked=1 WHERE conversation='60';
     DELETE FROM "pi.sessions.store:pi.sessions.conversations" WHERE conversation='70'`);
   worker.put('conversations',{id:80,owner_conversation_id:10,owner_task_id:18,
     record:{id:80,parent:{conversationId:10,at:17},owner:{conversationId:10,taskId:18}}});
@@ -208,6 +210,29 @@ test('a busy Roam main retains its own family without blocking another reset, ar
   server.db.exec('UPDATE chord_store_schema SET version=99');
   expect((await refresh()).status).toBe('failed');
   expect(search('branch answer 40')).toHaveLength(1);
+});
+
+test('archiving a Roam workspace retires its main and forks even when the conversation stays open',async()=>{
+  const {home,pis,server,worker}=fixture(),state=join(home,'.capsule');
+  worker.fork();
+  const refresh=()=>collectHistory([],state,roamHistorySource({HOME:home,CAPSULE_PI_ROAM_HOME:pis}));
+  const all=()=>searchHistory([],{'include-internal':true},state).items;
+  await refresh();
+  const original=all().map(item=>item.id);
+  expect(original).toHaveLength(2);
+  // The web app archives the session's agent Thing, not its main conversation.
+  server.db.exec(`UPDATE "pi.things.store:pi.things.things" SET archivedAt=123 WHERE thing='thing-sample'`);
+  expect((await refresh()).status).toBe('complete');
+  expect(all()).toHaveLength(0);
+  expect(()=>readMain(worker.path,true)).toThrow('archived');
+  server.db.exec(`UPDATE "pi.things.store:pi.things.things" SET archivedAt=0 WHERE thing='thing-sample'`);
+  await refresh();
+  expect(all().map(item=>item.id)).toEqual(original);
+  // An unknown version cannot prove an archive or authorize a fresh capture.
+  server.db.exec(`UPDATE "pi.things.store:pi.things.things" SET archivedAt=123,"$v"=2 WHERE thing='thing-sample'`);
+  expect((await refresh()).status).toBe('failed');
+  expect(all().map(item=>item.retained)).toEqual([true,true]);
+  expect(()=>readMain(worker.path,true)).toThrow();
 });
 
 test('an explicit omission of the final reply cannot leave that reply searchable as a stale result',async()=>{
