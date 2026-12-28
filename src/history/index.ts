@@ -81,6 +81,10 @@ export function beginIndex(root:string,run:string){
     const dropRows=db.prepare('DELETE FROM messages WHERE sid=?');
     const link=db.prepare('INSERT OR REPLACE INTO history_links VALUES(?,?)');
     const unlink=db.prepare('DELETE FROM history_links WHERE child=?');
+    const dropSession=db.prepare('DELETE FROM sessions WHERE id=?');
+    // FTS5 deletion can leave a 64-bit internal rowid on the connection.
+    // node:sqlite reports lastInsertRowid even on subsequent DELETEs.
+    for(const stmt of [dropPairs,dropRows,unlink,dropSession])stmt?.setReadBigInts?.(true);
     const clear=(id:string)=>{dropPairs?.run(id);dropRows.run(id);};
     const add=(entry:Entry,messages:Message[])=>{
       const id=digest(entry.path);
@@ -114,7 +118,7 @@ export function beginIndex(root:string,run:string){
         for(const row of db.prepare('SELECT id FROM sessions WHERE source=? AND seen<>?').all(source,run)){
           clear(String(row.id));
           unlink.run(row.id);
-          db.prepare('DELETE FROM sessions WHERE id=?').run(row.id);
+          dropSession.run(row.id);
         }
       }
       // Imports share this index. Only an actual local collection can refresh
