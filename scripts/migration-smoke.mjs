@@ -37,10 +37,14 @@ function write(path,data){
 // Exercise the Windows batch shim and stdio transport without a local account.
 function indexShim(){
   const bin=join(root,'mock bin');
-  write(join(bin,'codex.cmd'),'@echo off\r\nnode.exe "%~dp0index.cjs" %*\r\n');
+  // Desktop takes precedence over PATH and can keep the temporary profile's
+  // SQLite files open. Use the fixture unless a native binary was requested.
+  env.CAPSULE_CODEX_BIN=join(bin,'codex.cmd');
+  write(env.CAPSULE_CODEX_BIN,'@echo off\r\nnode.exe "%~dp0index.cjs" %*\r\n');
   write(join(bin,'index.cjs'),`
     if(process.argv[2]==='--version'){console.log('0.135.0');process.exit(0);}
     if(process.argv[2]!=='app-server')process.exit(1);
+    require('node:fs').writeFileSync(require('node:path').join(__dirname,'indexed'),'');
     let id,name;
     require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
       const request=JSON.parse(line),{method,params}=request;
@@ -322,6 +326,8 @@ try{
     const {os,images}=JSON.parse(readFileSync(join(archive,'images.json'),'utf8'));
     const direct=cli('load',join(archive,'codex.capsule'),'codex','--into',join(root,'direct'));
     const restored=direct.restored??direct;
+    if(!codex && process.platform==='win32')
+      assert.ok(existsSync(join(root,'mock bin','indexed')),'Expected the synthetic Codex app-server');
     assert.equal(restored.image,images.codex);
     assert.ok(existsSync(restored.session));
     assert.equal(readFileSync(join(restored.workspace,'AGENTS.md'),'utf8'),header);
