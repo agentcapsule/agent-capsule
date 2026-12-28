@@ -49,6 +49,7 @@ export interface Entry extends Omit<Session,'messages'> {
   sha256:string;
 }
 export interface Receipt {
+  indexDeferred?:boolean;
   directory:string;
   machine:string;
   status:Status;
@@ -322,10 +323,11 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     const scoped=selected || profiles && (profiles.size!==desktopReaders.length || [...profiles.values()].some(Boolean));
     const selection=scoped?[...readers,...(profiles?.keys()??[])]:undefined;
     const localStatus=selection && sources[0].status==='complete'?'scoped':sources[0].status;
-    current.finish({finished,status:localStatus,refreshed});
+    const indexDeferred=current.finish({finished,status:localStatus,refreshed});
     atomic(manifest,JSON.stringify({version:1,started,finished,selected:selection,
       status,complete,partial,sources,sessions,failures},null,2)+'\n');
-    return {directory:root,machine:hostname(),status,complete,partial,sources,web:current.web()};
+    return {directory:root,machine:hostname(),status,complete,partial,sources,web:current.web(),
+      ...(indexDeferred?{indexDeferred:true}:{})};
   });
 }
 
@@ -356,6 +358,8 @@ export function historyText(receipt:Receipt,command='cap',suggestWeb=true){
   return [(chinese?'本机历史 · ':'History on ')+displayText(receipt.machine)+' · '+displayText(receipt.directory),
     ...receipt.sources.map(row=>(row.source==='local'?(chinese?'本机':'This computer'):row.source.replace(/^ssh:/,''))+' · '+sourceCoverage(row)),
     ...webLines(receipt.web),
+    receipt.indexDeferred && (chinese?'部分历史文件不可用，已暂缓重建全文索引。请重新收集对应来源。':
+      'Full-text indexing deferred. Run recall again for sources with missing or changed history files.'),
     receipt.sources.some(canBrowse)||Object.keys(receipt.web).length?
       command==='/cap'?(chinese?'现在可以直接问我之前聊过什么。':'You can now ask about earlier chats.'):
       (chinese?'可用 '+command+' history 检索已有聊天。':'Ask about earlier chats now or browse with '+command+' history.'):'',
