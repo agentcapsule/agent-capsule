@@ -60,3 +60,37 @@ test('the Windows sandbox relay preserves argument boundaries and reports errors
   expect(run(['capsule-missing-rebuild-tool'])).toBe(127);
   expect(run([process.execPath,'-e','setTimeout(()=>{},500)'],30)).toBe(124);
 }),20000);
+
+test('Node can load a regular build entry when profile metadata above the workspace is denied',()=>fixture(root=>{
+  const node=process.env.CAPSULE_NODE24??Bun.which('node')!;
+  const cwd=join(root,'workspace','src');
+  mkdirSync(cwd,{recursive:true});
+  // Model a profile ACL: opening the granted file directly works, but
+  // Node's component-by-component realpath walk fails above the grant.
+  writeFileSync(join(cwd,'profile.cjs'),`
+    const fs=require('node:fs'), path=require('node:path');
+    const realpath=fs.realpathSync;
+    fs.realpathSync=Object.assign(function(file,options){
+      if(path.basename(file)==='build.mjs')
+        throw Object.assign(Error('synthetic profile denial'),{syscall:'lstat',code:'EPERM',path:path.resolve('../..')});
+      return realpath(file,options);
+    },{native:realpath.native});
+  `);
+  writeFileSync(join(cwd,'build.mjs'),`
+    import {writeFileSync} from 'node:fs';
+    writeFileSync('result',JSON.stringify([process.argv.slice(2),process.execArgv]));
+  `);
+  const args=['中文 & %PATH%','--flag'];
+  const run=(entry:string,denied:boolean)=>{
+    const {shell,data}=windowsRebuildCommand([node,entry,...args],5000);
+    const env={...process.env,NODE_OPTIONS:denied?'--require=./profile.cjs':''};
+    return spawnSync(node,[...shell.args.filter(arg=>arg!=='--no-env-file'),data],{cwd,env,encoding:'utf8'});
+  };
+  for(const denied of [false,true]){
+    const child=run('build.mjs',denied);
+    expect(child.status,child.stderr).toBe(0);
+    expect(JSON.parse(readFileSync(join(cwd,'result'),'utf8'))).toEqual([args,denied?['--preserve-symlinks-main']:[]]);
+  }
+  symlinkSync(cwd,join(root,'workspace','alias'),process.platform==='win32'?'junction':'dir');
+  expect(run('../alias/build.mjs',true).status).toBe(1);
+}),20000);

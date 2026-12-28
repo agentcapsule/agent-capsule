@@ -58,6 +58,23 @@ export function windowsRebuildPolicy(helper:string, read:string[], write:string[
 const relay = `
   const [argv, timeout] = JSON.parse(Buffer.from(process.argv[1], 'base64url').toString());
   const [file, ...args] = argv;
+  const path = require('node:path');
+  const fs = require('node:fs');
+  // Node walks each ancestor of the main script, including private
+  // directories above the workspace. Ask the OS about the file directly
+  // before skipping that walk. Never change how a linked main resolves.
+  function needsDirectEntry(main) {
+    if (!['node','node.exe'].includes(path.basename(file).toLowerCase()) ||
+        !main || main.startsWith('-') || !/[.][cm]?js$/i.test(main)) return false;
+    try { fs.realpathSync(main); return false; }
+    catch (error) {
+      if (error.syscall !== 'lstat' || !['EPERM','EACCES'].includes(error.code)) return false;
+    }
+    try {
+      return fs.lstatSync(main).isFile() && !path.relative(path.resolve(main), fs.realpathSync.native(main));
+    } catch { return false; }
+  }
+  if (needsDirectEntry(args[0])) args.unshift('--preserve-symlinks-main');
   const child = require('node:child_process').spawn(file, args, {shell:false, stdio:'ignore'});
   child.on('error', () => process.exit(127));
   child.on('exit', code => process.exit(code ?? 1));
