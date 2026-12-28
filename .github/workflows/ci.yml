@@ -49,7 +49,7 @@ jobs:
         env:
           AGENT_GO_TEST_TMP: ${{ runner.temp }}
         run: |
-          bun test test/host-fs.test.ts test/indexed-migration.test.ts test/migration-paths.test.ts test/migration-modes.test.ts test/windows-launchers.test.ts \
+          bun test test/host-fs.test.ts test/indexed-migration.test.ts test/migration-paths.test.ts test/migration-modes.test.ts test/windows-launchers.test.ts test/windows-rebuild.test.ts \
             test/core.test.ts test/cli-workflow.test.ts test/launch-entry.test.ts test/windows-sessions.test.ts \
             test/readme.test.ts test/release-workflow.test.ts test/skill-refresh.test.ts test/session-format-smoke.test.ts
 
@@ -98,7 +98,7 @@ jobs:
       - name: Check types, documentation, public paths and cross-platform units
         run: bun run check
       - name: Verify Windows paths, session selection and client discovery
-        run: bun test test/windows-sessions.test.ts test/host-fs.test.ts test/indexed-migration.test.ts test/migration-paths.test.ts test/windows-launchers.test.ts
+        run: bun test test/windows-sessions.test.ts test/host-fs.test.ts test/indexed-migration.test.ts test/migration-paths.test.ts test/windows-launchers.test.ts test/windows-rebuild.test.ts
       - name: Check file replacement, streaming writes and capture revision
         run: >-
           bun test test/stream-files.test.ts test/session-stream.test.ts test/stat-cache.test.ts
@@ -114,6 +114,27 @@ jobs:
       - uses: *upload
         if: matrix.os == 'windows-2025' && matrix.node == '24'
         with: *archive
+
+  # Provision the optional sandbox only on its own disposable hosted VM.
+  windows-rebuild:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - *bun
+      - *install
+      - *build
+      - name: Verify setup guidance without executing the declared build
+        run: node scripts/windows-rebuild-smoke.mjs --unprovisioned
+      - name: Provision the pinned SRT account and network filters
+        id: provision
+        run: node node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js windows-install --skip-profile-grant
+      - name: Verify native Windows rebuild, isolation and cleanup
+        run: node scripts/windows-rebuild-smoke.mjs
+      - name: Remove the test sandbox
+        if: always() && steps.provision.outcome == 'success'
+        run: node node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js windows-uninstall
 
   exchange:
     needs: [check, windows]
