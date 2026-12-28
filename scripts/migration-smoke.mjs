@@ -6,6 +6,7 @@ import {existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeF
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {doctorFailure} from './migration-diagnostics.mjs';
 
 const [mode,path,codex,python]=process.argv.slice(2);
 assert.ok(path && ['send','receive'].includes(mode));
@@ -23,16 +24,8 @@ const header='Check the table.\n';
 function cli(...args){
   const result=spawnSync(process.execPath,[join(repo,'lib/bin.cjs'),...args,'--json'],{cwd:root,env,encoding:'utf8',timeout:45000});
   if(args[0]==='doctor' && result.status!==0){
-    // The store result follows the profile paths, beyond the normal output
-    // preview. Report the failure category without printing those paths.
-    let store;
-    try{store=JSON.parse(result.stdout).store;}catch{}
-    if(store?.valid===false){
-      const finalized=store.errors.some(error=>error.includes('statement has been finalized'));
-      assert.fail('Store verification failed (seal: '+store.seal.status+', errors: '+store.errors.length+
-        (finalized?', SQLite statement finalized':'')+')');
-    }
-    assert.fail('Doctor failed without a store report');
+    stage+=' ('+doctorFailure(result)+')';
+    assert.fail(stage);
   }
   assert.equal(result.status,0,args[0]+' '+(result.error??result.stderr??'')+' '+(result.stdout??'').slice(0,600));
   return JSON.parse(result.stdout);
