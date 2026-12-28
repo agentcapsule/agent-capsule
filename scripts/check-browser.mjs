@@ -61,7 +61,7 @@ chrome.stdio[4].setEncoding('utf8');chrome.stdio[4].on('data',s=>{
     else for(const f of listeners)f(m);
   }
 });
-const deadline=setTimeout(()=>chrome.kill(),410000);
+const deadline=setTimeout(()=>chrome.kill(),500000);
 const finish=once(chrome,'exit').then(()=>{
   clearTimeout(deadline);
   rmSync(root,{recursive:true,force:true});
@@ -301,7 +301,8 @@ try{
       if(m.method==='Fetch.requestPaused' && m.params.request.url.startsWith(site) && m.params.resourceType==='Document')
         requests.push(m.params.request.url.slice(site.length));
     });
-    const retry=new Date(Date.now()+900000).toTimeString().slice(0,8);
+    // A wait beyond the automatic retry window requires a later run.
+    const retry=new Date(Date.now()+7200000).toTimeString().slice(0,8);
     const card='<div>无法打开此聊天。 请在 '+retry+' 重试。<div><button disabled>再试一次</button></div></div>';
     mock[site]='<nav>'+names.map(name=>'<a href="/c/'+name+'">Example</a>').join('')+'</nav>'+
       '<script>setTimeout(()=>fetch("/backend-api/conversations"),1200)</script>';
@@ -350,14 +351,73 @@ try{
     assert.deepEqual(await collectYear(),[2,1,2]);
     assert.ok(!requests.slice(count).includes('c/accepted'));
     assert.equal(webCli('history','after-pause').items.length,1);
+    // A short pause must preserve the in-flight index, import the prefix
+    // and give the other site a turn before retrying the blocked chat.
+    const paths=['c/one','c/two','c/three'];
+    const attempts=[];
+    listeners.push(m=>{
+      if(m.method!=='Fetch.requestPaused' || m.params.resourceType!=='Document')return;
+      const url=m.params.request.url;
+      if(url.startsWith(site) && paths.includes(url.slice(site.length)))
+        attempts.push([url.slice(site.length),Date.now()]);
+      if(url==='https://gemini.google.com/app/next')attempts.push(['gemini',Date.now()]);
+    });
+    mock[site]='<nav>'+paths.map(path=>'<a href="/'+path+'">Example</a>').join('')+'</nav>'+
+      '<script>setTimeout(()=>fetch("/backend-api/conversations"),1200)</script>';
+    mock[version]=JSON.stringify({items:paths.map(path=>({id:path.slice(2),update_time:stamp}))});
+    mock[site+'c/one']=dated('saved-prefix');
+    mock[site+'c/two']=`<main role="alert"></main><script>
+      const clock=new Date(Date.now()+12000).toTimeString().slice(0,8);
+      document.querySelector('main').textContent='Unable to open this chat. Please try again at '+clock;
+    </script>`;
+    mock[site+'c/three']=dated('saved-tail');
+    mock['https://gemini.google.com/app']='<nav><a href="/app/next">Next</a></nav>';
+    mock['https://gemini.google.com/app/next']='<model-response data-timestamp="'+Date.parse(stamp)+'"><message-content>during-cooldown</message-content></model-response>';
+    const resumed=await createPage(webCli('recall','--harness','chatgpt,gemini','--web-range','year').browser.url);
+    await waitFor(resumed,'document.getElementById("chatgptPause")?.textContent.includes("resume")',200);
+    const deadline=await resumed.evaluate('Number(localStorage.getItem("capsule.retryAfter.chatgpt"))');
+    assert.ok(deadline>Date.now());
+    assert.equal(webCli('history','saved-prefix').items.length,1);
+    mock[site+'c/two']=dated('saved-retry');
+    await waitFor(resumed,'!!document.getElementById("sidebarLog")',350);
+    assert.deepEqual(attempts.map(row=>row[0]),['c/one','c/two','gemini','c/two','c/three']);
+    assert.ok(attempts[2][1]<deadline && attempts[3][1]>=deadline);
+    const result=await resumed.evaluate('fetch(document.getElementById("sidebarLog").href).then(r=>r.json())');
+    assert.deepEqual(result.sites.map(s=>[s.openedAndRead,s.pending,s.failed]),[[3,0,0],[1,0,0]]);
+    assert.equal(result.sites[0].retries,1);
+    assert.equal(await resumed.evaluate('document.getElementById("chatgptPause").textContent+document.getElementById("warnings").textContent'),'');
+    assert.equal(await resumed.evaluate('localStorage.getItem("'+yearKey+'.partial")'),null);
+    assert.equal(await resumed.evaluate('JSON.parse(localStorage.getItem("'+yearKey+'")).hashes.length'),3);
+    for(const term of ['saved-retry','saved-tail','during-cooldown'])assert.equal(webCli('history',term).items.length,1);
+    await resumed.evaluate('document.getElementById("finish").click()');
+    await send('Target.closeTarget',{targetId:resumed.targetId});
+    // A 429 without a clock must back off. Stop must interrupt the timer.
     limitedPages.add(site);
-    const denied=await pausedJob('chatgpt');
-    assert.equal(denied.sites[0].reason,'rateLimited');
-    assert.equal(await denied.page.evaluate('localStorage.getItem("'+yearKey+'.partial")'),null);
-    await denied.page.evaluate('document.getElementById("finish").click()');
-    await send('Target.closeTarget',{targetId:denied.page.targetId});
+    const before=requests.length;
+    const denied=await createPage(webCli('recall','--harness','chatgpt','--web-range','year').browser.url);
+    await waitFor(denied,'document.getElementById("chatgptPause")?.textContent.includes("resume")');
+    assert.ok(await denied.evaluate('Number(localStorage.getItem("capsule.retryAfter.chatgpt"))-Date.now()>55000'));
+    await denied.evaluate('document.getElementById("stop").click()');
+    await waitFor(denied,'document.getElementById("stop").hidden',30);
+    assert.match(await denied.evaluate('document.getElementById("state").textContent'),/Stopped/);
+    assert.deepEqual(requests.slice(before),['']);
+    assert.deepEqual(await workTabs(),[]);
+    await denied.evaluate('localStorage.removeItem("capsule.retryAfter.chatgpt")');
+    await send('Target.closeTarget',{targetId:denied.targetId});
     limitedPages.delete(site);
-    console.log('Site pause, other-site continuation, partial archive, cooldown, resume and navigation 429 passed');
+    // Repeated pauses during discovery share one retry budget and one
+    // log entry. Each reload gets a fresh, short wall-clock deadline.
+    mock[site]=`<main role="alert"></main><script>
+      const clock=new Date(Date.now()+4000).toTimeString().slice(0,8);
+      document.querySelector('main').textContent='无法打开此聊天。请在 '+clock+' 重试。';
+    </script>`;
+    const start=requests.length;
+    const exhausted=await pausedJob('chatgpt');
+    assert.deepEqual(requests.slice(start),['','','']);
+    assert.deepEqual(exhausted.sites.map(s=>[s.site,s.reason,s.retries]),[['chatgpt','rateLimited',2]]);
+    await exhausted.page.evaluate('localStorage.removeItem("capsule.retryAfter.chatgpt");document.getElementById("finish").click()');
+    await send('Target.closeTarget',{targetId:exhausted.page.targetId});
+    console.log('Site pause, partial archives, cross-site automatic resume, navigation 429 and cancellation passed');
   }
   // Sidebar-only diagnostics use a different receiver capability. The
   // second page lands after the first quiet interval, with no spinner.
@@ -741,6 +801,17 @@ try{
     assert.equal(result.imported.duplicates,1);
     await direct(batch);
     assert.equal(run('history','--harness',client,'--role','assistant').items.length,2);
+    if(client==='chatgpt'){
+      limitedPages.add(base+'second');
+      await batch.evaluate('document.getElementById("read").click()');
+      await waitFor(batch,'document.getElementById("status").textContent.includes("Resuming")');
+      await batch.evaluate('document.getElementById("stop").click()');
+      await waitFor(batch,'!document.getElementById("selection").disabled',30);
+      assert.equal(await batch.evaluate('document.querySelectorAll("details").length'),1);
+      assert.match(await batch.evaluate('document.getElementById("status").textContent'),/1 ready .* 2 unread/);
+      await batch.evaluate('localStorage.removeItem("capsule.retryAfter.chatgpt")');
+      limitedPages.delete(base+'second');
+    }
     console.log(client,'single, sidebar, redirect, batch, file and direct CLI passed');
   }
   for(const virtual of [false,true]){
@@ -959,7 +1030,10 @@ try{
   await auto.evaluate('window.originalNative=chrome.runtime.sendNativeMessage;chrome.runtime.sendNativeMessage=async()=>({ready:true})');
   await confirm();
   await auto.evaluate('chrome.runtime.sendNativeMessage=window.originalNative');
-  assert.match(await auto.evaluate('document.getElementById("warnings").textContent'),/requested a pause.*not be confirmed/);
+  assert.match(await auto.evaluate('document.getElementById("warnings").textContent'),/not be confirmed/);
+  assert.match(await auto.evaluate('document.getElementById("state").textContent'),/Import interrupted/);
+  assert.ok(await auto.evaluate('Number(localStorage.getItem("capsule.retryAfter.chatgpt"))>Date.now()'));
+  await auto.evaluate('localStorage.removeItem("capsule.retryAfter.chatgpt")');
   assert.equal(await auto.evaluate('localStorage.getItem("capsule.checkpoint.v2.chatgpt.import")'),last);
   assert.equal(await auto.evaluate('localStorage.getItem("capsule.checkpoint.v2.chatgpt.import.partial")'),null);
   assert.equal(await auto.evaluate(`document.querySelectorAll('#files a[download$=".capchat"]').length`),1);
@@ -968,7 +1042,7 @@ try{
   mock['https://chatgpt.com/']='<nav>'+[1,2,3,4,5].map(i=>'<a href="/c/wrong'+i+'">Test</a>').join('')+'</nav>';
   for(let i=1;i<=5;i++)mock[base+'wrong'+i]=mock[base+'moved'];
   await auto.evaluate('document.getElementById("confirm").click()');
-  await waitFor(auto,'!document.getElementById("sources").disabled',250);
+  await waitFor(auto,'!document.getElementById("sources").disabled',400);
   assert.equal(await auto.evaluate('document.getElementById("missed").textContent'),'3');
   assert.equal(await auto.evaluate('document.getElementById("read").textContent'),'0');
   assert.match(await auto.evaluate('document.getElementById("warnings").textContent'),/consecutive/);

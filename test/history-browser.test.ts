@@ -200,6 +200,67 @@ test.skipIf(process.platform!=='linux')('local Chrome connection only accepts it
 
 const scopes = await import(join(import.meta.dir,'../integrations/browser/scope.js'));
 const limits = await import(join(import.meta.dir,'../integrations/browser/limits.js'));
+const pacing = await import(join(import.meta.dir,'../integrations/browser/pacing.js'));
+
+test('chat pacing spaces openings and rests after each ten attempts on the same site',()=>{
+  const site=pacing.sitePace(), other=pacing.sitePace();
+  for(let i=1;i<=21;i++){
+    const start=site.readyAt();
+    site.record(start,start+500,true);
+    expect(site.readyAt()-start).toBe(i%10===0?15500:3000);
+  }
+  expect(other.readyAt()).toBe(0);
+});
+
+test('slow and failed reads back off, then sustained healthy reads restore normal pacing',()=>{
+  const site=pacing.sitePace();
+  site.record(0,8000,true);
+  expect(site.readyAt()).toBe(11000);
+  for(const [i,expected] of [12000,12000,12000,12000,6000,6000,6000,3000].entries()){
+    const start=site.readyAt();
+    site.record(start,start+100,i>=2);
+    expect(site.readyAt()-start).toBe(expected);
+  }
+});
+
+test('site cooldowns respect later deadlines, cap automatic retries and persist a final backoff',()=>{
+  const old=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  const values=new Map<string,string>();
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:(k:string)=>values.get(k),setItem:(k:string,v:string)=>values.set(k,v),removeItem:(k:string)=>values.delete(k),
+  }});
+  try {
+    const start=new Date(2026,2,14,14,0).getTime();
+    const pace=pacing.sitePace();
+    const blocked={error:'rateLimited'};
+    expect(pace.retry('chatgpt',blocked,start)).toBe(start+60000);
+    expect(limits.cooldown('gemini',start)).toBeUndefined();
+    expect(limits.cooldown('chatgpt',start+60000)).toBeUndefined();
+    expect(pace.retry('chatgpt',blocked,start+60000)).toBe(start+180000);
+    expect(pace.retry('chatgpt',blocked,start+180000)).toBeUndefined();
+    expect(limits.cooldown('chatgpt',start+180000).until).toBe(start+420000);
+    const other=pacing.sitePace();
+    expect(other.retry('gemini',{clock:'14:15'},start)).toBe(start+900000);
+    expect(limits.rememberLimit('gemini',{clock:'14:02'},start)).toBe(start+900000);
+    expect(other.retry('gemini',{clock:'16:00'},start)).toBeUndefined();
+    expect(limits.cooldown('gemini',start).until).toBe(start+7200000);
+  } finally {
+    if(old)Object.defineProperty(globalThis,'localStorage',old);
+    else Reflect.deleteProperty(globalThis,'localStorage');
+  }
+});
+
+test('stopping an ordinary pacing wait or a long cooldown prevents the next opening',async()=>{
+  const site=pacing.sitePace(), controller=new AbortController();
+  site.record(Date.now(),Date.now(),true);
+  let notices=0, opens=0;
+  const read=()=>pacing.pacedRead('gemini',site,controller.signal,()=>notices++,async()=>opens++);
+  const pending=read(), cooling=pacing.waitUntil(Date.now()+60000,controller.signal);
+  controller.abort();
+  await Promise.all([pending,cooling]);
+  expect(notices).toBe(1);
+  expect(opens).toBe(0);
+});
 
 test('site retry clocks use local time, allow midnight rollover and reject expired or malformed times',()=>{
   const local=(hour:number,minute:number,second=0,day=14)=>new Date(2026,2,day,hour,minute,second).getTime();

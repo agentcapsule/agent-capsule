@@ -62,20 +62,23 @@ export function retryTime(clock, now = Date.now()) {
 }
 
 const key = client => "capsule.retryAfter." + client;
-export function cooldown(client) {
+export function cooldown(client, now = Date.now()) {
   try {
     const until = Number(localStorage.getItem(key(client)));
-    if (Number.isSafeInteger(until) && until > Date.now()) return {error:"rateLimited",until};
+    if (Number.isSafeInteger(until) && until > now) return {error:"rateLimited",until};
     if (until) localStorage.removeItem(key(client));
   } catch {}
 }
 
+export function rememberLimit(client, result, now = Date.now(), fallback = 60000) {
+  const requested = result.until || retryTime(result.clock, now);
+  const until = Math.max(requested || now + fallback, cooldown(client, now)?.until || 0);
+  try { localStorage.setItem(key(client), String(until)); } catch {}
+  return until;
+}
+
 export function limitNotice(client, result, t) {
-  const until = result.until || retryTime(result.clock);
-  if (until) {
-    try { localStorage.setItem(key(client),String(Math.max(until,cooldown(client)?.until || 0))); } catch {}
-  }
-  return t("Site requested a pause. ", "网站要求暂停。") + (until ?
-    t("Run again after ", "请在 ") + new Date(until).toLocaleString() + t(" (local time).", "（本机时间）后重新收集。") :
-    t("Try again later when the site allows it.", "请等网站允许后再收集。"));
+  const until = rememberLimit(client, result);
+  return t("Site requested a pause. Run again after ", "网站要求暂停。请在 ") +
+    new Date(until).toLocaleString() + t(" (local time).", "（本机时间）后重新收集。");
 }

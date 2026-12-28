@@ -1,12 +1,13 @@
 import {captureChat, readChat, listChats} from "./capture.js";
 import {guarded, cooldown, limitNotice} from "./limits.js";
+import {sitePace, pacedRead, waitUntil} from "./pacing.js";
 import {t} from "./controls.js";
 
 const field = id => document.getElementById(id);
 const sourceId = Number(location.hash.slice(1));
 const status = text => field("status").textContent = text;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-let stopped = false, temporary, borrowed;
+let stopped = false, temporary, borrowed, controller;
 
 async function closeTemporary() {
   if (temporary === undefined) return;
@@ -22,8 +23,13 @@ async function release() {
   await chrome.permissions.remove(access).catch(() => {});
 }
 
-window.addEventListener("pagehide", () => {
+function stop() {
   stopped = true;
+  controller?.abort();
+}
+
+window.addEventListener("pagehide", () => {
+  stop();
   closeTemporary();
   release();
 });
@@ -128,6 +134,8 @@ function preview(title, data) {
 
 async function collect(site, client, chosen) {
   stopped = false;
+  controller = new AbortController();
+  const pace = sitePace();
   resetPreview();
   field("selection").disabled = true;
   field("stop").hidden = false;
@@ -147,8 +155,20 @@ async function collect(site, client, chosen) {
     let bytes = 0, skipped = 0;
     for (const item of chosen) {
       if (stopped) break;
-      status("Reading " + (chats.length + skipped + 1) + " of " + chosen.length + "…");
-      const data = cooldown(client) || await readSelection(item).catch(() => null);
+      let data;
+      while (!stopped) {
+        data = await pacedRead(client, pace, controller.signal,
+          next => status(t("Next chat after ", "下一条读取时间 ") + new Date(next).toLocaleTimeString()),
+          () => {
+            status("Reading " + (chats.length + skipped + 1) + " of " + chosen.length + "…");
+            return readSelection(item);
+          });
+        if (stopped || data?.error !== "rateLimited") break;
+        const until = pace.retry(client, data);
+        if (!until) break;
+        status(t("Site paused. Resuming after ", "网站限流，将在此时间后自动继续 ") + new Date(until).toLocaleTimeString());
+        await waitUntil(until, controller.signal);
+      }
       if (stopped) break;
       if (data?.error === "rateLimited") { notice = limitNotice(client,data,t); break; }
       if (!data?.messages) { skipped++; continue; }
@@ -205,7 +225,7 @@ async function choose() {
     field("read").disabled = count === 0;
     field("read").textContent = "Preview selected (" + count + ")";
   };
-  field("stop").onclick = () => { stopped = true; };
+  field("stop").onclick = stop;
   field("read").onclick = () => collect(site, client, selected()).catch(() => status("Unable to read chats. Check Chrome site access."));
   field("selection").hidden = false;
   status("");
