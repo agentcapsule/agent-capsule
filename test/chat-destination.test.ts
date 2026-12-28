@@ -122,6 +122,25 @@ for(const harness of ['pi','dsh'] as const)test(harness+' chat separates attachm
   }finally{release();f.close();}
 },15000);
 
+for(const harness of ['pi','dsh'] as const)test(harness+' chat explains naming and cross-project lookup when save finds no session',async()=>{
+  const f=fixture(),release=retainHostIO();
+  try{
+    const run=(text:string)=>chatCommand(text+' --store ../store',{
+      harness,id:'test',cwd:f.target,session:'',selections:new ChatSelections(),help:'help',activeTools:async()=>[],
+      capture:async()=>{throw new Error('Unexpected current chat capture');},
+      activate:async()=>{throw new Error('Unexpected restore');},
+    });
+    const missing=run('save demo');
+    await expect(missing).rejects.toThrow('Use -t <name>');
+    await expect(missing).rejects.toThrow('/cap save -t demo');
+    await expect(missing).rejects.toThrow('/cap sessions -a');
+    await expect(missing).rejects.toThrow('--dir <project>');
+    const named=run('save demo -t backup');
+    await expect(named).rejects.toThrow('/cap sessions -a');
+    await expect(named).rejects.not.toThrow('Use -t <name>');
+  }finally{release();f.close();}
+});
+
 for(const harness of ['pi','dsh'] as const)test(harness+' chat directs session-based plans to the CLI',async()=>{
   const f=fixture();
   try{
