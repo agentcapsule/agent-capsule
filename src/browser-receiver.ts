@@ -11,14 +11,17 @@ import {exportHistory,importBrowserChats,importSessions} from './history/transfe
 import {exportDirectory} from './history/collect.ts';
 import {readWebZip} from './history/web-zip.ts';
 import {installationGuide,revealExtension} from './history/browser-guide.ts';
-import {desktopAvailable} from './history/browser-launch.ts';
+import {desktopAvailable,requireDesktop} from './history/browser-launch.ts';
 import {historyStatus} from './history/status.ts';
 import {webClients} from './history/web-coverage.ts';
 
+requireDesktop();
 const [id,...requested]=process.argv.slice(2);
 const diagnose=requested[0]==='--diagnose';
 const range=requested[0]==='--year'?'year':requested[0]==='--all'?'all':undefined;
 if(diagnose||range)requested.shift();
+const standby=requested[0]==='--standby';
+if(standby)requested.shift();
 let collectedAt=0;
 const sites=webClients.filter(site=>requested.includes(site));
 if(!/^[a-p]{32}$/.test(id)||!sites.length||sites.length!==requested.length)throw new Error('Invalid browser selection.');
@@ -52,7 +55,7 @@ const server=createServer({headersTimeout:10000,requestTimeout:30000},async(req,
   if(!claimed && req.method==='GET' && req.url==='/'+job){
     res.writeHead(200,{'content-type':'text/html; charset=utf-8',
       'content-security-policy':"default-src 'none'; script-src 'nonce-"+job+"'; style-src 'nonce-"+job+"'; connect-src 'self' "+origin+"; frame-ancestors 'none'"});
-    res.end(installationGuide(directory,origin,job,sites,expires,process.platform,diagnose?'diagnose':range));
+    res.end(installationGuide(directory,origin,job,sites,expires,process.platform,diagnose?'diagnose':standby?'standby':range));
     return;
   }
   if(!claimed && req.method==='POST' && req.url==='/'+job+'/show'){

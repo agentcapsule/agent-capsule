@@ -1,13 +1,14 @@
-import {closeSync,constants,fstatSync,lstatSync,openSync,readSync,realpathSync} from 'node:fs';
+import {lstatSync,realpathSync} from 'node:fs';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
 import {capsuleHome} from '../capsule-paths.ts';
 import {displayText} from '../cli-ui.ts';
-import {doubaoClients,isHistoryClient,isHistorySelector} from './clients.ts';
+import {graphemes} from '../display-text.ts';
+import {doubaoClients,isHistorySelector,isProfileClient,officeName} from './clients.ts';
+import {chineseUI} from './web-coverage.ts';
 import {historyMessages} from './web-dates.ts';
 import {DatabaseSync,openReadOnlyDatabase,sqliteBackend} from '../sqlite.ts';
-import {checkedIndex,normalize,terms} from './index.ts';
-import {digest,type Message} from './messages.ts';
+import {checkedIndex,normalize,terms,supportsPairs} from './index.ts';
+import {lineReader} from './lines.ts';
 import {historyStatus,historyStatusText} from './status.ts';
 
 type Options=Record<string,unknown>;
@@ -27,7 +28,7 @@ export function historyOutput(args:string[],opts:Options,command='cap'){
     const info=historyStatus(undefined,undefined,calendarYear(opts));
     return opts.json?JSON.stringify(info):historyStatusText(info,command);
   }
-  const result=searchHistory(args,opts);
+  const result=searchHistory(args,opts,undefined,command==='/cap');
   return opts.json?JSON.stringify(result):searchText(result,command);
 }
 
@@ -48,47 +49,31 @@ function day(input:unknown,flag:string){
 type Row={id:string;sha:string;path:string;seen:string;gaps:string;agent:number;project:string|null;harness:string;source:string;
   start:number;size:number;line:number;role:string;at:number|null;activity?:number;day?:number;identity:string;proof:string;first:number|null;last:number|null;count:number};
 
-// Re-check the path and the bytes before returning any text, even for an
-// index that was changed, copied from elsewhere, or interrupted mid-update.
-function lineReader(root:string){
-  let previous='',fd:number|undefined;
-  const changed=()=>new Error('History file is missing or changed. Repeat cap recall for the affected source.');
-  const close=()=>{if(fd!==undefined)closeSync(fd);fd=undefined;};
-  function read(row:Row):Message{
-    if(row.path!==previous || fd===undefined){
-      close();
-      const [top,machine,client,file,...extra]=row.path.split('/');
-      if(extra.length || top!=='sessions' || machine!==digest(row.source) || !isHistoryClient(client) ||
-        client!==row.harness || !/^[0-9a-f]{64}\.jsonl$/.test(file) || digest(row.path)!==row.id)throw changed();
-      const path=join(root,row.path);
-      if(realpathSync(path)!==path)throw changed();
-      fd=openSync(path,constants.O_RDONLY|constants.O_NONBLOCK|constants.O_NOFOLLOW);
-      const stat=fstatSync(fd);
-      if(!stat.isFile() || stat.nlink!==1)throw changed();
-      previous=row.path;
-    }
-    if(!Number.isSafeInteger(row.size) || row.size<1 || row.size>128*1024*1024 ||
-       !Number.isSafeInteger(row.start) || row.start<0)throw changed();
-    const bytes=Buffer.allocUnsafe(row.size);
-    for(let n=0;n<row.size;){
-      const read=readSync(fd,bytes,n,row.size-n,row.start+n);
-      if(!read)throw changed();
-      n+=read;
-    }
-    if(createHash('sha256').update(bytes).digest('hex')!==row.proof)throw changed();
-    return JSON.parse(bytes.toString('utf8'));
-  }
-  return {read,close};
-}
-
 const iso=(time:number|null)=>time===null?null:new Date(time).toISOString();
-function excerpt(text:string,match:number,max:number){
+function excerpt(text:string,match:number,query:string,max:number){
   if(text.length<=max)return text;
-  const start=Math.max(0,Math.min(match-60,text.length-max));
-  return (start?'…':'')+text.slice(start,start+max)+(start+max<text.length?'…':'');
+  let end=match+query.length;
+  // NFKC and lowercasing can change the length of both the prefix and the
+  // match. Only walk graphemes when the original offsets don't fit.
+  if(query && normalize(text.slice(match,end))!==query){
+    let offset=0;
+    const first=match,target=end;
+    for(const {segment,index} of graphemes.segment(text)){
+      const next=offset+normalize(segment).length;
+      if(offset<=first && first<next)match=index;
+      if(next>=target){end=index+segment.length;break;}
+      offset=next;
+    }
+  }
+  const context=Math.max(0,Math.min(60,max-(end-match)));
+  let start=Math.max(0,Math.min(match-context,text.length-max));
+  if(start && /[\uDC00-\uDFFF]/.test(text[start]))start--;
+  let stop=start+max;
+  if(/[\uD800-\uDBFF]/.test(text[stop-1]))stop--;
+  return (start?'…':'')+text.slice(start,stop)+(stop<text.length?'…':'');
 }
 
-export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
+export function searchHistory(args:string[],opts:Options={},home=capsuleHome(),chat=false){
   if(args.length>1 || args[0]!==undefined && (!args[0].trim() || args[0].length>1024))
     throw new Error('Use one quoted search phrase of up to 1024 characters.');
   const query=normalize(args[0]??'');
@@ -100,11 +85,11 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
   if(opts.role!==undefined && opts.role!=='user' && opts.role!=='assistant')throw new Error('Use --role user or --role assistant.');
   if(opts.session!==undefined && !/^[a-f0-9]{8,64}$/.test(String(opts.session)))throw new Error('Use a session ID from cap history.');
   const path=join(home,'history');
-  const missing='No local history yet. Run cap recall --local for this device, or cap recall --list-hosts to see SSH choices.';
+  const missing=chat?'No local history yet. Ask me to collect chats on this computer.':'No local history yet. Run cap recall --local for this device, or cap recall --list-hosts to see SSH choices.';
   const dir=lstatSync(path,{throwIfNoEntry:false});
   if(!dir)throw new Error(missing);
   if(!dir.isDirectory() || (process.getuid && process.getuid()!==dir.uid))throw new Error('Unsafe history directory');
-  const root=realpathSync(path),file=checkedIndex(root);
+  const root=realpathSync(path),file=checkedIndex(root,false,chat?missing:undefined);
   const db=sqliteBackend==='node:sqlite'?openReadOnlyDatabase(file):new DatabaseSync(file);
   const reader=lineReader(root);
   try{
@@ -131,7 +116,7 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
     }
     if(since!==undefined)where('m.at>=?',since);
     if(until!==undefined)where('m.at<?',until);
-    const keys=state.fts?terms(query,16):[];
+    const keys=query && state.fts && supportsPairs(db)?terms(query,16):[];
     if(keys.length)where('m.rowid IN (SELECT rowid FROM pairs WHERE pairs MATCH ?)',keys.map(k=>'"'+k+'"').join(' AND '));
     const mode=opts.session?'session':query || opts.role?'messages':'sessions';
     const table=historyMessages(db,!!opts.source||!!opts.session);
@@ -159,7 +144,7 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
       seen.set(identity,row.id);
       if(skipped<offset){skipped++;continue;}
       if(items.length===limit){more=true;break;}
-      const text=excerpt(message.text,match,opts.session?8192:240);
+      const text=excerpt(message.text,match,query,opts.session?8192:240);
       // Browser date labels can identify a day without an instant.
       const time=(row.harness==='chatgpt'||row.harness==='gemini') && typeof message.time==='string' && /^\d{4}-\d\d-\d\d$/.test(message.time)?
         message.time:row.day===1?iso(row.at)?.slice(0,10):iso(row.at);
@@ -184,13 +169,23 @@ export function searchHistory(args:string[],opts:Options={},home=capsuleHome()){
 }
 
 export function searchText(result:ReturnType<typeof searchHistory>,command='cap'){
+  const chat=command==='/cap',chinese=chineseUI();
   const lines=['Local history · '+result.mode+' · '+result.directory];
   for(const item of result.items){
-    lines.push([item.id,item.source,item.harness,item.project,item.last??item.time??'undated',
+    const client=isProfileClient(item.harness)?officeName(item.harness,chinese):item.harness;
+    lines.push([item.id,item.source,client,item.project,item.last??item.time??'undated',
       item.timeBasis?'activity time':'',item.dateSource?'matched turn':'',
       item.retained?'previous scan':'',item.subagent?'subagent':'',item.gaps?'partial':'',
       item.parentId?'parent '+item.parentId:''].filter(Boolean).map(v=>displayText(String(v))).join(' · '),
       '  '+item.line+'  '+item.role+'  '+displayText(item.text));
+  }
+  if(chat){
+    if(!result.items.length)lines.push(chinese?'没找到匹配的聊天。可以换个关键词，或让我刷新本机记录。':
+      'No matching chats. Try another phrase or ask me to refresh local history.');
+    if(result.nextOffset!==null)lines.push(chinese?'还有更多结果，可以让我继续翻页。':'Ask me for the next page to see more.');
+    if(result.items.length && result.mode!=='session')lines.push(chinese?'告诉我想看哪条对话，我可以找出上下文。':
+      'Tell me which conversation to read for context.');
+    return lines.join('\n');
   }
   if(!result.items.length)lines.push('No matches in this local index. Check the filters or run '+command+' recall to refresh.');
   if(result.nextOffset!==null)lines.push('More results available. Repeat with --offset '+result.nextOffset+'.');

@@ -29,9 +29,12 @@ export function welcomeText(card:ReturnType<typeof welcome>,view:Display={}) {
   const preview=card.latest?harnessCatalog[card.latest.harness].displayName+' · '+clip(displayText(card.latest.title),90)
     :card.scanComplete?'No completed conversation found here.':'Run cap sessions to finish searching this project.';
   const lines=[
-    ...pairs([['Detected:',card.clients.join(' · ')||'no local harnesses yet'],['This project:',preview]],columns,t.dim),'',
+    ...pairs([['Detected:',card.clients.join(' · ')||'no local harnesses yet'],['This project:',preview]],columns,t.dim),
+    ...(frame?['']:[]),
     ...pairs([
       ['cap setup','Connect your installed harnesses'],
+      ['cap recall','Collect coding and office chats on this computer'],
+      ['cap history "cache"','Find an earlier discussion'],
       ['cap sessions','List recent conversations'],
       ['cap save 1 -t work','Snapshot session 1 as image "work"'],
       ['cap load work --to dsh','Open image "work" in DeepSeek Harness'],

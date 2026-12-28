@@ -1,5 +1,5 @@
 import {harnessId} from '../harnesses/catalog.ts';
-import {historyReaders,isOfficeSelector,isProfileClient,isReader,isWebClient,webClients,
+import {desktopReaders,historyReaders,isOfficeSelector,isProfileClient,isReader,isWebClient,webClients,
   type OfficeSelector,type WebClient} from './clients.ts';
 
 // Parse once for both collection and export. Keep the Doubao selector intact
@@ -7,7 +7,7 @@ import {historyReaders,isOfficeSelector,isProfileClient,isReader,isWebClient,web
 export function harnessScope(input:string){
   const names=new Set(input.toLowerCase().split(',').map(value=>value.trim()));
   const native=new Set<typeof historyReaders[number]>(),web=new Set<WebClient>(),indexed=new Set<OfficeSelector>();
-  if(names.size===1 && names.has('all'))return {native:[...historyReaders],web:[...webClients],indexed:[]};
+  if(names.size===1 && names.has('all'))return {native:[...historyReaders],web:[...webClients],indexed:[...desktopReaders]};
   for(const name of names){
     const id=harnessId(name)??name;
     if(isReader(id))native.add(id);
@@ -30,11 +30,7 @@ export function collectionSelection(values:Record<string,unknown>){
   if(typeof values.harness!=='string')throw new Error('Select one client with --harness before using --profile.');
   const scope=harnessScope(values.harness);
   const profile=selectedProfile(scope,values.profile);
-  if(!scope.indexed.length)return {...scope,local:undefined};
-  if(!values.local || scope.web.length || scope.native.length ||
-      Object.keys(values).some(k=>!['local','harness','profile','json'].includes(k)))
-    throw new Error('Use cap recall --local --harness workbuddy,qwenwork,dumate [--profile ID].');
   const clients=scope.indexed.filter(isProfileClient);
   if(clients.length!==scope.indexed.length)throw new Error('Use cap recall import with a file for this client.');
-  return {...scope,local:{clients,profile}};
+  return {...scope,office:{clients,profile}};
 }

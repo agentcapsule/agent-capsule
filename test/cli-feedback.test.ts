@@ -86,11 +86,11 @@ test('recall Enter shows the effective scope in the terminal language and starts
   expect(zh.status,zh.text).toBe(0);
   expect(zh.text).not.toContain('items selected');
   expect(zh.text).not.toContain('to navigate');
-  expect(zh.text).toContain('已选 5 个来源');
+  expect(zh.text).toContain('已选 8 个来源');
   expect(zh.text).toContain('正在收集');
   const en=f.tty(['recall'],[['Choose sources','\r']]);
   expect(en.status,en.text).toBe(0);
-  expect(en.text).toContain('5 sources selected');
+  expect(en.text).toContain('8 sources selected');
   expect(en.text).not.toContain('0 items selected');
   const search=f.tty(['recall'],[['Choose sources','codex\r'],['Press Tab to select','\x03']]);
   expect(search.status,search.text).toBe(130);
@@ -132,9 +132,9 @@ test.skipIf(process.platform!=='linux')('recall passes the menu web range to the
   await run('\x1b[Dgemini\t\r','all',['gemini']);
   await run('chatgpt\t\x1bOQ\r','year',['chatgpt']);
   await run('\x1b[Cgemini\t\r','all',['gemini'],['--web-range','all']);
-  await run('8,9 year\r','year',both,[],true);
-  await run('9 since\r','since',['gemini'],[],true);
-  const fixed=f.tty(['recall','--web-range','year'],[['Add sources','8 all\r']],{...env,TERM:'dumb'});
+  await run('11,12 year\r','year',both,[],true);
+  await run('12 since\r','since',['gemini'],[],true);
+  const fixed=f.tty(['recall','--web-range','year'],[['Add sources','11 all\r']],{...env,TERM:'dumb'});
   expect(fixed.status).toBe(1);
   expect(fixed.text).toContain('Conflicting web ranges');
   const localOnly=f.tty(['recall'],[['Add sources','3 year\r']],{...env,TERM:'dumb'});
@@ -631,6 +631,33 @@ test('slow session scans clear feedback before listing and keep machine output c
   expect(failed.raw.indexOf('✗')).toBeGreaterThan(failed.raw.lastIndexOf('\x1b[2K'));
   expect(progressLine({stage:'scan',count:14},1200,80)).toContain('Scanning sessions · 14 files checked · 1.2s');
 },15000);
+
+test('an empty project points to a working cross-project search only in the terminal',()=>{
+  const f=fixture(),empty=join(f.root,'empty');
+  mkdirSync(empty);
+  const args=['sessions','--dir',empty];
+  const local=f.tty(args);
+  expect(local.status,local.text).toBe(0);
+  expect(local.text).toContain('cap sessions -a');
+  const all=f.tty(['sessions','-a']);
+  expect(all.text).toContain('Review the evidence');
+  const filtered=f.tty(['sessions','-a','--grep','unmatched-term']);
+  expect(filtered.text).toContain('without filters');
+  expect(filtered.text).not.toContain('Finish a conversation');
+  const json=f.tty([...args,'--json']);
+  expect(JSON.parse(json.raw).sessions).toEqual([]);
+  expect(json.raw).not.toContain('cap sessions -a');
+});
+
+test('a missing Codex CLI is explained before the resume command',()=>{
+  const f=fixture();
+  const saved=f.tty(['save','-t','source','-y']);
+  expect(saved.status,saved.text).toBe(0);
+  const run=f.tty(['load','source','--to','codex'],[],{PATH:f.root,CAPSULE_CODEX_BIN:''});
+  expect(run.status,run.text).toBe(0);
+  expect(run.text).toContain('Codex indexing unavailable');
+  expect(run.text).toMatch(/add it to PATH[\s\S]+codex resume/);
+});
 
 test('a slow index wait clears the progress line before results and stays silent in machine mode',()=>{
   const f=fixture(),binary=join(f.root,'slow-index');

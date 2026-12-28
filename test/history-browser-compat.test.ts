@@ -62,20 +62,19 @@ test('a failed default dispatch tries another installed browser without modifyin
   }
 });
 
-async function render(ua:string,platform:NodeJS.Platform='linux',brave=false){
-  const html=installationGuide('folder<&>','chrome-extension://example','example',['gemini'],Date.now()+10000,platform,'year');
+async function render(ua:string,platform:NodeJS.Platform='linux',brave=false,expired=false){
+  const html=installationGuide('folder<&>','chrome-extension://example','example',['gemini'],expired?0:Date.now()+10000,platform,'year');
   const elements=new Map<string,{hidden:boolean;textContent:string;onclick?:()=>Promise<void>}>();
   for(const tag of html.matchAll(/<[^>]* id="(\w+)"[^>]*>/g))
     elements.set(tag[1],{hidden:tag[0].includes(' hidden'),textContent:''});
   const get=(name:string)=>elements.get(name)!;
   let copied='',probes=0;
-  runInNewContext(html.match(/<script[^>]*>([\s\S]*?)<\/script>/)![1],{
+  await runInNewContext(html.match(/<script[^>]*>([\s\S]*?)<\/script>/)![1],{
     navigator:{userAgent:ua,brave,clipboard:{writeText:(s:string)=>{copied=s;}}},
     document:{getElementById:get},location:new URL(link),setTimeout:()=>{},
     fetch:async()=>{probes++;return {ok:false};},
   });
-  await Promise.resolve();
-  await get('copyLink').onclick!();
+  if(!get('handoff').hidden)await get('copyLink').onclick!();
   return {get,html,copied,probes};
 }
 test('Chrome, Edge, Chromium and Brave see their manager, developer mode and folder button',async()=>{
@@ -105,4 +104,32 @@ test('Firefox and Safari offer the local URL and ZIP instead of probing an exten
   }
   expect((await render('Firefox/110')).html).toContain('Ctrl + L');
   expect((await render('Firefox/110','win32')).html).toMatch(/picker’s address bar|文件夹选择框的地址栏/);
+});
+
+test('Mac browsers can reveal the extension in Finder and expired links send users back to chat',async()=>{
+  const chrome='Chrome/130 Safari/537.36',safari='Version/18 Safari/605';
+  for(const [ua,brave] of [[chrome,false],[chrome+' Edg/130',false],[chrome,true],['Chromium/130',false]] as const){
+    const {get,probes,html}=await render('Mozilla/5.0 (Macintosh) '+ua,'darwin',brave);
+    expect(probes).toBe(1);
+    expect(get('install').hidden).toBeFalse();
+    expect(get('show').hidden).toBeFalse();
+    expect(html).toContain('Finder');
+  }
+  for(const ua of [chrome,safari]){
+    const {get,probes}=await render(ua,'darwin',false,true);
+    expect(probes).toBe(0);
+    expect(get('handoff').hidden).toBeTrue();
+    expect(get('install').hidden).toBeTrue();
+    expect(get('state').textContent).toMatch(/Return to your chat|回到刚才的聊天/);
+    expect(get('state').textContent).not.toContain('cap recall');
+  }
+});
+
+test('optional Mac links keep the Safari fallback in chat and diagnostics only offer a supported browser',()=>{
+  const guide=(mode:'standby'|'diagnose')=>installationGuide('extension','chrome-extension://example','example',['gemini'],Date.now()+10000,'darwin',mode);
+  const optional=guide('standby');
+  expect(optional).toMatch(/agent.*Safari|Agent.*Safari/);
+  expect(optional).toContain('ZIP');
+  expect(optional).not.toContain('cap recall');
+  expect(guide('diagnose')).not.toMatch(/--safari|ZIP/);
 });

@@ -13,15 +13,15 @@ Open **Actions → [Prepare Capsule release](../.github/workflows/release.yml) �
 | `iteration` | Leave blank on `main`. On `dev`, set a positive N for `-dev.N` or leave blank to use one above the highest number for that version across Git tags, GitHub drafts, releases and npm. A new series starts at 1. |
 | `expected_sha` | Leave blank for manual preparation. **Start Capsule release** supplies its merge commit here. |
 
-These examples assume both branches have `1.2.2` in `package.json`. Blank cells use the defaults.
+These examples assume both branches have `1.3.1` in `package.json`. Blank cells use the defaults.
 
 | Branch | Bump | Increments | Iteration | Draft tag |
 | --- | --- | --- | --- | --- |
-| `main` | `patch` | | | `v1.2.3` |
-| `main` | `patch` | 2 | | `v1.2.4` |
-| `dev` | `minor` | | 1 | `v1.3.0-dev.1` |
-| `dev` | `minor` | | 2 | `v1.3.0-dev.2` |
-| `main` | `minor` | | | `v1.3.0` |
+| `main` | `patch` | | | `v1.3.2` |
+| `main` | `patch` | 2 | | `v1.3.3` |
+| `dev` | `minor` | | 1 | `v1.4.0-dev.1` |
+| `dev` | `minor` | | 2 | `v1.4.0-dev.2` |
+| `main` | `minor` | | | `v1.4.0` |
 
 Prepare changes the version only in the build and the packaged manifest. It leaves the source branch and Git-installed plugin versions unchanged and opens no PR. Repeating the same stable bump from an unchanged branch produces the same version. The workflow rejects versions already in use. Choose another increment or review the existing draft.
 
@@ -50,7 +50,7 @@ On a fresh install, the candidate CLI passes two synthetic conversations through
 
 ## Update the version on `main` through a PR
 
-Run **Actions → [Start Capsule release](../.github/workflows/version.yml) → Run workflow** on `main`. Choose `patch`, `minor` or `major`. The version PR updates `package.json`, the badge, both README archive examples, the Agent Capsule entry in the Claude Code marketplace, and the Claude Code and Antigravity plugin manifests. Pi and DeepSeek Harness use the npm package version.
+Run **Actions → [Start Capsule release](../.github/workflows/version.yml) → Run workflow** on `main`. Choose `patch`, `minor` or `major`. The version PR updates `package.json`, the badge, the [developer guide’s archive example](README.md#build-from-source), the Agent Capsule entry in the Claude Code marketplace, and the Claude Code and Antigravity plugin manifests. Pi and DeepSeek Harness use the npm package version.
 
 The workflow dispatches [Check Capsule](../.github/workflows/ci.yml) and squash-merges the checked commit. It then calls **Prepare Capsule release** on `main` with the merge SHA and the default bump `current`, so the version increments only once.
 
@@ -60,8 +60,8 @@ Open **Actions → [Publish Capsule to npm](../.github/workflows/publish.yml) �
 
 | Use workflow from | Release tag example | GitHub release | npm channel |
 | --- | --- | --- | --- |
-| `main` | `v1.3.0` | Stable | `latest` |
-| `dev` | `v1.3.0-dev.1` | Pre-release | `next` |
+| `main` | `v1.4.0` | Stable | `latest` |
+| `dev` | `v1.4.0-dev.1` | Pre-release | `next` |
 
 Enter the tag in **Release tag** every time. This workflow rejects dispatches from tags, other branches, mismatched release types and unpublished drafts. It checks the package version against the tag, `gitHead` against the tag's commit, and the archive against the release checksums. The tag's commit may differ from the commit running the workflow. npm provenance identifies the workflow commit.
 

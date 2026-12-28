@@ -134,10 +134,17 @@ test('setup locates the bundled extension and web mode never falls through to ot
   }
 });
 
+function withDisplay<T>(start:()=>T){
+  const display=process.env.DISPLAY;
+  process.env.DISPLAY=':fixture';
+  try{return start();}
+  finally{if(display===undefined)delete process.env.DISPLAY;else process.env.DISPLAY=display;}
+}
+
 test('one-time receipt rejects websites, wrong codes and replays and only returns counts',async()=>{
   let ready!:(code:string)=>void;
   const code=new Promise<string>(resolve=>ready=resolve);
-  const receipt=receiveBrowser(ready,false,home,4000);
+  const receipt=withDisplay(()=>receiveBrowser(ready,false,home,4000));
   const [port,secret]=(await code).split('.');
   const base='http://127.0.0.1:'+port;
   const origin='chrome-extension://'+'b'.repeat(32);
@@ -158,7 +165,7 @@ test('one-time receipt rejects websites, wrong codes and replays and only return
 });
 
 test('the web receiver expires even when no extension connects',async()=>{
-  await expect(receiveBrowser(()=>{},false,home,40)).rejects.toThrow('expired');
+  await expect(withDisplay(()=>receiveBrowser(()=>{},false,home,40))).rejects.toThrow('expired');
 });
 
 test.skipIf(process.platform!=='linux')('local Chrome connection only accepts its registered origin and disconnect leaves history intact',()=>{
@@ -459,10 +466,54 @@ test('a checkpoint compares content including edits, not chat order, coverage or
   expect(()=>scopes.scopeFilter('since',3)).toThrow();
 });
 
+test.skipIf(process.platform!=='linux')('headless and SSH scans never start a browser receiver or print loopback links',()=>{
+  for(const display of [{},{DISPLAY:':test',SSH_TTY:'tty'},{WAYLAND_DISPLAY:'test',SSH_CONNECTION:'remote'},{DISPLAY:':test',SSH_CLIENT:'remote'}]){
+    for(const args of [['--local'],['--harness','all'],['--harness','gemini'],['diagnose-web'],['--web']]){
+      const r=spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,
+        [join(import.meta.dir,'../lib/cli.js'),'recall',...args,'--json'],{
+          env:{HOME:root,CAPSULE_HOME:home,PATH:root,...display},cwd:root,encoding:'utf8',timeout:3000});
+      expect(r.status,r.stderr).toBe(args.includes('all') || args.includes('--local')?0:1);
+      expect(r.stdout+r.stderr).not.toContain('127.0.0.1');
+      expect(existsSync(join(home,'browser'))).toBeFalse();
+    }
+  }
+},20000);
+
+test.skipIf(process.platform!=='linux')('desktop local scans leave a live five-minute optional link after exit without invoking an opener',async()=>{
+  const marker=join(root,'opened');
+  writeFileSync(join(root,'xdg-open'),'#!'+Bun.which('sh')+'\necho called > "$HOME/opened"\n',{mode:0o700});
+  for(const json of [true,false]){
+    const r=spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,
+      [join(import.meta.dir,'../lib/cli.js'),'recall','--local',...json?['--json']:[]],{
+        env:{HOME:root,CAPSULE_HOME:home,DISPLAY:':test',PATH:root,LANG:'en_US.UTF-8'},cwd:root,encoding:'utf8',timeout:10000});
+    expect(r.status,r.stderr).toBe(0);
+    if(json)expect(JSON.parse(r.stdout)).toMatchObject({status:'complete',browser:{standby:true,opened:false,expiresInSeconds:300}});
+    else expect(r.stdout).toContain('within 5 minutes');
+    const url=new URL(json?JSON.parse(r.stdout).browser.url:r.stdout.split('\n').find(line=>line.startsWith('http://'))!);
+    expect(url.hostname).toBe('127.0.0.1');
+    const dir=join(home,'browser','extension');
+    const {key}=JSON.parse(readFileSync(join(dir,'manifest.json'),'utf8'));
+    const id=createHash('sha256').update(Buffer.from(key,'base64')).digest('hex').slice(0,32)
+      .replace(/./g,c=>String.fromCharCode(97+parseInt(c,16)));
+    const {secret}=JSON.parse(readFileSync(join(dir,'requests',url.pathname.slice(1)+'.json'),'utf8'));
+    const post=(path:string)=>fetch(new URL(path,url),{method:'POST',
+      headers:{origin:'chrome-extension://'+id,'x-capsule-web':secret}});
+    try{
+      const page=await fetch(url).then(r=>r.text());
+      expect(page).toContain('Copy this link');
+      expect(page).toContain('Chrome / Chromium / Edge / Brave');
+      expect(page).toContain('Return to your chat');
+      expect(page).not.toContain('cap recall');
+      expect(existsSync(marker)).toBeFalse();
+      expect(await post('/claim').then(r=>r.json())).toMatchObject({sites:['chatgpt','gemini']});
+    }finally{await post('/done');}
+  }
+},20000);
+
 test('sidebar diagnostics cannot open History, import chats or export an archive',async()=>{
   const run=(...args:string[])=>spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,
     [join(import.meta.dir,'../lib/cli.js'),'recall','diagnose-web',...args,'--json'],{
-      env:{HOME:root,CAPSULE_HOME:home,SSH_TTY:'test'},cwd:root,encoding:'utf8',timeout:10000});
+      env:{HOME:root,CAPSULE_HOME:home,DISPLAY:':test',PATH:root},cwd:root,encoding:'utf8',timeout:10000});
   for(const extra of ['--local','--web','--index','extra'])expect(run(extra).status).not.toBe(0);
   const result=run();
   expect(result.status,result.stderr).toBe(0);
@@ -485,7 +536,7 @@ test('sidebar diagnostics cannot open History, import chats or export an archive
 test('web-only year launch enforces the requested dates, even for an old or mismatched sender',async()=>{
   const run=(...args:string[])=>spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,
     [join(import.meta.dir,'../lib/cli.js'),'recall',...args,'--web-range','year','--json'],{
-      env:{HOME:root,CAPSULE_HOME:home,SSH_TTY:'test'},cwd:root,encoding:'utf8',timeout:10000});
+      env:{HOME:root,CAPSULE_HOME:home,DISPLAY:':test',PATH:root},cwd:root,encoding:'utf8',timeout:10000});
   for(const args of [['--harness','codex'],['diagnose-web'],['import','file'],['export'],['--list-hosts'],
     ['--web'],['--harness','chatgpt','--web-range','all']])expect(run(...args).status).not.toBe(0);
   const job=run('--harness','chatgpt,gemini');
@@ -516,7 +567,7 @@ test('web-only year launch enforces the requested dates, even for an old or mism
 test('a per-run receiver accepts only its selected site and first launch, then exits',async()=>{
   const job=spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,
     [join(import.meta.dir,'../lib/cli.js'),'recall','--harness','gemini','--json'],{
-      env:{HOME:root,CAPSULE_HOME:home,SSH_TTY:'test',LANG:'en_US.UTF-8'},cwd:root,encoding:'utf8',timeout:10000});
+      env:{HOME:root,CAPSULE_HOME:home,DISPLAY:':test',PATH:root,LANG:'en_US.UTF-8'},cwd:root,encoding:'utf8',timeout:10000});
   expect(job.status,job.stderr).toBe(0);
   const {browser}=JSON.parse(job.stdout);
   expect(browser).toMatchObject({sites:['gemini'],opened:false,status:'waiting-for-browser'});
@@ -538,7 +589,8 @@ test('a per-run receiver accepts only its selected site and first launch, then e
     const reveal=(origin:string)=>fetch(browser.url+'/show',{method:'POST',
       headers:{origin,'x-capsule-show':'folder','sec-fetch-site':'same-origin'}});
     expect((await reveal('https://example.org')).status).toBe(403);
-    expect((await reveal(url.origin)).status).toBe(409);
+    expect((await reveal(url.origin)).status).toBe(503);
+    expect((await reveal(url.origin)).status).toBe(429);
     expect((await post('/claim',null,'https://example.org')).status).toBe(403);
     expect((await post('/claim',null,origin,'wrong')).status).toBe(403);
     expect((await post('/import',sample())).status).toBe(409);

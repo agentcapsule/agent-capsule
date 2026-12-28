@@ -14,7 +14,7 @@ export interface CodexIndexReceipt {
  * sending a turn. Current CLI pickers initially read SQLite, not loose files. */
 export async function indexCodexSession(home:string,sessionId:string,cwd:string,title?:string):Promise<CodexIndexReceipt>{
   const binary=process.env.CAPSULE_CODEX_BIN || executable('codex');
-  if(!binary)return {status:'unavailable',method:'app-server',message:'Codex CLI was not found. Open the imported session by its resume command.'};
+  if(!binary)return {status:'unavailable',method:'app-server',message:'Codex CLI was not found. Install it or add it to PATH before using the resume command.'};
   const env:NodeJS.ProcessEnv={...process.env,CODEX_HOME:home};delete env.CODEX_THREAD_ID;
   // Listing history does not need connectors or model access. Do not trigger
   // codex_apps authentication while registering a locally restored session.

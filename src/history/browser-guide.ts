@@ -10,12 +10,25 @@ export function revealExtension(directory:string){
   return launch([exe,...args]);
 }
 
-export function installationGuide(directory:string,origin:string,job:string,sites:WebClient[],expires:number,platform=process.platform,mode?:'diagnose'|'year'|'all'){
+export function installationGuide(directory:string,origin:string,job:string,sites:WebClient[],expires:number,platform=process.platform,mode?:'diagnose'|'standby'|'year'|'all'){
   const path=directory.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const zh=chineseUI(),t=(en:string,cn:string)=>zh?cn:en;
   const language=zh?'zh':'en';
   const mac=platform==='darwin';
-  const browsers=platform==='linux'?'Chrome / Chromium / Edge / Brave':'Chrome / Edge / Brave';
+  // Optional links are part of a machine scan receipt. Keep that flow in
+  // chat, and preserve the exact CLI selection for explicit web requests.
+  let alternatives='';
+  if(mode==='standby'){
+    if(mac)alternatives+='<p>'+t('Only signed in through Safari? Ask your agent to collect these sites in Safari on this Mac.',
+      '只在 Safari 登录了？回到聊天，请 Agent 在这台 Mac 上用 Safari 收集这些网站的聊天。')+'</p>';
+    alternatives+='<p>'+t('Already have an official ZIP? Tell your agent where to find it on this computer.',
+      '已有官方 ZIP？回到聊天，告诉 Agent 文件在这台电脑上的位置。')+'</p>';
+  }else if(mode!=='diagnose'){
+    if(mac)alternatives+='<p>'+t('Only signed in through Safari? Run this command in Terminal.','只在 Safari 登录了？在终端运行以下命令。')+
+      '<code>cap recall --safari --harness '+sites.join(',')+(mode?' --web-range '+mode:'')+'</code></p>';
+    alternatives+='<p>'+t('Or download the official ZIP. Run this in your downloads folder with the actual file name.',
+      '也可以下载官方导出 ZIP。在下载目录运行以下命令，把文件名改成实际名称。')+'<code>cap recall import "export.zip"</code></p>';
+  }
   const hint=mac?t('Show folder highlights extension in Finder. In the file picker, press Cmd + Shift + G and paste the path to open the hidden folder.',
     '「定位文件夹」会在 Finder 中选中 extension。也可以在文件选择框按 Cmd + Shift + G，粘贴路径打开隐藏目录。'):
     platform==='win32'?t('Paste the path into the folder picker’s address bar and press Enter.',
@@ -36,14 +49,10 @@ summary{cursor:pointer;color:#146550}#note{padding-top:14px;border-top:1px solid
 <header><b>CAPSULE</b> ${sites.map(site=>webSource(site,zh)).join(' + ')}</header>
 <h1 id="state" role="status">${t('Connecting to the extension…','正在连接浏览器扩展…')}</h1>
 <section id="handoff" hidden>
-<strong>${t('Open this link on this computer in','请在这台电脑上用以下浏览器打开链接')} ${browsers}</strong>
+<strong>${t('Open this link on this computer in','请在这台电脑上用以下浏览器打开链接')} Chrome / Chromium / Edge / Brave</strong>
 <code id="link"></code><button id="copyLink">${t('Copy this link','复制本页链接')}</button>
 <small>${t('Paste it into the address bar. This private link expires in five minutes.','粘贴到地址栏后按回车。此链接仅限本机使用，五分钟后过期。')}</small>
-${mac && mode!=='diagnose'?'<p>'+t('Only signed in to Safari? Run this command in Terminal.','只在 Safari 登录了？在终端运行以下命令。')+
-  '<code>cap recall --safari --harness '+sites.join(',')+(mode?' --web-range '+mode:'')+'</code></p>':''}
-<p>${t('Or download the official ZIP. Run this in your downloads folder with the actual file name.',
-  '也可以下载官方导出 ZIP。在下载目录运行以下命令，把文件名改成实际名称。')}
-<code>cap recall import "export.zip"</code></p>
+${alternatives}
 </section>
 <section id="install" hidden>
 <ol>
@@ -107,7 +116,8 @@ get('show').onclick=async()=>{
 const target='${origin}/launch.html';
 async function connect(){
   if(Date.now()>${expires}){
-    state.textContent=t('Expired. Run cap recall again.','连接过期，请重新运行 cap recall。');
+    state.textContent=t('This link expired. Return to your chat and ask your agent for a new web collection link.',
+      '连接已过期，请回到刚才的聊天让 Agent 重新生成网页收集链接。');
     install.hidden=get('handoff').hidden=true;
     return;
   }

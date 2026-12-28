@@ -7,18 +7,20 @@ description: Use for past conversations across projects or clients, earlier deci
 
 Launcher: `~/.capsule/bin/cap`
 
-Choose the action by the requested result. A date only narrows the session list.
+Choose the action by the requested result. A date only narrows the session list. Run Capsule yourself and keep the next step in chat. Keep terminal commands, flags and raw receipts out of replies unless the user explicitly asks for commands.
+
+When Claude Code’s `/sandbox` restricts the operation, ask for host confirmation to run this command outside it. Use one literal launcher per call. For desktop recall, obtain permission to run outside the workspace sandbox so the browser receiver survives the command. If access is uncertain, check before treating `ENOENT` or an empty result as no chats. If denied, stop with one sentence in the user's language, e.g. “要继续，请在客户端点「允许」，也可以为 cap 选「始终允许」或把当前会话切到自动执行。”
 
 - “把昨天的对话接到 Codex” → `move`. “把上周的对话存成能续聊的文件” → `save -o`. Use the session recipes below even for older chats. Open an existing image or `.capsule` with `load`.
 - “上周怎么决定的” → `history`. Collect or transfer a searchable archive with `recall`.
 
 ### History lookup, collection and searchable exports only
 
-To continue, hand off, save or attach a coding session or `.capsule` archive (even from an earlier chat), use the `sessions`, `move`, `save` and `load` rules below. To collect, package, import or search read-only chat history across projects or machines (including .hcapsule files and ChatGPT or Gemini exports), follow [the recall instructions](recall/README.md) instead and skip project save and restore. When a search needs up-to-date history, check `~/.capsule/bin/cap history --status --json`. For a broad review, let the user choose SSH hosts, harnesses and optional ZIP imports together. A harness selection starts collection without a second confirmation. Desktop all includes ChatGPT and Gemini in the local browser. Ask before collecting any undecided sources. Continue the original request after their reply. For follow-up questions use existing local history, even when the user doesn't name Capsule.
+To continue, hand off, save or attach a coding session or `.capsule` archive (even from an earlier chat), use the `sessions`, `move`, `save` and `load` rules below. To collect, package, import or search read-only chat history across projects or machines (including .hcapsule files and ChatGPT or Gemini exports), follow [the recall instructions](recall/README.md) instead and skip project save and restore. When a search needs up-to-date history, check `~/.capsule/bin/cap history --status --json`. For a broad review, let the user choose SSH hosts, harnesses and optional ZIP imports together. A harness selection starts collection without a second confirmation. For local collection run `~/.capsule/bin/cap recall --local --json` directly. It includes coding and office clients. Mention local account counts and append the optional five-minute `browser.url` in the same reply when present, without asking whether to collect web chats. Ask before collecting any undecided sources. Continue the original request after their reply. For follow-up questions use existing local history, even when the user doesn't name Capsule.
 
 ## Rules
 
-1. **Run directly.** Use the launcher in the current project with `--json`. Run each command as one literal shell command. Before capturing the active chat in the same turn, limit probes to read-only Capsule commands (`cap images --json`, `cap image ls --json`, `cap plan --json`, `cap sessions --json`) and native questions (`AskUserQuestion`). Wait for the answer before acting. Avoid writes, `pwd`, `ls`, `mkdir`, `--help`, subshells and custom shell variables. After edits, finish the turn before self-capture.
+1. **Run directly.** Use the launcher in the current project with `--json` except for Markdown reports. Run each command as one literal shell command. Before capturing the active chat in the same turn, limit probes to read-only Capsule commands (`cap images --json`, `cap image ls --json`, `cap plan --json`, `cap sessions --json`) and native questions (`AskUserQuestion`). Wait for the answer before acting. Avoid writes, `pwd`, `ls`, `mkdir`, `--help`, subshells and custom shell variables. After edits, finish the turn before self-capture.
 2. **Keep the requested action and destination.** For a clear single session with no conflict, run `save` or `move` directly. Ask about missing choices, overwrites or wider scope. After a selection, keep `move` and the requested `--to` for handoffs.
    - For this chat, use `--allow-active-caller-turn` through the last completed business turn. Pass `--caller-id "${CLAUDE_SESSION_ID}"`. Capsule can also read `CLAUDE_CODE_SESSION_ID` or `CLAUDE_SESSION_ID`.
    - In a new chat with no completed business turns, only Capsule requests, or `CALLER_NO_HISTORY`, skip self-capture. Explain briefly and offer earlier sessions below. Never quote internal rule phrases or ask for a blind retry.
@@ -30,7 +32,7 @@ To continue, hand off, save or attach a coding session or `.capsule` archive (ev
    - Repeat `-I <path>` to include and `-X <path>` to exclude. With `--from`, `-I` can only select files already captured. Include a needed template at first capture too.
 4. **Separate library names from output files.** The positional argument selects sessions. Omit `-t` unless the user names the image, even with `-o`. For “save as shipped”, check `~/.capsule/bin/cap images --json` first, then use `-t shipped`. If taken, keep both under a new name or obtain explicit overwrite approval. `import` adds a suffix on collision by default.
    - If `-o` fails, check `saved.name` and `saved.image` in the error receipt. Verify the image against the library. For an existing file, preserve it and use `~/.capsule/bin/cap export <saved.image> -o <new-file.capsule> --json` without recapturing. If the image is uncertain, stop and clarify. Use `-f` only with explicit permission for that exact target.
-   - Report the actual error or return a short receipt with `ref`, digest prefix, session count, saved or archive path and the next `cap load` command.
+   - Report the actual error or tell the user what was saved and where. Use the archive path or `ref` and give a next step they can ask for in chat, such as “Open that copy in a new project.”
 5. **Bootstrap or update**: If `~/.capsule/bin/cap` is not installed yet (for example, when this Skill was installed directly from GitHub or a plugin catalog), check whether `cap` is on `PATH`; if neither exists, install Capsule with `npm install -g agent-capsule --no-fund --no-audit` followed by `cap setup --json` (see `INSTALL.md` for `EACCES` or `npmmirror` fallbacks), then run the matching `~/.capsule/bin/cap` command. Once installed, `cap setup` only syncs integrations to the current CLI version—use **Update Agent Capsule** below to check for newer releases and ask the user before upgrading (in a separate turn from self-capture).
 
 ## Quick reference
@@ -38,7 +40,7 @@ To continue, hand off, save or attach a coding session or `.capsule` archive (ev
 | Intent | Command |
 | --- | --- |
 | Save to local library | `~/.capsule/bin/cap save --harness claude --allow-active-caller-turn --caller-id "${CLAUDE_SESSION_ID}" --json` |
-| Save & export `.capsule` to Desktop | `~/.capsule/bin/cap save --harness claude --allow-active-caller-turn --caller-id "${CLAUDE_SESSION_ID}" -o "$HOME/Desktop/<name>.capsule" --json` |
+| Save & export `.capsule` to Desktop | `~/.capsule/bin/cap save --harness claude --allow-active-caller-turn --caller-id "${CLAUDE_SESSION_ID}" -o ~/Desktop/notes.capsule --json` |
 | Save multiple sessions (by indices or recent) | `~/.capsule/bin/cap save 1,3,5 --json`, `~/.capsule/bin/cap save -n 3 --json`, or `~/.capsule/bin/cap save -rn 3 -w used --json` |
 | List, rename, or remove local images | `~/.capsule/bin/cap image ls --json`, `~/.capsule/bin/cap image rename <old> <new> --json`, `~/.capsule/bin/cap rm <name> --json` (or `cap image rm <name>`) |
 | Manage remotes & sync across machines | `~/.capsule/bin/cap remote add <alias> ssh://<host> --json`, `~/.capsule/bin/cap remote ls --json`, `~/.capsule/bin/cap push <name> <target> --json`, `~/.capsule/bin/cap pull <name> <target> --json` |
@@ -47,8 +49,9 @@ To continue, hand off, save or attach a coding session or `.capsule` archive (ev
 | Bring another app's session into Claude Code | `~/.capsule/bin/cap move <SESSION_ID> --dir "<PROJECT>" --to claude --json` |
 | Inspect a `.capsule` archive | `~/.capsule/bin/cap inspect "<file.capsule>" --json` |
 | Attach a `.capsule` to this project | `~/.capsule/bin/cap load "<file.capsule>" --attach . --to claude --on-conflict fail --json` |
-| Share selected text only | `~/.capsule/bin/cap save --share -w none -s none --from <IMAGE_ID> --turns 1,3-4 -o "$HOME/Desktop/<name>.capsule" --json` |
-| Print diagnostics & recent logs for a bug report | `~/.capsule/bin/cap doctor --report --json` |
+| Share selected text only | `~/.capsule/bin/cap save --share -w none -s none --from <IMAGE_ID> --turns 1,3-4 -o ~/Desktop/notes.capsule --json` |
+| Check the installation and client integrations | `~/.capsule/bin/cap doctor --json` |
+| Prepare a Markdown bug report with recent logs | `~/.capsule/bin/cap doctor --report` |
 | Check for a Capsule update | `~/.capsule/bin/cap update --check --json` |
 
 ## Recipes
@@ -64,7 +67,7 @@ Save to the local Capsule image library with an automatic name.
 For a Desktop export, replace the example filename with the requested name or a short topic slug.
 
 ```sh
-~/.capsule/bin/cap save --harness claude --allow-active-caller-turn --caller-id "${CLAUDE_SESSION_ID}" -o "$HOME/Desktop/my-work.capsule" --json
+~/.capsule/bin/cap save --harness claude --allow-active-caller-turn --caller-id "${CLAUDE_SESSION_ID}" -o ~/Desktop/my-work.capsule --json
 ```
 
 Add `-w git`, `-w used`, `-w none`, or `-w all` (and `-I <path>` / `-X <path>` to refine files) when appropriate. Return the saved image name (`ref`) or the exported `archive` path.
@@ -98,15 +101,17 @@ Restore a multi-session collection with `cap load <name|file.capsule> <harness>`
 
 Use the requested receiver. Read `restored.sessionId` and `restored.workspace` from `move`. For DSH, `restored.registration.status` of `queued` means registration is pending. Open DSH Desktop with the plugin enabled. For `registered`, select the session in the sidebar. Use `--dsh-profile web` or `desktop` only for a requested profile. Never claim the active window switched.
 
+For a completed handoff, guide the user to the project sidebar in Codex or DSH, or the in-chat `/resume` list in Claude Code. If registration is pending, report the pending step. Keep resume commands internal.
+
 ### Select an earlier session
 
-`~/.capsule/bin/cap sessions --json` includes the current client and searches the current project and linked worktrees. Filter by source client, `--grep <text>` or `--dir "<OLD_PROJECT>"`. If empty or searching across projects use `~/.capsule/bin/cap sessions -a --json`.
+`~/.capsule/bin/cap sessions --json` includes the current client and searches the current project and linked worktrees. Filter by source client, `--grep <text>` or `--dir "<OLD_PROJECT>"`. For a cross-project search use `~/.capsule/bin/cap sessions -a --json`. If the user asked only about this project and it is empty, offer to check other projects.
 
 ```sh
 ~/.capsule/bin/cap sessions --harness dsh --json
 ```
 
-If ambiguous, show scope, original row numbers, client, update time, ID prefix and verbatim original title or `firstMessage` (truncate if needed). Ask which to use. For truncated results offer `-n 30`, a filter, a pasted ID or link, or `cap save -i` in a terminal. Use numbers from the latest list. `load 1` looks up an image named `1`.
+If ambiguous, show scope, original row numbers, client, update time, ID prefix and verbatim original title or `firstMessage` (truncate if needed). Ask which to use. For truncated results, fetch more with `-n 30` or narrow by topic. Show the next matches in chat. Use numbers from the latest list. `load 1` looks up an image named `1`.
 
 - Check `workspaceMissing` even on a `ready` row. If true, run `~/.capsule/bin/cap save <row> --json` and report that only history was recovered. For a handoff, run `~/.capsule/bin/cap load <new-ref> --here --to claude --json` in a valid destination project. Never pass the missing directory to `move`.
 - For an archive use `save <row> -o <file.capsule>`. Explain any last-completed-turn, unanswered question or Q&A-only limits.
@@ -116,20 +121,20 @@ If ambiguous, show scope, original row numbers, client, update time, ID prefix a
 ~/.capsule/bin/cap move SESSION_ID --dir "PROJECT" --to claude --json
 ```
 
-Offer `claude --resume <SESSION_ID>` to open the new session.
+In Claude Code, use the in-chat `/resume` picker in the target project.
 
 ### Inspect or attach a `.capsule` file
 
 Inspect the archive before choosing how to load it.
 
 ```sh
-~/.capsule/bin/cap inspect "$HOME/Desktop/team-agent.capsule" --json
+~/.capsule/bin/cap inspect ~/Desktop/team-agent.capsule --json
 ```
 
 Attach a `.capsule` file to the current project:
 
 ```sh
-~/.capsule/bin/cap load "$HOME/Desktop/team-agent.capsule" --attach . --to claude --on-conflict fail --json
+~/.capsule/bin/cap load ~/Desktop/team-agent.capsule --attach . --to claude --on-conflict fail --json
 ```
 
 On conflict, show the path and ask before `--on-conflict backup` or `skip-workspace`. Read `sessionId` and `workspace` at the top level for a local image, under `restored` for a file, and per member of `restored` for a collection. Report how to open the actual session.
@@ -141,7 +146,7 @@ On conflict, show the path and ask before `--on-conflict backup` or `skip-worksp
 For conversation alone from a single image, work in the chosen destination project. Import a file only if keeping the source in the local library is acceptable. Skip import for an existing local image. Use its `ref` as `SOURCE_REF` and the derived `ref` as `CHAT_REF`. Run one step at a time.
 
 ```sh
-~/.capsule/bin/cap import "$HOME/Desktop/team-agent.capsule" --json
+~/.capsule/bin/cap import ~/Desktop/team-agent.capsule --json
 ~/.capsule/bin/cap save --from SOURCE_REF -w none -s none --json
 ~/.capsule/bin/cap inspect CHAT_REF --json
 ```
@@ -157,7 +162,7 @@ Proceed only with `workspaceMode` set to `none`, zero `workspaceFiles`, no Git s
 `--share` defaults to text, no workspace, automatic skills and remapped paths. For text alone, exclude skills explicitly and omit `-I`. Use an existing image ID or first save the selected conversation locally with `-w none -s none`. Replace the example turn numbers with the requested selection.
 
 ```sh
-~/.capsule/bin/cap save --share -w none -s none --from IMAGE_ID --turns 1,3-4 -o "$HOME/Desktop/my-workflow.capsule" --json
+~/.capsule/bin/cap save --share -w none -s none --from IMAGE_ID --turns 1,3-4 -o ~/Desktop/my-workflow.capsule --json
 ```
 
 Omit `--turns` for answered exchanges. Use `--turns 1` for a sole unanswered opening question only when explicitly requested. Report `shareReview.omittedTurns` separately from `shareReview.warnings`. Explain any warnings and check `~/.capsule/bin/cap audit <name|file> --json`. Add `--deny-terms <file>` only for a custom list. Review pasted code and personal details even after automatic masking. Return the local archive path. Send only when asked.
@@ -167,7 +172,7 @@ Omit `--turns` for answered exchanges. Use `--turns 1` for a sole unanswered ope
 1. Run `~/.capsule/bin/cap update --check --json` (or `cap` on `PATH` if the managed launcher is missing; pass `--latest` or `--next` when a specific channel is requested).
 2. If a newer version is available, show the current and target versions and ask the user whether to update.
 3. After confirmation:
-   - **Global CLI**: run `~/.capsule/bin/cap update --yes --expected VERSION && ~/.capsule/bin/cap doctor --json` with the same launcher and channel flag (Update includes setup and refreshes enabled integrations automatically). For older CLIs without `cap update`, check `npm view agent-capsule@latest version` (or `agent-capsule@next`), install that exact version in the same global prefix, and run `~/.capsule/bin/cap setup --json && ~/.capsule/bin/cap doctor --json`.
+   - **Global CLI**: run `~/.capsule/bin/cap update --yes --expected VERSION`, then separately `~/.capsule/bin/cap doctor --json` with the same launcher and channel flag (Update includes setup and refreshes enabled integrations automatically). For older CLIs without `cap update`, check `npm view agent-capsule@latest version` (or `agent-capsule@next`), install that exact version in the same global prefix, and run `~/.capsule/bin/cap setup --json`, then separately `~/.capsule/bin/cap doctor --json`.
    - **DSH plugin.** `/cap update` checks the running plugin. For a standalone install, have the agent in that DSH profile follow [the plugin manager steps](https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md#manage-the-current-dsh-plugin) using `plugin_manager` if available. Use the confirmed `agent-capsule@VERSION` to avoid pnpm's `minimumReleaseAge` delay. Ask before removing an existing bundle or approving persistent script permissions.
    - **Pi plugin.** Follow `/cap update`, keep resource filters and run `/reload`.
    - **Git checkout**: pull the target release and rebuild.

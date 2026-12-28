@@ -38,6 +38,20 @@ test('the overview, command pages and welcome card use the same widths with or w
   }
 });
 
+test('welcome and help put daily recall before advanced browser and host options',()=>{
+  const card=welcomeText({clients:[],latest:undefined,scanComplete:true});
+  for(const text of [card,renderMainHelp()]){
+    expect(text).toContain('cap recall');
+    expect(text).toContain('cap history "cache"');
+  }
+  const basic=commandHelp('recall'),full=commandHelp('recall',true);
+  for(const needle of ['office chats','all local accounts','--index','SSH','5 minutes'])expect(basic).toContain(needle);
+  for(const needle of ['diagnose-web','agentsview','--web','--profile','--pick-hosts','--list-id']){
+    expect(basic).not.toContain(needle);
+    expect(full).toContain(needle);
+  }
+});
+
 test('session columns align across scripts, and narrowing never clips a selector or renumbers a skipped row',()=>{
   const base={session:'example',nativeCwd:'.',completedAtMs:Date.now(),harness:'codex' as const};
   const rows=[
@@ -74,6 +88,10 @@ test('empty session searches report a bounded scan without claiming the entire h
     expect(narrow.replace(/\s+/g,' ')).toBe(result);
     const complete=sessionsText([],{all,total:0,truncated:false,scanLimited:false});
     expect(complete).toBe(all?'No recent main sessions found across workspaces.':'No recent main sessions found in this workspace.');
+    const tty=sessionsText([],{all,total:0,truncated:false,scanLimited:false},{columns:40});
+    fits(tty,40);
+    expect(tty.replace(/\s+/g,' ')).toContain(all?'Finish a conversation':'look in other projects');
+    expect(narrow).not.toContain('cap sessions -a');
   }
 });
 

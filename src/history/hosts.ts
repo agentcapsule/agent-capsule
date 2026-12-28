@@ -151,12 +151,21 @@ export function resolveHostSelection(selection:NumberedHosts){
 }
 
 export function hostListText({hosts,incomplete,listId}:ReturnType<typeof listedHosts>,command='cap'){
-  return [
+  const summary=[
     hosts.length?'SSH aliases · no connections made':'No SSH aliases found.',
     ...hosts.map((host,i)=>'  '+(i+1)+'  '+host),
     ...(incomplete?[incompleteHosts]:[]),
+  ];
+  if(command==='/cap')return [
+    ...summary,
+    ...(hosts.length?['Selected hosts may download a private runtime, install or upgrade Capsule and add launchers to PATH. Newer versions are kept.',
+      'Tell me which SSH aliases to include, or ask to collect only this computer.']:
+      ['Ask me to collect chats on this computer.']),
+    'For ChatGPT or Gemini, you can also attach an official ZIP and ask me to import it.',
+  ].join('\n');
+  return [
+    ...summary,
     'This computer only: '+command+' recall --local',
-    ...(command==='/cap'?['ChatGPT or Gemini · Select an official ZIP with /cap recall import @file.zip']:[]),
     ...(hosts.length?[remoteSetupNotice,'By number (replace the example): '+command+' recall --pick-hosts '+(hosts.length>=5?'1,3-5':'1')+' --list-id '+listId,
       'By name (example): '+command+' recall '+hosts.slice(0,2).map(host=>'--host '+host).join(' '),
       'This computer and every listed host: '+command+' recall --all-hosts']:[]),

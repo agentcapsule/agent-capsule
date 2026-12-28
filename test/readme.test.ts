@@ -9,6 +9,24 @@ const pages=['README.md','README.zh-CN.md'].map(name=>readFileSync(join(project,
 const walkthrough='examples/quickstart/README.md';
 const offline=readFileSync(join(project,walkthrough),'utf8');
 
+test('both languages keep chat instructions separate from terminal examples',()=>{
+  for(const [i,guide] of ['docs/USAGE.md','docs/USAGE.zh-CN.md'].entries()){
+    const text=readFileSync(join(project,guide),'utf8');
+    const chat=text.split(/^### (?:In a terminal|在终端里)$/m)[0];
+    for(const name of ['Codex','Claude Code','DeepSeek Harness','Pi','Antigravity'])expect(chat).toContain(name);
+    expect(chat).not.toMatch(/--[a-z]|`cap |`npm /);
+    expect(text).not.toMatch(/\/cap\s|cap\.cmd setup --skills|cap\.cmd load --help/);
+    for(const page of [pages[i],text]){
+      expect(page).not.toMatch(/1\.3\.\d|source builds?|源码版|从当前分支构建|\.tgz/);
+      expect(page).toContain('cap recall --local');
+      expect(page).toContain('cap history "');
+      expect(page).toContain('cap.cmd');
+      expect(page).toContain('ChatGPT');
+    }
+    for(const phrase of ['WorkBuddy','Safari','Finder','SSH','cap.cmd setup','cap.cmd doctor'])expect(text).toContain(phrase);
+  }
+});
+
 test('every README and usage guide command parses and each flag belongs to that subcommand',()=>{
   const verify=cliContract(cli);
   const guides=['docs/USAGE.md','docs/USAGE.zh-CN.md'].map(name=>readFileSync(join(project,name),'utf8'));

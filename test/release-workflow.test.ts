@@ -117,7 +117,8 @@ test('Start commits the npm version to both plugins and only the matching market
   try {
     write('package.json','{"version":"2.4.5"}');
     write('docs/assets/readme/package.svg','fixture');
-    for(const doc of ['README.md','README.zh-CN.md'])write(doc,'agent-capsule-2.4.5.tgz');
+    write('docs/README.md','agent-capsule-2.4.5.tgz');
+    for(const doc of ['README.md','README.zh-CN.md'])write(doc,'Quickstart '+doc);
     for(const file of files)write(file,JSON.stringify(plugin));
     write(marketplace,JSON.stringify({plugins:[other,plugin]}));
     git('init','-q');
@@ -128,7 +129,8 @@ test('Start commits the npm version to both plugins and only the matching market
     expect(readFileSync(join(cwd,'output'),'utf8')).toBe('tag=v2.4.6\n');
     const {version}=JSON.parse(git('show','HEAD:package.json'));
     expect(version).toBe('2.4.6');
-    for(const doc of ['README.md','README.zh-CN.md'])expect(git('show','HEAD:'+doc)).toBe(`agent-capsule-${version}.tgz`);
+    expect(git('show','HEAD:docs/README.md')).toBe(`agent-capsule-${version}.tgz`);
+    for(const doc of ['README.md','README.zh-CN.md'])expect(git('show','HEAD:'+doc)).toBe('Quickstart '+doc);
     const updated={...plugin,version};
     expect(JSON.parse(git('show','HEAD:'+marketplace))).toEqual({plugins:[other,updated]});
     for(const file of files)expect(JSON.parse(git('show','HEAD:'+file))).toEqual(updated);

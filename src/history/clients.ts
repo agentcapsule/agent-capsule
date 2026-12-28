@@ -1,7 +1,7 @@
 import {isHarness,type Harness} from '../harnesses/catalog.ts';
 
 // Static metadata only. Listing a migration adapter must never expand a scan.
-// "profile" readers require an explicit local choice, even for --harness all.
+// Desktop readers participate in local scans only. SSH uses its own allowlist.
 interface Capabilities {
   local?:'default'|'profile';
   ssh?:true;
@@ -55,7 +55,13 @@ export function isSSHReader(id:unknown):id is RemoteReader{
   return capabilities(id)?.ssh===true;
 }
 export const historyReaders=ids.filter(isReader);
+export const desktopReaders=ids.filter(isProfileClient);
+export const localReaders=[...historyReaders,...desktopReaders];
 export const webClients=ids.filter(isWebClient);
+
+export function officeName(id:ProfileClient,chinese:boolean){
+  return {workbuddy:'WorkBuddy',qwenwork:chinese?'千问办公':'QwenWork',dumate:chinese?'百度搭子':'DuMate'}[id];
+}
 
 // A family selects multiple clients. It is never a stored session identity.
 export const doubaoClients=['doubao-work','doubao-cli'] as const satisfies readonly OfficeClient[];

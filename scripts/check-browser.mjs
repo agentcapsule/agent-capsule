@@ -110,9 +110,12 @@ try{
     }
     throw Error('Timeout: '+condition+'\n'+await page.evaluate('document.body.innerText'));
   };
+  // The test opens each URL in its own isolated Chrome profile. Model a
+  // desktop for the receiver without dispatching URLs to a system browser.
+  const desktop={HOME:root,DISPLAY:':fixture',PATH:root};
   const direct=async page=>{
     const cli=spawn(process.execPath,['lib/cli.js','recall','--web','--json'],{
-      env:{HOME:root,CAPSULE_HOME:join(root,'direct')},stdio:['ignore','pipe','pipe'],
+      env:{...desktop,CAPSULE_HOME:join(root,'direct')},stdio:['ignore','pipe','pipe'],
     });
     let out='',err='';
     cli.stdout.on('data',chunk=>out+=chunk);
@@ -159,7 +162,7 @@ try{
   const webHome=join(root,'web-history');
   const inHistory=(home,...args)=>{
     const r=spawnSync(process.execPath,['lib/cli.js',...args,'--json'],{encoding:'utf8',
-      env:{HOME:root,CAPSULE_HOME:home,PATH:process.env.PATH},timeout:15000});
+      env:{...desktop,CAPSULE_HOME:home},timeout:15000});
     assert.equal(r.status,0,r.stderr);
     return JSON.parse(r.stdout);
   };

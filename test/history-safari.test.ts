@@ -202,7 +202,12 @@ test('the packaged CLI documents Safari and rejects incompatible combinations be
   expect(help).toContain('Chrome, Chromium, Edge or Brave');
   expect(help).toContain('--safari');
   expect(help).toContain('Allow JavaScript from Apple Events');
-  for(const args of [['--local'],['--web'],['--harness','codex'],['--web-range','month'],['--safari'],['--harness','gemini']])
+  for(const args of [['--local'],['--web'],['--web-range','month'],['--safari'],['--harness','gemini']])
     expect(run('--safari',...args).status).not.toBe(0);
+  for(const clients of ['codex','workbuddy','qwenwork,gemini','all']){
+    const bad=run('--safari','--harness',clients);
+    expect(bad.status).not.toBe(0);
+    expect(bad.stderr).toContain('Use cap recall --safari');
+  }
   for(const folder of ['history','browser'])expect(existsSync(join(home,folder))).toBe(false);
 });

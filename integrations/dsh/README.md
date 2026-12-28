@@ -1,14 +1,22 @@
 # Capsule for DeepSeek Harness
 
-Save, move, share, or load coding conversations right from the DeepSeek Harness chat bar—using `/cap` (or `/capsule`) and zero model tokens.
+Ask your agent to find a past discussion, transfer a session or share a solution. You can also use the plugin’s shortcuts to work locally without calling a model.
 
 ## Enable the plugin
 
 In DSH Desktop or Web, send this message to your agent.
 
-> Follow `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` to install the Agent Capsule plugin in this DSH profile. If it’s already installed, check for updates and ask before upgrading.
+> Follow `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` to install the Agent Capsule plugin in this DSH profile.
 
-Agents with access to the plugin manager can install or update the plugin in chat. They will flag any required removal, script approval or restart. Running `/cap update` by itself checks versions and shows instructions only.
+Your agent checks existing installations and asks before upgrading. Follow the client’s approval and restart prompts. The plugin works without a global CLI.
+
+## In chat
+
+Start a new chat and ask “Use cap to collect chats on this computer.” The reply lists the coding and office clients included and the number of local office accounts. Try “Did we see this timeout in another project? What fixed it?” On a desktop, open the optional link within five minutes to include ChatGPT and Gemini web chats.
+
+In DSH Desktop, select a capsule with **+ → File** or drag it into the composer. Ask “Use cap to restore this capsule to a new folder.” In DSH Web, give the file location on the machine running DSH.
+
+## Manual installation
 
 For manual installation, check the latest version with `npm view agent-capsule@latest version`, then enter `agent-capsule@<version>` in **Plugins → Add Plugin**. Review any replacement and script prompts and reload as directed. Pinning the version avoids pnpm’s 24-hour cooldown.
 
@@ -19,16 +27,16 @@ cap setup --dsh-profile desktop   # or --dsh-profile web
 dsh plugin --profile tui add agent-capsule@VERSION   # for DSH TUI
 ```
 
-Once the plugin is active, you can ask in a new chat, “Use cap to collect chats across my machines. Let me choose which ones.” The plugin includes the CLI, so you can search those chats without a global install. Send requests directly to the agent and reserve `/cap` for the commands below.
+## Shortcut reference
 
-## Common commands
-
-In DSH Desktop, type `/cap load ` followed by **+ → File** or drag a `.capsule` into the composer. Add `--into ./review-copy` to restore it to a new folder. In DSH Web, enter a path on the machine running DSH.
+Use these commands to operate the plugin directly. History stays in plain text on the computer running DSH. Only a short receipt goes to the next model turn.
 
 | Type in chat | What it does |
 | --- | --- |
 | `/cap sessions` | List recent sessions in this project (`-a` searches all projects). |
-| `/cap recall` | Choose SSH hosts to include alongside this computer or add `--local` for this computer alone. History is stored locally in plaintext. The next model turn receives only a short receipt. Check the last local collection with `/cap history --status`. |
+| `/cap recall` | Choose SSH hosts. Only the five coding clients are scanned remotely. Add `--local` to scan the eight local clients, including every local office account. |
+| `/cap recall --harness codex,workbuddy` | Collect only these two clients. |
+| `/cap recall --harness chatgpt,gemini --web-range year` | Open the browser on a local desktop to collect the past year of web chats. |
 | `/cap history "cache"` | Search local history offline. Omit the phrase to browse or use `/cap history --session <id>` to read a result. |
 | `/cap move 1 --to dsh` | Pull in row #1 from the session list; open the new session in the left sidebar to continue. |
 | `/cap load "~/Desktop/reviewer.capsule" --attach .` | Attach a shared `.capsule` file to this project (stops safely on file conflicts). |

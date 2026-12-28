@@ -45,6 +45,9 @@ jobs:
           bun .github/release-notes.ts
       - name: Run cross-platform unit tests
         run: bun run test:unit
+      - &store-checks
+        name: Verify SQLite handle release, recovery and sharing
+        run: bun test test/graph-seal.test.ts test/store-maintenance.test.ts test/sharing-store.test.ts
       - name: Test core, CLI, documented examples and session formats
         env:
           AGENT_GO_TEST_TMP: ${{ runner.temp }}
@@ -103,6 +106,7 @@ jobs:
         run: >-
           bun test test/stream-files.test.ts test/session-stream.test.ts test/stat-cache.test.ts
           -t "same-size replacement|pathname replacement|source file identity checks|source observations are versioned"
+      - *store-checks
       - name: Verify packaged commands and PowerShell resume
         run: ./scripts/windows-smoke.ps1
       - name: Verify Windows history and Skills

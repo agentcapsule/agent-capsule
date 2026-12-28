@@ -23,7 +23,9 @@ function* logs(root:string,depth:number):Generator<string>{
 function workBuddy(home:string):Candidate[]{
   const harness='workbuddy';
   const root=join(home,'.workbuddy');
-  const db=snapshot(join(root,'workbuddy.db'));
+  const path=join(root,'workbuddy.db');
+  if(!lstatSync(path,{throwIfNoEntry:false}))return [];
+  const db=snapshot(path);
   const profiles=new Map<string,Set<string>>();
   try{
     const columns=new Set(db.prepare('PRAGMA table_info(sessions)').all().map(col=>col.name));
@@ -86,7 +88,7 @@ function qwenWork(home:string):Candidate[]{
   const harness='qwenwork';
   const root=join(home,'.qwenworkcn');
   const choices=partitions(harness,join(root,'.harness'),'qwenwork','qwenwork.db');
-  if(choices.length)return choices;
+  if(choices.length || !lstatSync(join(root,'projects'),{throwIfNoEntry:false}))return choices;
   const profile=digest(harness,'projects');
   return [{profile,*read():Generator<SourceResult>{
     const seen=new Set<string>();
@@ -101,27 +103,31 @@ function qwenWork(home:string):Candidate[]{
   }}];
 }
 
-export function officeSource({clients,profile}:{clients:ProfileClient[];profile?:string},home=homedir()):Source{
-  const profiles=new Map<string,string>();
-  const sources=new Map<ProfileClient,Candidate|undefined>();
+export type OfficeSelection={clients:ProfileClient[];profile?:string};
+
+export function officeSource({clients,profile}:OfficeSelection,home=homedir()){
+  const profiles=new Map<string,string|null>();
+  const sources=new Map<ProfileClient,Candidate[]|undefined>();
   for(const client of clients){
     let choices:Candidate[];
     try{choices=({workbuddy:workBuddy,qwenwork:qwenWork,dumate:duMate})[client](realpathSync(home));}
     catch{sources.set(client,undefined);continue;}
-    const matches=choices.filter(c=>!profile || c.profile.startsWith(String(profile)));
-    if(matches.length!==1 && (choices.length || profile)){
+    const matches=profile?choices.filter(c=>c.profile.startsWith(profile)):choices;
+    if(profile && matches.length!==1){
       const ids=choices.map(c=>c.profile.slice(0,12));
       throw new Error('Choose one '+client+' profile with --profile. Available IDs: '+ids.join(', '));
     }
-    const candidate=matches[0];
-    if(candidate)profiles.set(client,candidate.profile);
-    sources.set(client,candidate);
+    // A full refresh owns every partition, including ones removed since the last scan.
+    profiles.set(client,profile?matches[0].profile:null);
+    sources.set(client,matches);
   }
   return {name:'local',profiles,*read():Generator<SourceResult>{
-    for(const [harness,source] of sources){
-      if(!source){yield {harness,reason:'unreadable-source'};continue;}
-      try{yield* source.read();}
-      catch{yield {harness,reason:'unreadable-source'};}
+    for(const [harness,choices] of sources){
+      if(!choices){yield {harness,reason:'unreadable-source'};continue;}
+      for(const source of choices){
+        try{yield* source.read();}
+        catch{yield {harness,reason:'unreadable-source'};}
+      }
     }
-  }};
+  }} satisfies Source;
 }

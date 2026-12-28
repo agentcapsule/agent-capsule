@@ -1,6 +1,8 @@
 # 读取办公助手的对话记录
 
-先用 `cap recall` 选择来源，再用 `cap history` 查找自己的发言。下列入口仅用于只读历史。原客户端不需要接收会话，Capsule 不会代登录、从云端拉取数据或续聊。
+**在聊天里**，说「用 cap 汇总这台电脑上的聊天」，再问「上次在办公助手里讨论的上线方案，最后定了哪一天？」结果会说明收录了哪些客户端、各有几个本机账号。办公记录用于检索，不会在原客户端创建新会话。
+
+**在终端里**，用 `cap recall --local` 汇总，`cap history` 检索。默认收录本机五个编程客户端和下表前三个办公客户端。未安装的应用会自动跳过。SSH 只读取远端编程客户端。
 
 ## 选来源
 
@@ -12,17 +14,17 @@
 | 豆包 | `cap recall import chat.json --harness doubao` | 按文件结构识别豆包工作的消息页或豆包 CLI 的问答。也可单独导入一个主助手的 `trajectory.jsonl`，轨迹没有可靠日期 |
 | 百度搭子企业版 | `cap recall import events.json --harness dumate` | 一个会话的主线程消息事件。只有服务器处理时间时保留为无日期 |
 
-这些入口处于预览阶段。普通的 `cap recall --local` 不扫描办公产品。可同时选择多家，例如 `cap recall --local --harness workbuddy,qwenwork,dumate`。建议先核对一段已知对话的首尾发言、日期和缺口。
+用 `cap recall --local --harness codex,workbuddy,qwenwork` 可以混选编程和办公客户端。豆包和百度搭子企业版通过文件导入。
 
 ## 本机数据库
 
-请使用 Node.js 22.13 或更新版本。遇到多个账号或分区时，按提示用一个产品和一个短编号重试，例如 `cap recall --local --harness dumate --profile ID`。编号不会显示账号名。
+请使用 Node.js 22.13 或更新版本。默认收录所有本机账号。只想刷新一个账号时，用 JSON 回执里的 12 位短编号替换 `ID`，例如 `cap recall --local --harness dumate --profile ID`。编号不会显示账号名。
 
 - **WorkBuddy** 使用用户目录中的 `.workbuddy/workbuddy.db` 和 `.workbuddy/projects`。已验证 Linux 5.11.8 登录后的桌面任务索引和随包 CodeBuddy CLI 的会话日志。
 - **千问办公** 使用用户目录中的 `.qwenworkcn/.harness/<分区>/qwenwork/qwenwork.db`。已在 Linux 2.5.0 桌面端验证文字、文件、图片和连续追问。提问会去掉客户端附加的环境信息和图片缓存路径，保留图片文件名。旧版 `.qwenworkcn/projects` 视为一个来源，若多人共用目录，请改用单文件导入。
 - **百度搭子个人版** 在 Windows 的 `%APPDATA%` 下查找 `qianfan-desktop-app/qianfan_desk_xdg/<分区>/data/opencode/opencode.db`。macOS 候选位置为用户目录的 `Library/Application Support` 下相同的相对路径，尚未实测。只读所选桌面分区，不扫描独立安装的 OpenCode、路由库或记忆库。
 
-已在 Wine 中登录百度搭子 Windows 1.0.105 桌面端，验证图片、文本文件和跨轮追问。提问中能与本条消息附件对应的引用显示为 `@文件名`。不读取附件文件，跳过客户端标记的开场提示和执行进度，保留最终回复。旧预览版用户可重新运行 `cap recall --local --harness dumate` 刷新本机索引。
+已在 Wine 中登录百度搭子 Windows 1.0.105 桌面端，验证图片、文本文件和跨轮追问。提问中能与本条消息附件对应的引用显示为 `@文件名`。不读取附件文件，跳过客户端标记的开场提示和执行进度，保留最终回复。
 
 ## 导入已有文件
 
@@ -58,8 +60,10 @@ cap history --session SESSION_ID --json
 ## 换机
 
 ```sh
-cap recall export --harness workbuddy,qwenwork,dumate,doubao -o office.hcapsule
+cap recall export --index -o office.hcapsule
 cap recall import office.hcapsule
 ```
 
-第一条在源机器执行，只打包所选产品已收录的记录。选 `doubao` 时会打包已有的豆包工作和 CLI 记录，只有其中一种也可导出。多身份时一次选择一个产品并指定 `--profile ID`。安全传输文件后，在另一台安装了支持这些来源的版本的机器上执行第二条。历史索引和压缩包都包含未加密的对话正文，请妥善保管。
+第一条在源设备上运行，默认打包本机编程和办公记录，以及已入库的网页、豆包和百度搭子企业版记录。`--index` 同时刷新本机索引，可省略。历史索引和历史包都未加密，请私下传输后在另一台电脑运行第二条。
+
+只想打包已收录的办公记录时，用 `cap recall export --harness workbuddy,doubao -o selected.hcapsule`。`doubao` 包含已有的豆包工作和 CLI 记录。只选一个桌面账号时，可指定一个产品并加 `--profile ID`。

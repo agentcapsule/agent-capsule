@@ -3,7 +3,7 @@ import {gunzipSync} from 'node:zlib';
 import {importHistory} from '../src/history/transfer.ts';
 import {receiveHistory} from '../src/history/ssh.ts';
 import {spawnSync} from 'node:child_process';
-import {mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from '../src/sqlite.ts';
@@ -58,7 +58,7 @@ function buddy(){
 test('WorkBuddy selects one account, reads the active branch and preserves unrelated history on refresh',()=>{
   const {file,path}=buddy();
   const ids=['first','second'].map(s=>digest('workbuddy',s).slice(0,12));
-  const choice=run('recall','--local','--harness','workbuddy');
+  const choice=run('recall','--local','--harness','workbuddy','--profile','000000000000');
   expect(choice.status).toBe(1);
   expect(choice.stderr).toContain(ids[0]);
   expect(choice.stderr).not.toMatch(/first|second|预算/);
@@ -128,7 +128,7 @@ test('an office selection cannot silently fall back to native scans, SSH or a sy
   rmSync(path);
   symlinkSync(target,path);
   const id=digest('workbuddy','first').slice(0,12);
-  for(const flags of [['--local','--profile',id],['--host','unused'],['--local','--host','unused'],[]]){
+  for(const flags of [['--local','--profile',id],['--host','unused'],['--local','--host','unused'],['--profile',id]]){
     expect(run('recall','--harness','workbuddy',...flags).status).toBe(1);
   }
   expect(historyStatus(home).hasHistory).toBeFalse();
@@ -203,19 +203,29 @@ test('QwenWork legacy logs skip marked summaries and error replies without sever
   expect(rows[0].gaps).toContain('incomplete-log');
   expect(find('HIDDEN')).toHaveLength(0);
 });
-test('the default native scan ignores office apps and office refresh keeps native sessions',()=>{
+test('default and mixed local scans include desktop offices and ignore absent installations',()=>{
   const project=join(root,'.pi','agent','sessions','--example--');
   mkdirSync(project,{recursive:true});
   write(join(project,'pi.jsonl'),[{type:'session',version:3,id:'pi',cwd:root},
     {type:'message',id:'a',message:{role:'user',content:'native'}}]);
   legacy();
-  cli('recall','--local');
-  expect(find('会议')).toHaveLength(0);
+  const local=cli('recall','--local').sources[0];
+  expect(local.issues).toEqual({});
+  expect(local.clients.qwenwork.accounts).toBe(1);
+  expect(local.clients.pi.searchable).toBeTrue();
+  expect(find('会议')).toHaveLength(1);
+  expect(cli('recall','--harness','pi,qwenwork').complete).toBe(2);
   expect(scan('qwenwork').complete).toBe(1);
   expect(find('会议')[0]).toMatchObject({time:'2026-06-01T04:00:00.000Z',text:'会议记录'});
   expect(find('HIDDEN')).toHaveLength(0);
   expect(find('native')).toHaveLength(1);
-  expect(scan('workbuddy,qwenwork').status).toBe('partial');
+  expect(scan('workbuddy,qwenwork').status).toBe('complete');
+  expect(scan('all').sources[0].clients).toMatchObject({pi:{sessions:1},qwenwork:{accounts:1}});
+  mkdirSync(join(root,'.workbuddy'));
+  writeFileSync(join(root,'.workbuddy','workbuddy.db'),'not SQLite');
+  const damaged=cli('recall','--local');
+  expect(damaged.status).toBe('partial');
+  expect(damaged.sources[0].issues['unreadable-source']).toBe(1);
   expect(find('答复')).toHaveLength(1);
 });
 for(const modern of [true,false])test('QwenWork prefers a read-only SQLite partition, ordered visible parts · v'+(modern?2:1),()=>{
@@ -405,21 +415,25 @@ test('DuMate desktop reads only visible local parts, respects profiles and leave
   const file=duMateDatabase('sample');
   const before=readFileSync(file);
   cli('recall','--local');
-  expect(find('标题')).toEqual([]);
+  expect(find('标题')).toHaveLength(1);
   for(let i=0;i<2;i++)expect(scan('dumate').sources[0].clients.dumate).toMatchObject({sessions:1,messages:2});
   expect(readFileSync(file)).toEqual(before);
   expect(find('HIDDEN')).toEqual([]);
   const row=find('标题',{role:'user'})[0];
   expect(row.harness).toBe('dumate');
   expect(find('',{session:row.id}).map(m=>m.text)).toEqual(['拟一个标题','春日见闻']);
-  duMateDatabase('second');
-  const choice=run('recall','--local','--harness','dumate');
-  expect(choice.status).toBe(1);
-  expect(choice.stderr).not.toMatch(/sample|second|标题/);
+  const second=duMateDatabase('second');
+  const all=scan('dumate').sources[0].clients.dumate;
   const id=digest('dumate','partition','sample').slice(0,12);
-  expect(choice.stderr).toContain(id);
+  expect(all.accounts).toBe(2);
+  expect(all.profileIds).toContain(id);
+  expect(JSON.stringify(all)).not.toMatch(/sample|second|标题/);
+  expect(find('标题')).toHaveLength(2);
   sql(file,"UPDATE session SET time_deleted=1 WHERE id='s'");
   scan('dumate','--profile',id);
+  expect(find('标题')).toHaveLength(1);
+  rmSync(second);
+  cli('recall','--local');
   expect(find('标题')).toEqual([]);
 });
 test('DuMate desktop resolves only matching attachment chips and skips opening and progress messages',()=>{
@@ -485,15 +499,59 @@ test('an explicit offline office snapshot round trips dated and undated messages
   expect(run('recall','export','--harness','qwenwork','-o',broken).status).toBe(1);
   expect(()=>readFileSync(broken)).toThrow();
 });
-test('exporting multiple indexed profiles requires a unique profile choice',()=>{
+test('all local accounts export by default and explicit profile exports stay narrow',()=>{
   buddy();
   const ids=['first','second'].map(name=>digest('workbuddy',name).slice(0,12));
-  for(const id of ids)scan('workbuddy','--profile',id);
+  const both=cli('recall','--local').sources[0].clients.workbuddy;
+  expect(both.accounts).toBe(2);
+  expect(both.profileIds.sort()).toEqual([...ids].sort());
+  for(const mode of [[],['--index']]){
+    const path=join(root,'both'+mode.length+'.hcapsule');
+    expect(cli('recall','export',...mode,'-o',path).sessions).toBe(2);
+    const text=gunzipSync(readFileSync(path)).toString();
+    expect(text).toContain('预算');
+    expect(text).toContain('other two');
+  }
   const file=join(root,'one.hcapsule');
   const args=['recall','export','--harness','workbuddy','-o',file];
-  expect(run(...args).stderr).toContain(ids[1]);
+  expect(cli(...args,'--index').history.sources[0].clients.workbuddy.accounts).toBe(2);
+  rmSync(file);
   expect(cli(...args,'--profile',ids[1])).toMatchObject({sessions:1,messages:1});
   expect(gunzipSync(readFileSync(file)).toString()).not.toContain('预算');
+});
+
+test('office re-export writes overlapping imported and local sessions once while refreshing both accounts',async()=>{
+  buddy();
+  const first=join(root,'first.hcapsule');
+  cli('recall','export','-o',first);
+  home=join(root,'second-device');
+  expect(cli('recall','import',first).imported).toBe(2);
+  for(const mode of [[],['--index'],['--harness','workbuddy']]){
+    const file=join(root,'copy-'+mode.length+'.hcapsule');
+    const result=cli('recall','export',...mode,'-o',file);
+    const receiver=join(root,'receiver-'+mode.length);
+    expect(await importHistory(file,false,receiver)).toMatchObject({imported:2,duplicates:0});
+    expect(result).toMatchObject({sessions:2,messages:4,partial:1,officeAccounts:{workbuddy:2}});
+    expect(searchHistory(['other two'],{},receiver).items).toHaveLength(1);
+    expect(searchHistory(['预算'],{},receiver).items).toHaveLength(2);
+    if(mode.includes('--index'))expect(result.history.sources[0].clients.workbuddy).toMatchObject({sessions:2,accounts:2});
+  }
+});
+
+test('office re-export refuses different versions of one session without leaving a broken archive',()=>{
+  const {path}=buddy();
+  const first=join(root,'first.hcapsule'),copy=join(root,'copy.hcapsule');
+  cli('recall','export','-o',first);
+  home=join(root,'second-device');
+  cli('recall','import',first);
+  writeFileSync(path,readFileSync(path,'utf8').replace('答复','修订'));
+  for(const mode of [[],['--index']]){
+    const result=run('recall','export',...mode,'-o',copy);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Multiple versions of one office session');
+    expect(existsSync(copy)).toBe(false);
+  }
+  expect(find('答复',{role:'assistant'})).toHaveLength(1);
 });
 
 test('a partial QwenWork refresh cannot erase a known conversation or mix different log owners',()=>{
@@ -554,15 +612,21 @@ test('scoped native and account refreshes leave each other and dated web history
   expect(historyStatus(home)).toMatchObject({status:'scoped',web:{gemini:{dated:1,undated:1}}});
 });
 
-test('all excludes opt-in clients and a mixed offline archive preserves identities, dates and repeat imports',async()=>{
+test('all includes indexed office imports and a mixed offline archive preserves identities, dates and repeat imports',async()=>{
   indexWebSample();
   const input=join(root,'pairs.json');
   writeFileSync(input,JSON.stringify([{query:'office sample',response:'office reply'}]));
   load(input,'doubao');
+  const event={type:'user.message',id:'sevt_sample',content:[{type:'text',text:'enterprise sample'}]};
+  writeFileSync(input,JSON.stringify({data:[event],next_page:null}));
+  expect(load(input,'dumate').messages).toBe(1);
   const path=join(root,'selected.hcapsule'),standard=join(root,'standard.hcapsule');
-  expect(cli('recall','export','--index','--harness','all','-o',standard)).toMatchObject({sessions:1});
-  expect(gunzipSync(readFileSync(standard)).toString()).not.toContain('office sample');
-  expect(cli('recall','export','--harness','gemini,doubao','-o',path)).toMatchObject({sessions:2,messages:4});
+  expect(cli('recall','export','--index','--harness','all','-o',standard)).toMatchObject({sessions:3});
+  const all=join(root,'all-receiver');
+  expect(await importHistory(standard,false,all)).toMatchObject({imported:3});
+  expect(searchHistory([],{harness:'dumate'},all).items[0].text).toBe('enterprise sample');
+  expect(gunzipSync(readFileSync(standard)).toString()).toContain('office sample');
+  expect(cli('recall','export','--harness','gemini,doubao','--index','-o',path)).toMatchObject({sessions:2,messages:4});
   const copy=join(root,'receiver');
   expect(await importHistory(path,false,copy)).toMatchObject({imported:2,duplicates:0});
   expect(await importHistory(path,false,copy)).toMatchObject({imported:0,duplicates:2});
@@ -582,7 +646,7 @@ test('invalid selectors fail before collection or publishing an archive',()=>{
     ['--local','--harness','workbuddy','--profile',id,'--profile',id],
     ['--host','unused','--harness','workbuddy'],
     ['export','--harness','all','--profile',id,'-o',file],
-    ['export','--harness','gemini,doubao','--index','-o',file],
+    ['export','--harness','gemini,doubao','--profile',id,'--index','-o',file],
     ['export','--harness','workbuddy','--harness','gemini','-o',file],
   ])expect(run('recall',...args).status).not.toBe(0);
   expect(historyStatus(home).status).toBe('missing');

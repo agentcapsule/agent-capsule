@@ -1,14 +1,22 @@
 # 在 DeepSeek Harness 中使用 Capsule
 
-直接在 DeepSeek Harness 聊天框里用 `/cap`（或 `/capsule`）保存、迁移、分享或挂载编程会话，纯本地执行，消耗 0 个模型 Token。
+用自然语言找回之前的讨论、迁移会话或分享经验。也可以直接使用插件的快捷命令，操作在本机完成，不调用模型。
 
 ## 启用插件
 
 在 DSH Desktop 或 Web 里，直接发给 Agent 这句话。
 
-> 请按 `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` 帮我安装当前 DSH 的 Agent Capsule 插件。如果已经装过，先检查更新，升级前问我。
+> 请按 `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` 帮我安装当前 DSH 的 Agent Capsule 插件。
 
-有插件管理工具时，Agent 可以在当前对话里完成安装或更新。如果需要先移除旧版、授权安装脚本或重启，Agent 会告诉你。单独运行 `/cap update` 只检查版本并显示升级方法。
+Agent 会检查已有安装，升级前先征得同意。按客户端提示批准操作或重启。插件自带运行工具，无需全局安装。
+
+## 在聊天里
+
+新开对话，问「用 cap 汇总这台电脑上的聊天」。结果会列出收录的编程和办公客户端、办公账号数。接着问「其他项目也遇到过这个超时吗？上次怎么解决的？」本机有桌面时，想顺手收集 ChatGPT 和 Gemini 的网页聊天，5 分钟内点开回复里的链接即可。
+
+要打开胶囊，桌面版点「＋ → 文件」或把文件拖进聊天框，再说「用 cap 把这个胶囊恢复到一个新目录」。Web 版请提供运行 DSH 的机器上的文件位置。
+
+## 手动安装
 
 也可以手动安装。用 `npm view agent-capsule@latest version` 查出版本号，在「插件 → 添加插件」输入 `agent-capsule@<版本号>`。按提示确认替换、审阅脚本权限并重载。指定精确版本可避开 pnpm 的 24 小时冷却期。
 
@@ -19,16 +27,16 @@ cap setup --dsh-profile desktop   # Web 端使用 --dsh-profile web
 dsh plugin --profile tui add agent-capsule@VERSION   # TUI 端使用
 ```
 
-插件启用后，新开对话就能说「用 cap 汇总各台机器上的聊天记录，让我选一下机器」。汇总后可以直接追问。插件自带命令行工具，无需全局安装。自然语言请求直接发给 Agent，使用下表中的命令时再加 `/cap`。
+## 快捷命令参考
 
-## 常用命令
-
-在 DSH 桌面版输入 `/cap load ` 后，点「＋ → 文件」选取 `.capsule`，也可以把它拖入输入框。加上 `--into ./review-copy` 可恢复到新目录。DSH Web 请填写运行 DSH 的机器上的文件路径。
+仅在想直接操作插件时使用。历史以明文保存在运行 DSH 的电脑上，下一轮模型只收到简短回执。
 
 | 在聊天框输入 | 会做什么 |
 | --- | --- |
 | `/cap sessions` | 列出当前项目里最近的会话（加 `-a` 搜索本机所有项目）。 |
-| `/cap recall` | 选择要和本机一起汇总的 SSH 机器。只收本机加 `--local`。记录以明文保存在本机，下一轮模型只收到简短回执。用 `/cap history --status` 查看上次本机汇总时间。 |
+| `/cap recall` | 选择 SSH 主机，远端只扫五个编程客户端。加 `--local` 时汇总本机八端，包含全部本机办公账号。 |
+| `/cap recall --harness codex,workbuddy` | 只汇总这两个客户端。 |
+| `/cap recall --harness chatgpt,gemini --web-range year` | 在本机桌面打开浏览器，收集近一年的网页聊天。 |
 | `/cap history "缓存"` | 离线查找本机历史。省略关键词可浏览，拿到 ID 后用 `/cap history --session <id>` 阅读原文。 |
 | `/cap move 1 --to dsh` | 把列表里的第 1 条会话接过来，在左侧栏点开新出现的会话即可接着聊。 |
 | `/cap load "~/Desktop/reviewer.capsule" --attach .` | 把别人发来的 `.capsule` 挂进当前项目；遇上同名文件冲突会直接停下，不会覆盖本地文件。 |

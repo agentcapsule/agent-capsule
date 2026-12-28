@@ -4,7 +4,16 @@ import {mkdirSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {DatabaseSync} from './sqlite.ts';
 
-const readers = new Map<string,{db:DatabaseSync;users:number}>();
+const readers = new Map<string,{db:DatabaseSync;users:number;cleanup?:Set<()=>void>}>();
+
+/** Reuse a resource until the last overlapping operation releases this store. */
+export function onStoreIdle(root:string,cleanup:()=>void) {
+  const state=readers.get(resolve(root));
+  if (!state) return;
+  const callbacks=state.cleanup??=new Set();
+  callbacks.add(cleanup);
+  return ()=>callbacks.delete(cleanup);
+}
 
 function open(root:string):DatabaseSync {
   mkdirSync(root,{recursive:true,mode:0o700});
@@ -27,15 +36,16 @@ export function withStoreActivity<T>(root:string, operation:()=>T):T {
   const release=()=>{
     if (--state.users===0) {
       readers.delete(root);
-      state.db.close();
+      try { state.cleanup?.forEach(cleanup=>cleanup()); }
+      finally { state.db.close(); }
     }
   };
-  try {
-    const value=operation();
-    if (value instanceof Promise) return value.finally(release) as T;
-    release();
-    return value;
-  } catch(error) { release();throw error; }
+  let value:T;
+  try { value=operation(); }
+  catch(error) { release();throw error; }
+  if (value instanceof Promise) return value.finally(release) as T;
+  release();
+  return value;
 }
 
 export function withExclusiveMaintenance<T>(root:string, operation:()=>T):T {
