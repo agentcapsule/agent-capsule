@@ -1,10 +1,11 @@
 import {afterEach,beforeEach,expect,setSystemTime,test} from 'bun:test';
 import {spawnSync} from 'node:child_process';
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {collectHistory,SourceError,type Source} from '../src/history/collect.ts';
 import {searchHistory} from '../src/history/search.ts';
+import {supportsPairs} from '../src/history/index.ts';
 import {historyStatus} from '../src/history/status.ts';
 import {importSessions} from '../src/history/transfer.ts';
 import {digest,type Message} from '../src/history/messages.ts';
@@ -82,8 +83,44 @@ test('indexes UTF-8 messages by date, role and project and verifies literal hits
   expect(search('',{session:pick.id,limit:'2',offset:'2'}).items.map(row=>row.line)).toEqual([3,4]);
   expect(search('',{limit:'1'}).nextOffset).toBe(1);
   expect(search('',{offset:1}).nextOffset).toBeNull();
-  expect(statSync(join(root(),'index.sqlite')).mode&0o777).toBe(0o600);
+  const index=statSync(join(root(),'index.sqlite'));
+  expect(index.isFile() && index.nlink===1).toBeTrue();
+  if(process.platform!=='win32')expect(index.mode&0o777).toBe(0o600);
   expect(readFileSync(join(root(),'index.sqlite')).includes(Buffer.from('选择分支 ... 选择目录'))).toBeFalse();
+});
+
+test('a missing or changed retained source defers indexing without rolling back local refresh',async()=>{
+  await collectHistory([{name:'ssh:peer',read:()=>[chat('peer',user('retained words'))]}],home,local());
+  const file=join(root(),search('retained').items[0].path);
+  const db=new DatabaseSync(join(root(),'index.sqlite'));
+  try{
+    if(!supportsPairs(db))return;
+    db.exec('UPDATE state SET fts=0');
+  }finally{db.close();}
+  renameSync(file,file+'.bak');
+  const fresh=local(chat('new',user('fresh words')));
+  expect((await collectHistory([],home,fresh)).indexDeferred).toBeTrue();
+  expect(search('fresh',{source:'local'}).items).toHaveLength(1);
+  writeFileSync(file,'changed');
+  expect((await collectHistory([],home,fresh)).indexDeferred).toBeTrue();
+  expect(()=>search('retained')).toThrow('changed');
+  rmSync(file);
+  renameSync(file+'.bak',file);
+  expect(search('retained').items).toHaveLength(1);
+  expect((await collectHistory([],home,fresh)).indexDeferred).toBeUndefined();
+  const reopened=new DatabaseSync(join(root(),'index.sqlite'));
+  try{expect(reopened.prepare('SELECT fts FROM state').get()?.fts).toBe(1);}
+  finally{reopened.close();}
+  expect(search('words').items).toHaveLength(2);
+});
+
+test('excerpts use original text offsets for expanded and composed prefixes and queries',async()=>{
+  for(const [prefix,word,query] of [['ﬀ','核心检索词','核心检索词'],['e\u0301','🐣 Cafe\u0301','🐣 CAFÉ'],['字','oﬃce','office'],['a','普通文字','普通文字']]){
+    await collectHistory([],home,local(chat('sample',user(prefix.repeat(370)+word+'x'.repeat(640)))));
+    const result=search(query);
+    expect(result.items[0].text).toContain(word);
+    expect(result.items[0].truncated).toBeTrue();
+  }
 });
 
 test('retains unselected and interrupted sources, updates changed postings and removes retired sessions',async()=>{
@@ -102,9 +139,15 @@ test('retains unselected and interrupted sources, updates changed postings and r
   const db=new DatabaseSync(join(root(),'index.sqlite'));
   try{db.exec('UPDATE state SET fts=0');}finally{db.close();}
   expect(search('offline').items).toMatchObject([{id}]);
+  await collectHistory([],home,local(chat('a',user('brand new'))));
+  const reopened=new DatabaseSync(join(root(),'index.sqlite'));
+  try{expect(reopened.prepare('SELECT fts FROM state').get()?.fts).toBe(Number(supportsPairs(reopened)));}
+  finally{reopened.close();}
+  expect(search('offline').items).toMatchObject([{id}]);
+  expect(search('brand new').items).toHaveLength(1);
 });
 
-test('Node recall replaces and retires multi-message sessions with FTS5 deletion markers',()=>{
+test('Bun and Node share a history through additions, replacements, deletions and reindexing',async()=>{
   const dir=join(home,'.pi','agent','sessions','--project--');
   mkdirSync(dir,{recursive:true});
   const file=join(dir,'sample.jsonl');
@@ -118,6 +161,8 @@ test('Node recall replaces and retires multi-message sessions with FTS5 deletion
     expect(result.status,result.stderr).toBe(0);
     return JSON.parse(result.stdout);
   };
+  await collectHistory([{name:'ssh:peer',read:()=>[chat('peer',user('retained chat'))]}],home,local());
+  expect(run('history','retained chat').items).toHaveLength(1);
   // A single message may leave a small structure rowid instead of the deletion marker.
   write('first','obsolete');
   run('recall','--local');
@@ -125,9 +170,16 @@ test('Node recall replaces and retires multi-message sessions with FTS5 deletion
   run('recall','--local');
   expect(run('history','obsolete').items).toHaveLength(0);
   expect(run('history','added').items).toMatchObject([{line:3}]);
+  expect(search('added').items).toHaveLength(1);
+  await collectHistory([],home,local(),home,['codex']);
+  expect(search('added').items).toHaveLength(1);
+  expect(search('obsolete').items).toHaveLength(0);
   rmSync(file);
   run('recall','--local');
   expect(run('history','added').items).toHaveLength(0);
+  await collectHistory([],home,local());
+  expect(search('added').items).toHaveLength(0);
+  expect(search('retained chat').items).toHaveLength(1);
 });
 
 test('two local scans in the same clock tick still mark retained sources and retire deleted sessions',async()=>{
