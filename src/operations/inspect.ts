@@ -4,7 +4,7 @@ import {inspectImage} from '../inspect.ts';
 import {auditShare,type ShareOptions} from '../share-audit.ts';
 import type {Store} from '../store.ts';
 
-// For inspect/audit an existing archive takes precedence over a local name.
+// Callers check ambiguous bare names before opening an archive.
 // Only an explicitly supplied store may contribute the base of a delta archive.
 export function inspectArchive(command:'inspect'|'audit',file:string,options:ShareOptions,base?:Store){
   if(!/\.(?:capsule|agb)$/i.test(file)||!existsSync(file))return;

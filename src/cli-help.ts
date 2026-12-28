@@ -349,7 +349,7 @@ const helpSpecs: Record<string, CommandHelp> = {
     examples: ['cap load fix-login --to claude', 'cap load ./fix-login.capsule --to codex --into ./review'],
     notes: [
       'By default, run from the original project or a related worktree. For a different project, choose --here, --into or --attach.',
-      'Names take priority over files. Use ./ to force a file. A number selects an image name, never a session row.',
+      'If a name matches an archive, use ./ for the file or the full image ID for the local image. A number selects an image name, never a session row.',
       'Legacy .agb archives are also accepted.',
       'Use --to antigravity with --attach for skills and rules only. It does not create a session.',
     ],

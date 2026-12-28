@@ -63,6 +63,8 @@ cap.cmd load .\handoff.capsule codex --into .\restored
 - **不带文件和 Skill。** 用 `cap save 1 -w none -s none -o ../chat.capsule`。对话里仍可能有私密的工具输出。只想把几轮问答交给同事时，参阅[分享指南](WORKFLOW-SHARING.md)。
 - **挂载到已有项目。** 只加载可信文件，先用 `cap inspect ./team.capsule` 查看内容。在目标项目中运行 `cap load ./team.capsule --attach . --to pi`，遇到同名文件冲突默认中止。
 - **在聊天框打开文件。** 在 `1.3.1-dev.2` 和 `next/1.4` 中输入 `/cap load `，在 DSH 桌面版点「＋ → 文件」或在 Pi 用 `@` 补全选取文件，再加 `--into ./team-copy` 恢复到新目录。
+- **核对来源。** 每次 `cap audit` 或 `cap inspect` 只传一个目标。如果本地镜像名与归档同名，用 `./team.capsule` 选择文件，用完整镜像 ID 选择本地镜像。加载时沿用同一写法。
+- **排除文件再迁移。** 已保存的镜像不能在 `move --image` 时再过滤。可先用 `cap save --from handoff -w all -s none -X note.txt -t filtered` 从已有内容派生副本，再检查副本。对话和工具输出中仍可能提到该文件。
 
 ## 分享解决方案
 

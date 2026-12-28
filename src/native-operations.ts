@@ -23,7 +23,7 @@ import {listRemotes, updateRemote} from './remotes.ts';
 import {worktreeRoots} from './worktree-roots.ts';
 import {imagesText,listStoredImages} from './cli-images.ts';
 import {chatCapture,chatHandoff,type ChatSource,type ChatMove,type CaptureSettings} from './chat-handoff.ts';
-import {hasStoredRef} from './load-source.ts';
+import {hasStoredRef,isArchivePath,localImageName} from './load-source.ts';
 import {prepareLoad,type Activate} from './operations/load.ts';
 import {saveSelection,selectedSession} from './operations/save.ts';
 import {withStoreActivity} from './store-activity.ts';
@@ -202,6 +202,7 @@ export function operations(bridge:{verify():void; activate:Activate;registerDsh:
     inspect:async(root:string,command:'inspect'|'audit',selector:string,options:{file:string;useStore:boolean;denyTermsFile?:string})=>{
       const store=new Store(root);
       const audit={denyTerms:options.denyTermsFile?readDenyTerms(options.denyTermsFile):undefined};
+      if(isArchivePath(options.file))localImageName(store,selector,options.file);
       const archive=await inspectArchive(command,options.file,audit,options.useStore?store:undefined);
       return JSON.stringify(archive??(command==='inspect'?inspectImage(store,selector):auditShare(store,selector,audit)),null,2);
     },
