@@ -1,12 +1,14 @@
 import {harnessSummary} from './cli-images.ts';
 import {byteSize} from './cli-progress.ts';
 import {shellWord} from './cli-paths.ts';
-import {displayText,pairs,table,theme,wrap,type Display,type Pair} from './cli-ui.ts';
+import {displayText,pairs,table,theme,toolCounts,wrap,type Display,type Pair} from './cli-ui.ts';
 import {harnessCatalog} from './harnesses/catalog.ts';
 import {hostIntegrations} from './harnesses/install-registry.ts';
 import type {doctor} from './doctor.ts';
 import type {inspectImage,diffImages} from './inspect.ts';
+import type {TurnPreview} from './save-chat.ts';
 import type {planWorkspace} from './plan.ts';
+import {gitRequirement} from './git-state.ts';
 import type {auditShare} from './share-audit.ts';
 import type {collectStore} from './gc.ts';
 import type {Store} from './store.ts';
@@ -92,6 +94,12 @@ export function planText(plan:ReturnType<typeof planWorkspace>,view:Display){
   const t=theme(view.color);
   const rows:Pair[]=[];
   const warnings:string[]=[];
+  if(plan.session)rows.push(['Session',plan.session.harness+' · '+displayText(plan.session.id)]);
+  if(plan.notice)warnings.push(...wrap(plan.notice,view.columns??80).map(t.status));
+  if(plan.git){
+    rows.push(['Git base',plan.git.base??'unborn'],['Git changes','Tracked patches are separate from workspace files.']);
+    if(plan.git.warning)warnings.push(...wrap('! '+plan.git.warning,view.columns??80).map(t.warn));
+  }
   for(const [name,part] of Object.entries(plan.summary)){
     if(!part)continue;
     const label=name==='projectSkills'?'Project skills':name==='resources'?'Resources':'Workspace';
@@ -108,6 +116,11 @@ export function planText(plan:ReturnType<typeof planWorkspace>,view:Display){
   return lines.join('\n');
 }
 
+function turnLabel(item:TurnPreview){
+  return [String(item.turn),item.question,item.answered?'answered':'incomplete',
+    toolCounts(item.toolCalls,item.toolResults)].join(' · ');
+}
+
 export function inspectText(report:ReturnType<typeof inspectImage>,view:Display){
   const t=theme(view.color);
   const labels=Object.entries(report.tools).sort(([,a],[,b])=>b-a).map(([tool,count])=>count+' × '+tool);
@@ -119,8 +132,18 @@ export function inspectText(report:ReturnType<typeof inspectImage>,view:Display)
     ['Scope',`${report.workspaceMode??'full'} · ${report.workspaceFiles} files`],
     ['History',`${report.turns} turns · ${report.objects} objects`],
   ],view)];
+  if(!collection && report.gitState){
+    const {base,warning}=gitRequirement(report.gitState);
+    lines.push(...details([['Git base',base??'unborn']],view));
+    if(warning)lines.push(...wrap('! '+warning,view.columns??80).map(t.warn));
+  }
   if(collection)lines.push('',t.heading('Sessions'),...list(report.members.map((member,i)=>
     (i+1)+'  '+member.harness+' · '+member.title+' · '+member.turns+' turns'),view));
+  if(collection){
+    for(const [i,member] of report.members.entries())if(member.turnPreviews)
+      lines.push('',t.heading('Session '+(i+1)+' · Turns'),...list(member.turnPreviews.length?
+        member.turnPreviews.map(turnLabel):['No matching turns in this session.'],view));
+  }else if(report.turnPreviews)lines.push('',t.heading('Turns'),...list(report.turnPreviews.map(turnLabel),view));
   if(labels.length)lines.push('',t.heading('Tool calls'),...list(labels,view));
   if(report.skills.length)lines.push('',t.heading('Skill files'),...list(report.skills,view));
   return lines.join('\n');

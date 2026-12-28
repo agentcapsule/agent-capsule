@@ -301,6 +301,7 @@ export async function chatCommand(text:string,host:ChatHost):Promise<string>{
     }
     case 'plan':{
       count(0);
+      if(values.workspace==='used')throw new Error('This preview needs session tool references. In a terminal, run cap sessions and then cap plan 1 -w used with the matching row number.');
       const plan=await hostRequest('plan',[{...settings.save,workspace:workspace??cwd,resources,estimateCAS:values['estimate-cas'],store:root,
         largeFileBytes:values['large-file-bytes']?Number(values['large-file-bytes']):undefined}]);
       return 'Capsule file preflight\n'+JSON.stringify(plan,null,2);
@@ -405,7 +406,10 @@ export async function chatCommand(text:string,host:ChatHost):Promise<string>{
           skippedLinks(saved.report.skippedExternalSymlinks)+(archive?'\n'+archive.output:'')+review(saved);
       }catch(error){
         const detail=error instanceof Error?error.message:String(error);
-        if(selector!==undefined && detail.includes('No session matches selection'))throw new Error(detail+'. '+saveUsage('/cap save'));
+        if(selector!==undefined && detail.includes('No session matches selection')){
+          const naming=values.ref===undefined?saveUsage('/cap save')+'\n':'';
+          throw new Error(detail+'. '+naming+'For another project, use the row number from /cap sessions -a or specify --dir <project> with the ID.');
+        }
         if(selector===undefined && /EMPTY_SESSION:|Complete a conversation turn before saving/i.test(detail)){
           const workspaceTarget=resolveWorkspace(undefined,cwd).workspace;
           let candidate=await hostRequest('sessions',[{targets:[workspaceTarget]}]);

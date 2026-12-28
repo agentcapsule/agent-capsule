@@ -2,9 +2,10 @@ import {rmSync} from 'node:fs';
 import {captureSessionSpool} from './adapter.ts';
 import {rowsFromFile} from './session-io.ts';
 import {referenceMessages,selectedMessages} from './save-chat.ts';
+import type {TurnPreview} from './save-chat.ts';
 import {usedWorkspacePaths} from './tool-paths.ts';
 import {basename} from 'node:path';
-import {clip,displayText,width,type Display} from './cli-ui.ts';
+import {clip,displayText,toolCounts,width,type Display} from './cli-ui.ts';
 import {promptChoice,terminalAnswer} from './cli-confirm.ts';
 import {cliRecentSelection,cliRecentSelections,rememberCliRecent} from './cli-recent.ts';
 import {ageText,isMainSession,sessionPrefixes,sessionTitle} from './cli-sessions.ts';
@@ -47,7 +48,14 @@ export async function selectCliSession(options:Selection) {
   const globalRoam=!options.constrainWorkspace && (harness==='pi-roam' || !harness && selector && /@[^@]+:[1-9]\d*$/.test(selector));
   const rows=await discoverSessions(globalRoam?undefined:workspace,{harness:globalRoam?'pi-roam':harness,includeSkipped:true});
   // Explicit IDs can also select diagnostic rows shown by --include-internal.
-  if(selector!==undefined)return pickDiscovered(rows,selector);
+  if(selector!==undefined){
+    try{return pickDiscovered(rows,selector);}
+    catch(error){
+      if(!globalRoam && error instanceof Error && error.message==='No session matches selection')
+        throw new Error('No session matches selection in this project. For another project, use the row number from cap sessions -a or specify --dir <project> with the ID.');
+      throw error;
+    }
+  }
   const main=rows.filter(isMainSession).sort((a,b)=>(b.updatedAtMs??b.completedAtMs)-(a.updatedAtMs??a.completedAtMs));
   if(!prompt){
     if(main.length && main.every(row=>row.skipped))throw new Error(sessionList(main));
@@ -204,6 +212,34 @@ export async function selectMany(options:Selection,limit?:number,recent?:number)
   });
 }
 
+export async function pickTurns(previews:TurnPreview[]){
+  if(!previews.length)throw new Error('No user turns available for selection.');
+  const {multiselect}=await import('@clack/prompts');
+  const columns=process.stderr.columns||80;
+  const selected=await promptChoice<number[]>(signal=>multiselect<number>({
+    message:'Choose turns to share (Space to select, Enter to confirm)',output:process.stderr,signal,maxItems:8,required:true,
+    options:previews.map(({turn,question,answered,toolCalls,toolResults})=>{
+      const status=(answered?'answered':'incomplete')+(toolCalls||toolResults?' · '+toolCounts(toolCalls,toolResults):'');
+      return {value:turn,label:turn+' · '+clip(question,Math.max(12,columns-width(status)-18))+' · '+status};
+    }),
+  }));
+  if(!selected.length)throw new Error('Choose at least one turn.');
+  return selected.sort((a,b)=>a-b).join(',');
+}
+
+function* previewEvidence(spool:ReturnType<typeof captureSessionSpool>,turns?:string){
+  function* visible(){
+    const hidden=new Set<number>();
+    if(spool.messagePositionsPath)for(const [index] of rowsFromFile(spool.messagePositionsPath))hidden.add(index);
+    let index=0;
+    for(const row of rowsFromFile(spool.messagesPath))if(!hidden.has(index++))yield row;
+  }
+  if(!spool.workspaceReferences){yield* selectedMessages(visible(),turns);return;}
+  // A valid last turn may have no references. Validate against the conversation.
+  if(turns!==undefined)for(const _ of selectedMessages(visible(),turns)){/* validate the full range */}
+  yield* referenceMessages(spool.workspaceReferences,turns);
+}
+
 export function previewUsedPaths(sessions:SaveOptions[]){
   const paths=new Set<string>();
   for(const options of sessions){
@@ -212,9 +248,8 @@ export function previewUsedPaths(sessions:SaveOptions[]){
     const spool=captureSessionSpool(bridge?.harness??options.harness,options.runtime,bridge?.session??options.session,
       options.leaf,undefined,bridge?undefined:options.record);
     try{
-      for(const path of usedWorkspacePaths(options.workspace,spool.workspaceReferences
-        ?referenceMessages(spool.workspaceReferences,options.content?.turns)
-        :selectedMessages(rowsFromFile(spool.messagesPath),options.content?.turns),options.workspaceAlias))paths.add(path);
+      const evidence=previewEvidence(spool,options.content?.turns);
+      for(const path of usedWorkspacePaths(options.workspace,evidence,options.workspaceAlias))paths.add(path);
     }finally{rmSync(spool.directory,{force:true,recursive:true});}
     options.verifySelection?.();
   }

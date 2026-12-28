@@ -5,9 +5,15 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { planWorkspace, saveCapture, Store } from '../src/index.ts';
 import {snapshotTree} from '../src/tree.ts';
+import {closeGraphSeal} from '../src/graph-seal.ts';
 
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, {recursive:true,force:true}); });
+afterEach(() => {
+  for (const root of roots.splice(0)) {
+    closeGraphSeal(join(root,'store'));
+    rmSync(root, {recursive:true,force:true});
+  }
+});
 function fixture() {
   const root = mkdtempSync(join(process.env.AGENT_GO_TEST_TMP ?? tmpdir(), 'agent-go-plan-'));
   roots.push(root);
@@ -43,7 +49,11 @@ test('metadata preflight handles a 100 GiB sparse selected file and reports requ
   const {root,workspace} = fixture();
   const path = join(workspace,'essential.bin');
   const descriptor = openSync(path,'wx');
-  try { ftruncateSync(descriptor,100 * 1024 ** 3); } finally { closeSync(descriptor); }
+  try {
+    // NTFS requires an explicit sparse flag before extending the file.
+    if(process.platform==='win32')execFileSync('fsutil',['sparse','setflag',path]);
+    ftruncateSync(descriptor,100 * 1024 ** 3);
+  } finally { closeSync(descriptor); }
   const before = statSync(path);
   const plan = planWorkspace({workspace});
   expect(plan.workspace.selectedBytes).toBe(100 * 1024 ** 3);
@@ -112,7 +122,8 @@ test('deep plan predicts new sanitized CDC objects without writing the store',()
   expect(plan.workspace.decisions.find(entry=>entry.path==='cache')?.source.file).toBe('.agentgoignore');
 });
 
-test.skipIf(process.getuid?.()===0)('omitting an unreadable directory records incomplete allocation and still captures',()=>{
+// chmod(0) does not revoke directory read access on Windows.
+test.skipIf(process.platform==='win32'||process.getuid?.()===0)('omitting an unreadable directory records incomplete allocation and still captures',()=>{
   const {root,workspace}=fixture();
   const cache=join(workspace,'cache');
   mkdirSync(cache);

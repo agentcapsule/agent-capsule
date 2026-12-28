@@ -78,6 +78,7 @@ export function sessionTitle(row:DiscoveredSession){
 
 export interface SessionListOptions {
   all: boolean;
+  filtered?: boolean;
   /** ID selection also matches rows hidden by filters or pagination. */
   candidates?: DiscoveredSession[];
   /** Number of matching main sessions found in the scan window. */
@@ -132,6 +133,8 @@ function sessionRowsTable(entries:{index:number;row:DiscoveredSession}[],candida
 
 export function sessionsText(rows:DiscoveredSession[], options:SessionListOptions, view:Display={}):string {
   if(!rows.length){
+    if(options.filtered && !options.scanLimited)
+      return wrap('No sessions match the current filters. Previous row numbers have been cleared. Run cap sessions -a to refresh the list.',view.columns??Infinity).join('\n');
     if(!options.scanLimited)return options.all?'No recent main sessions found across workspaces.':'No recent main sessions found in this workspace.';
     const count=options.candidates?.length;
     const scope=count?`the ${count} sessions checked`:'the sessions checked';
@@ -146,6 +149,8 @@ export function sessionsText(rows:DiscoveredSession[], options:SessionListOption
     lines.push('',...wrap(message,view.columns??Infinity).map(t.dim));
   }
   const first=rows.findIndex(row=>!row.skipped)+1;
+  if(options.all && first)
+    lines.push('',...wrap('Across projects, use the row number from this list (cap save '+first+') or pass --dir <project> with an ID.',view.columns??Infinity).map(t.dim));
   if(view.columns && first){
     lines.push('',...wrap(`Tip: cap save ${first} -t <name>  or  cap mv ${first} <harness>`,view.columns).map(line=>line.replace('Tip:',t.dim('Tip:'))));
   }

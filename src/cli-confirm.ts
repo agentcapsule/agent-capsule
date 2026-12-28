@@ -8,6 +8,7 @@ export {displayText} from './cli-ui.ts';
 import type {DiscoveredSession} from './session-discovery.ts';
 import {assertStamp,stamp} from './session-io.ts';
 import {workspaceFilter} from './workspace-mode.ts';
+import {previewGit} from './git-state.ts';
 
 // Bun can emit separate copies of this module for selection and capture.
 // Keep cancellation recognizable across those copies and SSH error causes.
@@ -93,6 +94,8 @@ export function previewLines(options:SaveOptions,{selected,output,updating,fallb
     ['Scope',mode+' · '+description[mode]],
   ];
   if(options.content)rows.push(['Content',options.content.chat+' chat · '+options.content.skills+' skills · '+options.content.paths+' paths']);
+  const git=mode==='git'?previewGit(options.workspace,options):undefined;
+  if(git)rows.push(['Git base',git.base??'unborn']);
   if(members){
     rows.splice(0,1,['Selected',members.length+' sessions'],...members.map((row,i):Pair=>
       [String(i+1),row.harness+' · '+clip(displayText(row.title??row.firstMessage??row.id),72)]));
@@ -113,6 +116,7 @@ export function previewLines(options:SaveOptions,{selected,output,updating,fallb
   }
   const t=theme(view.color);
   const lines=pairs(rows,view.columns??Infinity,t.dim);
+  if(git?.warning)lines.push(...wrap('! '+git.warning,view.columns??Infinity).map(t.warn));
   if(updating && options.ref){
     const warning='! Warning: image "'+displayText(options.ref)+'" already exists'+
       (fallbackRef?' — default saves as "'+displayText(fallbackRef)+'"':'');

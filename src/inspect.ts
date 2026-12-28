@@ -7,6 +7,9 @@ import {validateDistributionGraph} from './distribution.ts';
 import {withStoreActivity} from './store-activity.ts';
 import type {Store} from './store.ts';
 import {collectionSummary} from './types.ts';
+import {previewTurns} from './save-chat.ts';
+import {clip,displayText} from './cli-ui.ts';
+import {maskPersonalPaths} from './paths.ts';
 import type {Image,TreeNode,RecordValue} from './types.ts';
 
 export function* treePaths(store:Store,tree:string,prefix=''): Generator<{path:string;kind:string;value:string}> {
@@ -93,7 +96,11 @@ function summarize(store:Store,image:Image) {
   return {turns,tools,conversions,workspace,skills,systemPromptDigest};
 }
 
-export function inspectImage(store:Store,selector:string) {
+export function turnSummaries(store:Store,image:Image,options:Parameters<typeof previewTurns>[3]={}){
+  return previewTurns(store,image,text=>clip(displayText(maskPersonalPaths(text)),72),options);
+}
+
+export function inspectImage(store:Store,selector:string,options:{previewTurns?:boolean;turns?:string}={}) {
   return withStoreActivity(store.root,()=>{
     const id=store.resolve(selector), closure=validateDistributionGraph(store,id);
     const collection=store.collection(id);
@@ -108,7 +115,10 @@ export function inspectImage(store:Store,selector:string) {
         workspaceFiles=data.workspace.size;
         for(const path of data.skills.keys())skills.add(path);
         for(const [name,count] of Object.entries(data.tools))tools[name]=(tools[name]??0)+count;
-        return {...member,turns:data.turns.length,redactions:image.redactions.count};
+        return {...member,turns:data.turns.length,redactions:image.redactions.count,
+          // A saved title can be derived from a question outside this selection.
+          ...(options.previewTurns && options.turns!==undefined?{title:'Selected turns'}:{}),
+          ...(options.previewTurns?{turnPreviews:turnSummaries(store,image,{turns:options.turns,collectionMember:true})}:{})};
       });
       return {...collection,...collectionSummary(collection),members,id,objects:closure.size,
         turns,workspaceFiles,tools,skills:[...skills].sort()};
@@ -116,6 +126,7 @@ export function inspectImage(store:Store,selector:string) {
     const image=store.image(id);
     const data=summarize(store,image);
     return {...image,id,objects:closure.size,turns:data.turns.length,tools:data.tools,recordedToolMappings:data.conversions,workspaceFiles:data.workspace.size,
+      ...(options.previewTurns?{turnPreviews:turnSummaries(store,image,{turns:options.turns})}:{}),
       skills:[...data.skills.keys()].sort(),systemPromptDigest:data.systemPromptDigest};
   });
 }
