@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {load, save} from '../src/image.ts';
 import {rowsFromFile} from '../src/session-io.ts';
 import {Store} from '../src/store.ts';
+import {closeGraphSeal} from '../src/graph-seal.ts';
 import type {RecordValue} from '../src/types.ts';
 
 import {harnessCatalog,registeredHarnesses as hosts,requireReceiver} from '../src/harnesses/catalog.ts';
@@ -28,6 +29,7 @@ for (const source of hosts) for (const target of hosts) {
   const native=target==='t3code'?(source==='claude'?'claude':'codex'):target;
   test(`RC-002 ${source} → ${target} ${harnessCatalog[target].canReceive ? (source===native ? "native round trip" : "clean chat projection") : "unverified receiver rejection"}`,async()=>{
     const dir=realpathSync(mkdtempSync(join(tmpdir(),'capsule-chat-matrix-')));
+    const store=new Store(join(dir,'store'));
     try {
       const cwd=join(dir,'project');
       mkdirSync(cwd);
@@ -40,7 +42,6 @@ for (const source of hosts) for (const target of hosts) {
         expect(discovered?.firstMessage).toBe(question);
         expect(discovered?.lastMessage).toBe(followup);
       }
-      const store=new Store(join(dir,'store'));
       const {image}=save(store,{harness:source,workspace:cwd,...input,statCache:false});
       const destination=join(dir,'receiver');
       if(!harnessCatalog[target].canReceive){
@@ -98,6 +99,9 @@ for (const source of hosts) for (const target of hosts) {
       expect(observed.calls).toEqual([{id:expectedId,name:shellName[native]}]);
       expect(observed.results.map(r=>r.id)).toEqual([expectedId]);
       expect(observed.results[0].text).toContain(resultText);
-    } finally {rmSync(dir,{recursive:true,force:true});}
+    } finally {
+      closeGraphSeal(store.root);
+      rmSync(dir,{recursive:true,force:true});
+    }
   });
 }

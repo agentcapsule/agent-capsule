@@ -105,5 +105,5 @@ export function fixture(workspace?:string){
     return {...worker,append,answer};
   }
   const worker=addSession('sample');
-  return {root,home,pis,instance,project,server,worker,addSession};
+  return {root,home,pis,instance,project,server,worker,addSession,onCleanup:(close:()=>void)=>cleanup.push(close)};
 }
