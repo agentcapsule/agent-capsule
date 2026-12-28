@@ -96,7 +96,21 @@ for (const source of hosts) for (const target of hosts) {
         {role:'user',text:followup},{role:'assistant',text:finalAnswer},
       ]);
       const expectedId=source==='antigravity'?'agy-step-5':toolId;
-      expect(observed.calls).toEqual([{id:expectedId,name:shellName[native]}]);
+      if(native==='dsh' && process.platform==='win32'){
+        // Windows DSH enables pwsh. A recorded POSIX call stays in the
+        // source tool lane unless the receiver explicitly enables bash.
+        const name=source==='antigravity'?'run_command':shellName[source];
+        expect(restored.handoff?.availableTargetTools).toContain('pwsh');
+        expect(restored.handoff?.availableTargetTools).not.toContain('bash');
+        expect(restored.handoff?.toolMap).toContainEqual({source:name,target:[],category:'unmappable'});
+        expect(observed.calls).toEqual([{id:expectedId,name}]);
+        const enabled=load(store,image,join(dir,'with-bash'),native,{availableTargetTools:['bash']});
+        const translated=nativeSurface(native,rowsFromFile(enabled.session));
+        expect(translated.calls).toEqual([{id:expectedId,name:'bash'}]);
+        expect(enabled.handoff?.toolMap).toContainEqual({source:name,target:['bash'],category:'semantic'});
+        expect(translated.results.map(r=>r.id)).toEqual([expectedId]);
+        expect(translated.results[0].text).toContain(resultText);
+      }else expect(observed.calls).toEqual([{id:expectedId,name:shellName[native]}]);
       expect(observed.results.map(r=>r.id)).toEqual([expectedId]);
       expect(observed.results[0].text).toContain(resultText);
     } finally {

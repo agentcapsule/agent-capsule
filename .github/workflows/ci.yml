@@ -103,7 +103,11 @@ jobs:
         run: |
           bun test test/pi-history.test.ts test/pi-roam-history.test.ts test/pi-roam-publication.test.ts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          bun test test/chat-surface-matrix.test.ts -t 'RC-002 (pi(-roam)? → |.* → pi(-roam)? )'
+          bun test test/pi-roam.test.ts -t 'every receiver|load queues text'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun test test/t3code-receiver.test.ts test/regression-corpus.test.ts -t 'T3 offline |RC-003 .* in the pi(-roam)? native|RC-001/007 .* in-place move'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun test test/chat-surface-matrix.test.ts
       - name: Check file replacement, streaming writes and capture revision
         run: >-
           bun test test/stream-files.test.ts test/session-stream.test.ts test/stat-cache.test.ts
