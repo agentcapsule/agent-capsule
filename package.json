@@ -1,7 +1,7 @@
 {
   "name": "agent-capsule",
   "version": "1.3.1",
-  "description": "Collect, search and package chat history across Codex, Claude Code, DeepSeek Harness, Pi and Antigravity, or move coding sessions between clients.",
+  "description": "Move coding sessions between agents and computers. Collect and search chats from coding clients, office apps, ChatGPT and Gemini.",
   "type": "module",
   "bin": {
     "capsule": "lib/bin.cjs",

@@ -15,8 +15,10 @@ test('a standalone plugin can check, choose and search with its own CLI and no g
     expect(skill.content).toContain(guide.replaceAll('~/.capsule/bin/cap',()=>command));
     for(const instructions of [pluginHint,skill.content]){
       expect(instructions).toContain(command);
-      expect(instructions).toContain('/cap save');
-      expect(instructions).toContain('/cap move');
+      expect(instructions).toContain('save or move');
+      expect(instructions).toContain('browser.url');
+      expect(instructions).toContain('outside the workspace sandbox');
+      expect(instructions).not.toMatch(/ask the user to run|\/cap (save|move|recall)/i);
       expect(instructions).not.toContain('--allow-active-caller-turn');
     }
     const sh=Bun.which('sh')!;

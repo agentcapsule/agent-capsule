@@ -11,27 +11,31 @@
   </p>
 </div>
 
-**Switch coding agents or computers without starting over.** Agent Capsule moves a conversation, tool results and work in progress between clients. Use the CLI or a chat plugin to search past decisions or share the exchange that solved a bug.
+**Switch agents or computers without starting over.** Take your conversation, tool results and unfinished work with you. Search chats across coding and office apps to find a decision or share the exchange that fixed a bug.
 
 ## Install
 
-On macOS, Linux or WSL2, use Node.js 22+ and npm. This installs the stable release and configures detected clients.
-
-```sh
-npm install -g agent-capsule@latest && cap setup && cap doctor
-```
-
-Or paste this into your agent’s chat.
+**In chat** · Send your agent this line.
 
 ```text
 Install Agent Capsule using https://github.com/agentcapsule/agent-capsule/blob/main/INSTALL.md
 ```
 
-[Native Windows](docs/USAGE.md#native-windows) requires Node.js 22.13+. The stable release supports chat history. [Build from source](docs/README.md#build-from-source) to transfer sessions directly in PowerShell with this branch. The npm preview is `agent-capsule@next`.
+Approve access when prompted. For repeated use, you can choose **Always allow** for cap or switch the current chat to Auto.
+
+**In a terminal** · Use Node.js 22.13+ and npm. In [Windows PowerShell](docs/USAGE.md#native-windows), use `npm.cmd` and `cap.cmd` throughout.
+
+```sh
+npm install -g agent-capsule@latest
+cap setup
+cap doctor
+```
 
 ## Continue in another client
 
-Fixed a bug in Codex? Hand the session to DeepSeek Harness (DSH) for the regression test. In your project, run the first line, then replace `1` with a completed session’s row number.
+**In chat** · In Codex, ask “Use cap to move this conversation to DeepSeek Harness (DSH),” or in a new chat ask “Use cap to list recent chats in this project.”
+
+**In a terminal** · In your project, run the first line. Replace `1` with a completed session’s number, then run the second line in the same terminal.
 
 <!-- quickstart:begin -->
 ```sh
@@ -46,11 +50,25 @@ Codex, Claude Code, DSH and Pi support two-way transfers. Antigravity can export
 
 [Try a sample with just Codex](docs/USAGE.md#try-a-sample) · [Offline walkthrough without an account](examples/quickstart/README.md) · [Watch a handoff](docs/assets/demos/claude-to-codex-cli.mp4)
 
+## Find a past decision
+
+**In chat** · Ask “Use cap to collect chats on this computer.” You’ll see which coding and office apps were included and how many local office accounts were found. Then ask “Why did we choose a short cache lifetime? Find the original discussion so I can pick it up.”
+
+**In a terminal** · Run these from any folder.
+
+```sh
+cap recall --local
+cap history "cache"
+```
+
+On a desktop, the result includes a [ChatGPT and Gemini link](docs/USAGE.md#import-web-chats). Open it within five minutes to include web chats, or ignore it. [Search across projects](docs/USAGE.md#find-past-chats) · [Search across computers](docs/USAGE.md#search-across-computers)
+
 ## More ways to use Capsule
 
-- **[Change computers](docs/USAGE.md#change-computers).** Pack a session and project files into a `.capsule`. Restore trusted files to a new folder or back up local edits first.
-- **[Search past chats](docs/USAGE.md#search-across-computers).** Run `cap recall --local`, then `cap history "cache"`. [Collect ChatGPT and Gemini chats](docs/USAGE.md#import-web-chats) · [Office chats](docs/OFFICE-RECAP.md). Local messages are stored in plain text. History exports (`.hcapsule`) are unencrypted.
-- **[Share a solution](docs/USAGE.md#share-a-solution).** Select a few exchanges, omit project files and audit the result. Read the messages for private details before sending.
+- **[Change computers](docs/USAGE.md#change-computers).** Pack a session and project files into a `.capsule` and restore it to a new folder.
+- **[Share a solution](docs/USAGE.md#share-a-solution).** Pick a few exchanges and leave out project files.
+
+**Privacy** · Local history and `.hcapsule` exports are unencrypted. Only restore trusted files and review messages for private details before sharing.
 
 ### Your year in review
 
@@ -61,8 +79,6 @@ Try this in a new chat.
 ## Project
 
 [Build and test](docs/README.md#build-from-source) · [Session formats](docs/session-formats/README.md)
-
-After building, `npm pack --ignore-scripts` produces `agent-capsule-1.3.1.tgz` from this checkout.
 
 Independent community project, unaffiliated with the client vendors. [MIT](LICENSE) · [Benchmark data license](benchmark/context-bench/LICENSE) · [Attribution](benchmark/NOTICE.md)
 

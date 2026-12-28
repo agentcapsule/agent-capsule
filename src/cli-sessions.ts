@@ -132,7 +132,16 @@ function sessionRowsTable(entries:{index:number;row:DiscoveredSession}[],candida
 
 export function sessionsText(rows:DiscoveredSession[], options:SessionListOptions, view:Display={}):string {
   if(!rows.length){
-    if(!options.scanLimited)return options.all?'No recent main sessions found across workspaces.':'No recent main sessions found in this workspace.';
+    if(!options.scanLimited){
+      const empty=options.all?'No recent main sessions found across workspaces.':'No recent main sessions found in this workspace.';
+      if(!view.columns)return empty;
+      const hint=options.candidates?.some(isMainSession)
+        ? 'Try a different search or run cap sessions -a without filters.'
+        : options.all
+          ? 'Finish a conversation in a supported client, then run cap sessions -a again.'
+          : 'Run cap sessions -a to look in other projects.';
+      return [...wrap(empty,view.columns),...wrap(hint,view.columns)].join('\n');
+    }
     const count=options.candidates?.length;
     const scope=count?`the ${count} sessions checked`:'the sessions checked';
     return wrap(`No matches among ${scope}. Scan limit reached. Older sessions may be missing. Narrow the search with --dir or --harness.`,view.columns??Infinity).join('\n');

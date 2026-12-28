@@ -19,14 +19,14 @@
 For the 1.4 development branch, use Git, Node.js 24, npm and Bun 1.4.5 on macOS, Linux, WSL2 or native Windows. If you already have a checkout, start at the install step in its root.
 
 ```sh
-git clone --branch next/1.4 https://github.com/agentcapsule/agent-capsule.git
+git clone --branch dev https://github.com/agentcapsule/agent-capsule.git
 cd agent-capsule
 bun install --frozen-lockfile
 bun run build
 bun run check
 ```
 
-The build prepares the [pinned runtimes](../runtime-pins.json) under `.cache/runtimes/` and writes `lib/`. To try the CLI without changing your global installation, run `node lib/bin.cjs --help`. To create a package, run `npm pack --ignore-scripts` (`npm.cmd pack --ignore-scripts` in PowerShell).
+The build prepares the [pinned runtimes](../runtime-pins.json) under `.cache/runtimes/` and writes `lib/`. To try the CLI without changing your global installation, run `node lib/bin.cjs --help`. To create a package, run `npm pack --ignore-scripts` (`npm.cmd pack --ignore-scripts` in PowerShell). The current package is `agent-capsule-1.3.1.tgz`.
 
 On Windows, follow the [PowerShell instructions](../INSTALL.md#native-windows). On macOS or Linux, run the core sandbox tests with `bun run test:sandbox -- "$(command -v bun)" test "$PWD/test/core.test.ts"`. To [link this checkout](../INSTALL.md#test-a-local-checkout) to your CLI and detected clients, run `bun run dev:install`. See [platform checks](../CONTRIBUTING.md#build-on-windows-linux-or-macos) for the full test matrix.
 

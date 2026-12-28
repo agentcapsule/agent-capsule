@@ -632,6 +632,33 @@ test('slow session scans clear feedback before listing and keep machine output c
   expect(progressLine({stage:'scan',count:14},1200,80)).toContain('Scanning sessions · 14 files checked · 1.2s');
 },15000);
 
+test('an empty project points to a working cross-project search only in the terminal',()=>{
+  const f=fixture(),empty=join(f.root,'empty');
+  mkdirSync(empty);
+  const args=['sessions','--dir',empty];
+  const local=f.tty(args);
+  expect(local.status,local.text).toBe(0);
+  expect(local.text).toContain('cap sessions -a');
+  const all=f.tty(['sessions','-a']);
+  expect(all.text).toContain('Review the evidence');
+  const filtered=f.tty(['sessions','-a','--grep','unmatched-term']);
+  expect(filtered.text).toContain('without filters');
+  expect(filtered.text).not.toContain('Finish a conversation');
+  const json=f.tty([...args,'--json']);
+  expect(JSON.parse(json.raw).sessions).toEqual([]);
+  expect(json.raw).not.toContain('cap sessions -a');
+});
+
+test('a missing Codex CLI is explained before the resume command',()=>{
+  const f=fixture();
+  const saved=f.tty(['save','-t','source','-y']);
+  expect(saved.status,saved.text).toBe(0);
+  const run=f.tty(['load','source','--to','codex'],[],{PATH:f.root,CAPSULE_CODEX_BIN:''});
+  expect(run.status,run.text).toBe(0);
+  expect(run.text).toContain('Codex indexing unavailable');
+  expect(run.text).toMatch(/add it to PATH[\s\S]+codex resume/);
+});
+
 test('a slow index wait clears the progress line before results and stays silent in machine mode',()=>{
   const f=fixture(),binary=join(f.root,'slow-index');
   writeFileSync(binary,'#!'+Bun.which('sh')+'\nsleep 0.6\nexit 1\n',{mode:0o755});

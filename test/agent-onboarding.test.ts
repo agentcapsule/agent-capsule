@@ -47,9 +47,47 @@ test('all skill and plugin entry points check local history before refreshing an
   expect(guide).toContain('history "literal phrase" --json');
   expect(guide).toContain('never zip, tar or script a custom archive');
   expect(guide).toContain('recall export --index --json');
-  expect(guide).toContain('recall import "chats.hcapsule" --json');
+  expect(guide).toContain('recall import FILE --json');
+  expect(guide).toContain('请导入这个历史包');
+  expect(guide).not.toContain('recall import "chats.hcapsule"');
+  for(const phrase of ['browser.url','5 分钟','WorkBuddy','QwenWork','DuMate','profileIds','outside the workspace sandbox','BypassSandbox: true','require_escalated','/sandbox','DSH and Pi'])
+    expect(guide).toContain(phrase);
   expect(guide).toContain('Never apply old numbers to a new list');
   expect(guide).not.toContain(' recall --json');
+});
+
+test('Windows setup keeps the npm launcher even when no Skill launcher was created',()=>{
+  const steps=read('INSTALL.md').split('## Native Windows')[1].split('### Move a session')[0];
+  expect(steps).toMatch(/`--prefix`.*Otherwise, run `npm\.cmd prefix -g`/);
+  expect(steps).toContain("& '<prefix>\\cap.cmd'");
+  expect(steps).toContain('cap.cmd setup --json\ncap.cmd doctor --json');
+  expect(steps).toMatch(/`command`.*optional.*`integrations\.launcherPath`.*`false`/);
+});
+
+test('installation alone offers one chat prompt per category in each language',()=>{
+  const report=read('INSTALL.md').split('## 5. Report back')[1].split('\n## ')[0];
+  expect(report).toContain('skip the examples');
+  expect(report).toContain('one per category');
+  const categories=report.split('\n').filter(line=>line.startsWith('- **'));
+  expect(categories).toHaveLength(3);
+  for(const line of categories){
+    const prompts=Array.from(line.matchAll(/“([^”]+)”/g),match=>match[1]);
+    expect(prompts).toHaveLength(2);
+    expect(prompts.some(prompt=>prompt.startsWith('用 cap '))).toBe(true);
+    expect(prompts.some(prompt=>prompt.startsWith('Use cap '))).toBe(true);
+  }
+  const [handoff,pack,history]=categories;
+  expect(handoff).toContain('Save or hand off a coding session');
+  for(const field of ['installed: true','canReceive: true'])expect(handoff).toContain(field);
+  expect(pack).toContain('Change computers or share a solution');
+  expect(pack).toContain('text-only');
+  expect(history).toContain('Collect and review chat history');
+  for(const client of ['Codex','Claude Code','Antigravity','Pi','DSH'])expect(history).toContain(client);
+  expect(report).toContain('without a leading `/cap`');
+  expect(handoff).toContain('用 cap 列出这个项目最近的对话。');
+  expect(handoff).toContain('Use cap to list recent chats in this project.');
+  expect(history).toContain('用 cap 汇总这台电脑上的聊天。');
+  expect(history).toContain('Use cap to collect chats on this computer.');
 });
 
 test('DSH installation guidance uses current-profile tools and gates live bundle replacement',()=>{
@@ -67,7 +105,7 @@ test('DSH installation guidance uses current-profile tools and gates live bundle
   expect(steps).toMatch(/already-installed[\s\S]+explicit approval for replacement[\s\S]+remove_bundle/);
   expect(steps).toContain('pendingBuilds');
   expect(steps).toContain('restart-required');
-  expect(guide).toContain('cap setup --dsh-profile web --json && cap doctor --json');
+  expect(guide).toContain('cap setup --dsh-profile web --json`, then separately `cap doctor --json');
 });
 
 test('Claude Code marketplace and plugin bundle stay aligned with skills/claude',()=>{
@@ -199,18 +237,25 @@ test('skill recipes preserve the requested action and scope when selecting earli
     expect(text).toContain('cap rm <name>');
     expect(text).toContain('cap update --check --json');
     expect(text).toContain('ask the user whether to update');
-    expect(text).toContain('~/.capsule/bin/cap update --yes --expected VERSION && ~/.capsule/bin/cap doctor --json');
+    expect(text).toContain('~/.capsule/bin/cap update --yes --expected VERSION`, then separately `~/.capsule/bin/cap doctor --json');
     expect(text).toContain('Update includes setup');
     expect(text).toContain('syncs integrations to the current CLI version');
     expect(text).toContain('minimumReleaseAge');
     expect(text).toContain('plugin_manager');
     expect(text).toContain('INSTALL.md#manage-the-current-dsh-plugin');
-    expect(text).toContain('~/.capsule/bin/cap setup --json && ~/.capsule/bin/cap doctor --json');
+    expect(text).toContain('~/.capsule/bin/cap setup --json`, then separately `~/.capsule/bin/cap doctor --json');
     expect(text).toContain('更新 cap');
     expect(text).toContain('agent-capsule@next');
     expect(text).toContain('cap image rename');
     expect(text).toContain('--grep');
-    expect(text).toContain('cap save -i');
+    expect(text).not.toMatch(/cap save -i|codex resume|claude --resume| && /);
+    expect(text).toContain('Show the next matches in chat');
+    expect(text).toContain('project sidebar in Codex or DSH');
+    expect(text).toContain('in-chat `/resume`');
+    expect(text).toContain('browser.url');
+    expect(text).toContain('ENOENT');
+    expect(text).toContain('始终允许');
+    expect(text).toContain(path.includes('codex')?'require_escalated':path.includes('claude')?'/sandbox':'BypassSandbox: true');
     expect(text).toContain('verbatim original title');
     expect(text).toContain('Never quote internal rule phrases');
     expect(text).toContain('Desktop');
@@ -228,14 +273,13 @@ test('skill recipes preserve the requested action and scope when selecting earli
   expect(installGuide).toContain('Only report verified clients as ready');
   expect(installGuide).toContain('Installation alone never authorizes reading chats');
   expect(installGuide).toContain('cap history --status --json');
-  expect(windows).toContain('& $setup.command history --status --json');
+  expect(windows).toContain('cap.cmd history --status --json');
   expect(installGuide).toContain('Wait for the user\'s choice');
   expect(installGuide).toContain('Continue the original request without asking the user to repeat it');
-  expect(installGuide).toContain('Save or hand off a coding session');
-  const historyExample=installGuide.split('Collect and review chat history')[1]?.split('\n')[0]??'';
-  for(const client of ['Codex','Claude Code','Antigravity','Pi','DSH'])expect(historyExample).toContain(client);
-  expect(installGuide).toContain('without a leading `/cap`');
-  expect(installGuide).toContain('/cap recall export --index');
+  expect(installGuide).not.toContain('on this computer only');
+  expect(installGuide).not.toMatch(/\/cap (history|recall|sessions)| && /);
+  for(const phrase of ['browser.url','始终允许','require_escalated','BypassSandbox: true','/sandbox','DSH and Pi'])
+    expect(installGuide).toContain(phrase);
   for(const [file,request] of [
     ['README.md','Use cap to look beyond our most recent chats'],
     ['README.zh-CN.md','使用 cap 尽可能回顾这一年来你所认识的我'],
@@ -245,12 +289,11 @@ test('skill recipes preserve the requested action and scope when selecting earli
     expect(example).not.toContain('> /cap\n');
     expect(example).not.toContain('/cap recall');
   }
-  expect(windows).toContain('& $cap setup --skills --json');
-  expect(windows).toContain('& $setup.command recall --help');
+  expect(windows).not.toMatch(/setup --skills|load --help|history-only/);
   expect(installGuide).toContain('check for updates or upgrade an existing installation');
   expect(installGuide).toContain('installed `agent-capsule/package.json`');
   expect(installGuide).toContain('agent-capsule@VERSION');
-  expect(installGuide).toContain('cap setup --json && cap doctor --json');
+  expect(installGuide).toContain('cap setup --json`, then separately `cap doctor --json');
   expect(installGuide).toContain('ask whether to update');
   expect(installGuide).toContain('cap update --check --json');
 });
@@ -361,6 +404,11 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
       expect(source.content).toEqual({chat:'full',paths:'keep',skills:'local'});
       for(const host of ['pi','dsh'] as const){
         const help=chatHelp(host);
+        expect(help).toContain('coding and office chats');
+        for(const flag of ['--web-range','--profile','agentsview','--pick-hosts']){
+          expect(help).not.toContain(flag);
+          expect(chatHelp(host,true)).toContain(flag);
+        }
         for(const word of ['--from','--share','--chat','--skills','--paths','--workspace','--dir','/cap audit'])expect(help).toContain(word);
         expect(help).not.toMatch(/distill|audit-share|\/cap share/);
         expect(await run('save --from picked --share -c calls -s none -p keep -w none --turns 1 -t '+host+' -o '+host+'.capsule',host)).toContain('Saved image '+host);

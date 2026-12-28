@@ -62,6 +62,30 @@ test('doctor checks the bytes of both Skills and both command aliases',()=>{
   }finally{f.close();}
 },15000);
 
+test('installed chat recipes can check client readiness and prepare a Markdown report',()=>{
+  const f=fixture();
+  try{
+    mkdirSync(join(f.env.HOME,'.gemini','antigravity'),{recursive:true});
+    const setup=f.call('setup','--skills');
+    expect(setup.hosts.antigravity.status).toBe('installed');
+    const recipes=setup.installed.filter((path:string)=>path.endsWith('SKILL.md')||path.endsWith('cap.md'));
+    expect(recipes).toHaveLength(5);
+    for(const path of recipes){
+      const text=readFileSync(path,'utf8');
+      expect(text).toContain(' doctor --json`');
+      expect(text).toContain(' doctor --report`');
+      expect(text).not.toMatch(/doctor [^`\n]*(?:--json.*--report|--report.*--json)/);
+    }
+    const run=(flag:string)=>{
+      const result=spawnSync(setup.command,['doctor',flag],{cwd:f.root,env:f.env,encoding:'utf8'});
+      expect(result.status,result.stderr).toBe(0);
+      return result.stdout;
+    };
+    expect(JSON.parse(run('--json')).integrations).toMatchObject({codexSkill:true,claudeSkill:true,antigravitySkill:true});
+    expect(run('--report')).toStartWith('## Capsule diagnostics');
+  }finally{f.close();}
+});
+
 test('explicit Pi setup alone does not establish client presence',()=>{
   const f=fixture();
   try{
@@ -199,7 +223,8 @@ test('setup binds both chat hosts and Codex aliases to an executable even on a G
       expect(codex).toContain(call+' '+verb);
     }
     expect(claude).toContain(call+' save --harness claude');
-    expect(codex).toContain(call+' update --yes --expected VERSION && '+call+' doctor --json');
+    expect(codex).toContain(call+' update --yes --expected VERSION`, then separately `'+call+' doctor --json');
+    expect(codex).not.toContain(' && ');
     for(const file of report.installed.filter((file:string)=>file.endsWith('.md')&&!file.endsWith('README.md'))){
       const target=readFileSync(file,'utf8').match(/\]\(([^)]+recall\/README\.md|recall\/README\.md)\)/)?.[1];
       expect(target).toBeTruthy();
@@ -229,6 +254,35 @@ test('setup binds both chat hosts and Codex aliases to an executable even on a G
     expect(help.status,help.stderr).toBe(0);expect(help.stdout).toContain('save [1|id]');
     expect(JSON.parse(f.setup().stdout)).toMatchObject({command:report.command,installed:[],existing:report.installed});
     expect(existsSync(join(f.env.HOME,'.codex'))).toBe(false);
+  }finally{f.close();}
+});
+
+test('first chat lists project sessions through the installed launcher without a global CLI or history collection',()=>{
+  const f=fixture();
+  try{
+    const pool=join(f.env.CODEX_HOME,'sessions','2025','01','01');
+    mkdirSync(pool,{recursive:true});
+    const project=join(f.root,'project');
+    const seed=spawnSync(process.execPath,[resolve(import.meta.dir,'../examples/quickstart/setup.ts'),f.root],{env:f.env,encoding:'utf8'});
+    expect(seed.status,seed.stderr).toBe(0);
+    const setup=f.call('setup');
+    expect(setup.hosts.codex.status).toBe('installed');
+    const run=(...args:string[])=>{
+      const result=spawnSync(setup.command,[...args,'--json'],{cwd:project,env:f.env,encoding:'utf8'});
+      expect(result.status,result.stderr).toBe(0);
+      return JSON.parse(result.stdout);
+    };
+    expect(run('doctor').integrations.codexSkill).toBe(true);
+    const list=()=>run('sessions','--dir',project).sessions;
+    expect(list()).toEqual([]);
+    const rollout=readFileSync(join(f.root,'rollout.jsonl'),'utf8');
+    writeFileSync(join(pool,'rollout-example.jsonl'),rollout);
+    const sessions=list();
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]).toMatchObject({id:JSON.parse(rollout.split('\n')[0]).payload.id,harness:'codex',status:'ready',index:1});
+    expect(sessions[0].firstMessage).toStartWith('Review the evidence');
+    expect(run('history','--status')).toMatchObject({hasHistory:false,needsRecall:true});
+    expect(existsSync(join(f.env.CAPSULE_HOME,'history'))).toBe(false);
   }finally{f.close();}
 });
 

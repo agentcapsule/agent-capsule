@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
         with:
           node-version: '24'
-      - name: Update the package, plugins, badge and archive examples
+      - name: Update the package, plugins, badge and developer archive example
         id: version
         env:
           BUMP: ${{ inputs.bump }}
@@ -52,13 +52,12 @@ jobs:
             writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
           }
           NODE
-          for doc in README.md README.zh-CN.md; do
-            sed -E "s/agent-capsule-[0-9][0-9A-Za-z.-]*\.tgz/agent-capsule-$version.tgz/g" "$doc" > "$doc.next"
-            mv "$doc.next" "$doc"
-            grep -Fq "agent-capsule-$version.tgz" "$doc"
-          done
+          doc=docs/README.md
+          sed -E "s/agent-capsule-[0-9][0-9A-Za-z.-]*\.tgz/agent-capsule-$version.tgz/g" "$doc" > "$doc.next"
+          mv "$doc.next" "$doc"
+          grep -Fq "agent-capsule-$version.tgz" "$doc"
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -m "chore: set package version to $version" -- package.json docs/assets/readme/package.svg README.md README.zh-CN.md \
+            commit -m "chore: set package version to $version" -- package.json docs/assets/readme/package.svg docs/README.md \
               .claude-plugin/marketplace.json integrations/claude/.claude-plugin/plugin.json integrations/antigravity/plugin.json
           echo "tag=v$version" >> "$GITHUB_OUTPUT"
       - name: Open a version PR
@@ -76,7 +75,7 @@ jobs:
           fi
           git push origin "HEAD:refs/heads/$branch"
           pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f base=main -f head="$branch" \
-            -f title="chore: release $TAG" -f body="Update the package, standalone plugins, badge and archive examples for $TAG." --jq .number)
+            -f title="chore: release $TAG" -f body="Update the package, standalone plugins, badge and developer archive example for $TAG." --jq .number)
           echo "number=$pr" >> "$GITHUB_OUTPUT"
           echo "[Release PR #$pr]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$pr)" >> "$GITHUB_STEP_SUMMARY"
       - name: Check the version commit
