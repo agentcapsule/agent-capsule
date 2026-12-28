@@ -149,11 +149,18 @@ test.if(process.platform==='win32')('Node can rebuild and release a changed seal
   s.publish('main',first,null);
   const result=spawnSync('node',['--input-type=module','-e',`
     import assert from 'node:assert/strict';
-    import {appendFileSync,renameSync} from 'node:fs';
+    import {appendFileSync,renameSync,openSync,closeSync,readFileSync,statSync,fstatSync} from 'node:fs';
     import {join} from 'node:path';
     import {Store} from './lib/index.js';
     const store=new Store(process.argv[1]), seal=join(store.root,'.graph-v1.sqlite');
-    assert.equal(store.fsck().seal.status,'verified');
+    const fields=['dev','ino','size','ctimeNs','mtimeNs','mode'];
+    const marker=readFileSync(join(store.root,'.graph-v1.stamp'),'utf8').split('/');
+    const diff=stat=>fields.filter((key,i)=>marker[i]!==String(stat[key]));
+    const fd=openSync(seal,'r');
+    try {
+      const byPath=diff(statSync(seal,{bigint:true})),byHandle=diff(fstatSync(fd,{bigint:true}));
+      assert.equal(store.fsck().seal.status,'verified',JSON.stringify({byPath,byHandle}));
+    } finally {closeSync(fd);}
     appendFileSync(seal,'changed');
     assert.equal(store.fsck().seal.status,'changed');
     store.validateReachable(store.readRef('main'));
