@@ -484,7 +484,7 @@ export async function captureChat(expected, expand = false, popupId, clock, acti
 // Rendering frameworks keep message metadata in the page world. Only inspect
 // the mounted bubble being read, never a global store, transcript or request.
 // The listener has no extension capabilities and receives no conversation text.
-function messageClock(clock) {
+export function messageClock(clock) {
   const chat = location.origin === "https://chatgpt.com";
   if (!chat && location.origin !== "https://gemini.google.com") return;
   const start = location.pathname;
@@ -746,7 +746,7 @@ export async function listChats(job, expected, openSidebar = false, wanted, mode
     // Some sidebars show no spinner while fetching the next page. Once
     // per scan, leave the bottom and cross the threshold a second time.
     const recheck = !!mode && !rechecked && quiet >= 7 && hasSidebar && (areas.size > 0 || items.size >= 8);
-    if (job && !await chrome.runtime.sendMessage({type:"capsule-sidebar", job, count:items.size,
+    if (job && mode !== "safari" && !await chrome.runtime.sendMessage({type:"capsule-sidebar", job, count:items.size,
       ...(mode ? {sample:{...sample, busy, moved, quiet, recheck, areas:areas.size,
         scroll:[...areas].slice(0,3).map(el=>[Math.round(el.scrollTop),el.clientHeight,el.scrollHeight])}} : {})
     }).catch(() => false)) return;

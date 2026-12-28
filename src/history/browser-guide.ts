@@ -41,8 +41,9 @@ summary{cursor:pointer;color:#146550}#note{padding-top:14px;border-top:1px solid
 <small>${t('Paste it into the address bar. This private link expires in five minutes.','粘贴到地址栏后按回车。此链接仅限本机使用，五分钟后过期。')}</small>
 ${mac && mode!=='diagnose'?'<p>'+t('Only signed in to Safari? Run this command in Terminal.','只在 Safari 登录了？在终端运行以下命令。')+
   '<code>cap recall --safari --harness '+sites.join(',')+(mode?' --web-range '+mode:'')+'</code></p>':''}
-<p>${t('Or download the official ZIP from the site and import it locally with','也可以从网站下载官方导出 ZIP，在本机导入')}
-<code>cap recall import &lt;${t('ZIP file','ZIP 文件')}&gt;</code></p>
+<p>${t('Or download the official ZIP. Run this in your downloads folder with the actual file name.',
+  '也可以下载官方导出 ZIP。在下载目录运行以下命令，把文件名改成实际名称。')}
+<code>cap recall import "export.zip"</code></p>
 </section>
 <section id="install" hidden>
 <ol>

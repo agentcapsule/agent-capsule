@@ -21,7 +21,7 @@ import {prepareLoad} from './operations/load.ts';
 import type {DesktopOptions} from './desktop-restore.ts';
 import {saveSelection,selectedSession} from './operations/save.ts';
 import {commandVerb,capturesCaller,saveUsage} from './command-verbs.ts';
-import {isCancelled,confirmCapture,confirmShare,type Preview} from './cli-confirm.ts';
+import {Cancelled,isCancelled,confirmCapture,confirmShare,type Preview} from './cli-confirm.ts';
 import {CliProgress} from './cli-progress.ts';
 import {resultText} from './cli-result.ts';
 import {progress} from './progress.ts';
@@ -41,6 +41,7 @@ import {chineseUI,webClients,webSource} from './history/web-coverage.ts';
 import {collectionSelection,harnessScope} from './history/harness-scope.ts';
 import {historyReaders} from './history/clients.ts';
 import {browserDirectory,launchBrowser,isWebRange} from './history/browser-launch.ts';
+import {collectSafari,safariReceipt} from './history/safari.ts';
 import {connectBrowser} from './history/browser-setup.ts';
 import {configuredHosts,listedHosts,hostListText,recallScope,recallUsage,numberedUsage} from './history/hosts.ts';
 import {querySessions,sessionsText,selectedSessionsText} from './cli-sessions.ts';
@@ -187,6 +188,24 @@ try {
     if(requested!==undefined && (!isWebRange(requested) ||
         tokens.filter(t=>t.kind==='option' && t.name==='web-range').length!==1))
       throw new CliUsageError('Choose one --web-range since, year or all.');
+    if(values.safari){
+      if(explicit?.native.length || tokens.filter(t=>t.kind==='option' && t.name==='safari').length!==1)
+        throw new CliUsageError('Use cap recall --safari [--harness chatgpt,gemini] [--web-range since|year|all].');
+      if(process.platform!=='darwin' || process.env.SSH_CONNECTION || process.env.SSH_TTY)
+        throw new CliUsageError(chineseUI()?'请在 Mac 桌面上的终端运行 --safari。':'Run --safari in a desktop terminal on the Mac.');
+      const controller=new AbortController();
+      const stop=()=>controller.abort(new Cancelled());
+      process.once('SIGINT',stop);
+      process.once('SIGTERM',stop);
+      const result=await collectSafari(explicit?.web??webClients,requested??'since',{
+        signal:controller.signal,notify:text=>{if(!values.json)process.stderr.write(text+'\n');},
+      }).finally(()=>{
+        process.off('SIGINT',stop);
+        process.off('SIGTERM',stop);
+      });
+      await printOutput(values.json?JSON.stringify(result):safariReceipt(result));
+      process.exit(result.complete?0:1);
+    }
     const scope=recallScope(tokens.filter(t=>t.kind!=='option'||(t.name!=='harness' && t.name!=='web-range')));
     if(!scope)throw new CliUsageError('Usage: cap '+recallUsage+' or cap '+numberedUsage+' [--json]');
     if(scope==='list'){
@@ -317,10 +336,10 @@ try {
         process.exit(0);
       }
       const {directory}=browserDirectory();
-      const steps=chineseUI()?['打开 Chrome、Edge 或 Brave 的扩展管理页。',
+      const steps=chineseUI()?['打开 Chrome、Chromium、Edge 或 Brave 的扩展管理页。',
         '打开「开发者模式」（Edge 中叫「开发人员模式」）。',
         '点击「加载未打包的扩展程序」（Edge 中叫「加载解压缩的扩展」），选择上面的文件夹。',
-        '运行 cap recall 选择来源，浏览器会自动连接。']:['Open the extensions page in Chrome, Edge or Brave.',
+        '运行 cap recall 选择来源，浏览器会自动连接。']:['Open the extensions page in Chrome, Chromium, Edge or Brave.',
         'Turn on Developer mode.',
         'Choose Load unpacked and select the folder above.',
         'Run cap recall to collect selected sources. The browser will connect automatically.'];

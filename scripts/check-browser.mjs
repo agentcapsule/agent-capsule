@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {resolve,join} from 'node:path';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
+import {pageScript,pollScript} from '../src/history/safari-page.js';
 import {crc32} from 'node:zlib';
 
 // One uncompressed synthetic member for the browser file chooser.
@@ -472,6 +473,43 @@ try{
   assert.equal(await permission.evaluate('document.getElementById("run").hidden'),true);
   await send('Target.closeTarget',{targetId:permission.targetId});
   console.log('CLI site choice, first install, background import, shutdown, reload and permission refusal passed');
+  // Run the exact JavaScript sent through Safari Apple Events in a plain
+  // document, with no extension APIs or live accounts. Exercise the async
+  // result handoff, a sidebar transition and both sites' mounted clocks.
+  {
+    for(const client of ['chatgpt','gemini']){
+      const g=client==='gemini',site=g?'https://gemini.google.com':'https://chatgpt.com';
+      const url=site+(g?'/app':'/'),path=g?'/app/ab12':'/c/example';
+      const body=g?'<user-query data-timestamp="1767225600"><div class="query-text">test</div></user-query>':
+        '<div data-message-author-role="user" data-timestamp="1767225600"><div class="markdown">test</div></div>';
+      mock[url]='<nav><a href="'+path+'">Example</a></nav><main></main><script>'+
+        'document.querySelector("a").onclick=e=>{e.preventDefault();history.pushState(null,"",e.target.href);'+
+        'document.querySelector("main").innerHTML='+JSON.stringify(body)+'}</script>';
+      await chat.call('Page.navigate',{url});
+      await waitFor(chat,'!!document.querySelector("main") && !!document.querySelector("nav")');
+      const key=crypto.randomUUID();
+      const task=async(action,target)=>{
+        const taskId=crypto.randomUUID();
+        let answer=await chat.evaluate(pageScript(action,taskId,site,key,target));
+        for(let n=0;n<100 && answer==='pending';n++){
+          await pause(100);
+          answer=await chat.evaluate(pollScript(taskId));
+        }
+        assert.equal(await chat.evaluate(pollScript(taskId)),'changed');
+        return JSON.parse(answer);
+      };
+      const scan=await task('sidebar');
+      assert.equal(scan.reason,'settled');
+      assert.deepEqual(scan.items.map(row=>row.url),[site+path]);
+      assert.equal((await task('navigate',site+path)).opened,true);
+      const result=await task('read',site+path);
+      assert.equal(result.client,client);
+      assert.equal(result.messages[0].postedAt,'2026-01-01T00:00:00.000Z');
+      await chat.evaluate('document.querySelector("main").innerHTML="<div role=alert>Too many requests</div>"');
+      assert.equal((await task('read',site+path)).error,'rateLimited');
+    }
+    console.log('Safari page scripts in offline Chromium: sidebar, navigation, date extraction and pause passed');
+  }
   // A virtual timeline can render a reply before mounting its prompt.
   // Repaint the whole viewport, including a repeated prompt and two
   // distinct bubbles in one turn. A disconnected page must stay a gap.

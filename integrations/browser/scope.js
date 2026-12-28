@@ -8,26 +8,26 @@ export function checkpointKey(client, mode, range) {
   return "capsule.checkpoint.v2." + client + "." + mode + (range === "year" ? ".year" : "");
 }
 
-export function checkpoint(key) {
+export function checkpoint(key, storage) {
   try {
-    const value = JSON.parse(localStorage.getItem(key));
+    const value = JSON.parse((storage || localStorage).getItem(key));
     if (Number.isSafeInteger(value?.at) && Array.isArray(value.hashes) && value.hashes.length &&
         value.hashes.length <= 2000 && value.hashes.every(hash => /^[0-9a-f]{64}$/.test(hash))) return value;
   } catch {}
 }
 
-export function commitCheckpoint(key, point) {
-  if (checkpoint(key)?.at >= point.at || !point.hashes.length) return false;
-  localStorage.setItem(key, JSON.stringify(point));
-  if (checkpoint(key+".partial")?.at <= point.at) localStorage.removeItem(key+".partial");
+export function commitCheckpoint(key, point, storage = localStorage) {
+  if (checkpoint(key, storage)?.at >= point.at || !point.hashes.length) return false;
+  storage.setItem(key, JSON.stringify(point));
+  if (checkpoint(key+".partial", storage)?.at <= point.at) storage.removeItem(key+".partial");
   return true;
 }
 
 // Partial progress never enables the "since" menu or replaces a complete
 // collection. Keep only verified revisions, newest first if storage is tight.
-export function savePartial(key, point) {
-  if (!Object.keys(point.revisions).length || checkpoint(key)?.at >= point.at) return false;
-  const prior = checkpoint(key+".partial");
+export function savePartial(key, point, storage = localStorage) {
+  if (!Object.keys(point.revisions).length || checkpoint(key, storage)?.at >= point.at) return false;
+  const prior = checkpoint(key+".partial", storage);
   if (prior?.at > point.at) return false;
   const revisions = {...point.revisions};
   let count = Object.keys(revisions).length;
@@ -39,7 +39,7 @@ export function savePartial(key, point) {
       count++;
     }
   }
-  localStorage.setItem(key+".partial",JSON.stringify({at:point.at,revisions,hashes:Object.values(revisions)}));
+  storage.setItem(key+".partial",JSON.stringify({at:point.at,revisions,hashes:Object.values(revisions)}));
   return true;
 }
 

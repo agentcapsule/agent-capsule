@@ -98,16 +98,34 @@ cap audit ../lesson.capsule
 
 ### 从浏览器收集
 
-对 Agent 说「用 cap 收集 ChatGPT 和 Gemini 网页端的聊天」，或在终端运行以下命令。
+**在聊天中**，对 Agent 说「用 cap 收集这台电脑上 ChatGPT 和 Gemini 网页端近一年的聊天」。如果只在 Safari 登录，加一句「请用 Safari，运行 `cap recall --safari --web-range year`」。在浏览器里完成登录或验证，不要把密码或验证码发到聊天里。
+
+**在终端中**，运行 `cap recall` 选择网站和范围，或用下面的命令只收集两个网站。
 
 ```sh
 cap recall --harness chatgpt,gemini
 ```
 
-1. 首次收集时，在 Chrome、Edge 或 Brave 中保留引导页，另开标签页访问引导页给出的扩展管理地址。开启开发者模式，按引导加载 `extension` 文件夹。
-2. 授权访问所选网站，按提示登录。保持收集页和工作窗口打开，直到浏览器显示结果。
+**Chrome、Chromium、Edge 和 Brave**。Cap 优先使用支持扩展的默认浏览器。默认浏览器不兼容或启动失败时，Cap 会寻找本机已安装的兼容浏览器。如果链接在 Firefox 或 Safari 中打开，点击「复制本页链接」，粘贴到同一台电脑上的兼容浏览器，也可以直接导入官方 ZIP。
 
-首次收集侧栏可见的会话，以后只保存新增或变化的内容。想选网站或时间范围，运行 `cap recall`。`cap recall --local` 不会打开浏览器。
+1. 保留引导页，另开标签页访问引导页给出的扩展管理地址。打开「开发者模式」（Edge 中叫「开发人员模式」），按提示加载 `extension` 文件夹。
+2. 点击「定位文件夹」或复制路径。Mac 上 Finder 会选中隐藏目录中的文件夹，也可以在文件选择框按 Cmd + Shift + G 粘贴路径。Linux 按 Ctrl + L，Windows 粘贴到地址栏。
+3. 首次使用时允许访问所选网站，按提示登录。保持收集页和工作窗口打开，直到浏览器显示结果。
+
+**Mac 上只用 Safari**。即使装了 Chrome，也可以在 Mac 本机终端指定 Safari。无需安装扩展。
+
+```sh
+cap recall --safari
+cap recall --safari --harness chatgpt --web-range year
+```
+
+第一条收集两个网站，第二条只收 ChatGPT 近一年有日期的消息。任选一条即可。
+
+1. 在 Safari 的「设置 → 高级」勾选「显示网页开发者功能」，然后在菜单栏「开发」勾选「允许来自 Apple 事件的 JavaScript」。勾选一次后会保留，随时可以关闭。
+2. macOS 询问时，允许运行命令的应用控制 Safari。如果之前拒绝过，打开「系统设置 → 隐私与安全性 → 自动化」修改。此权限可以控制网页，只授权给可信应用。
+3. 保持终端和 Safari 新开的收集窗口打开。在该窗口按需登录或完成验证。结束后在终端看结果。用 `cap history --status` 核对，迁移时运行 `cap recall export --harness chatgpt,gemini -o web.hcapsule`。
+
+两种方式都支持 `--web-range since`（默认，首次读取侧栏可见的全部会话，后续收新增或变化的内容）、`year`（仅过去 12 个月有日期的消息）和 `all`（全部重读）。Safari 和扩展分别记录进度，写入同一份本机历史。`cap recall --local` 不会打开浏览器。
 
 **遇到限流时**，Cap 先收集其他网站，等待后自动续收，每站最多重试两次。若需等待超过一小时或重试后仍受限，按提示用相同范围再收集。首次收集量大时，建议用官方 ZIP。
 

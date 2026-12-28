@@ -18,20 +18,28 @@ export function desktopAvailable(){
     (process.platform!=='linux'||!!(process.env.DISPLAY||process.env.WAYLAND_DISPLAY));
 }
 
+function privateDirectory(dir:string){
+  if(!lstatSync(dir,{throwIfNoEntry:false}))mkdirSync(dir,{mode:0o700});
+  const stat=lstatSync(dir);
+  if(!stat.isDirectory() || process.getuid && stat.uid!==process.getuid())throw new Error('Unsafe browser directory.');
+  return dir;
+}
+
+export function browserRoot(home:string){
+  mkdirSync(home,{recursive:true,mode:0o700});
+  const root=privateDirectory(join(home,'browser'));
+  const marker=join(root,'.capsule-browser');
+  if(!lstatSync(marker,{throwIfNoEntry:false}))writeFileSync(marker,'',{flag:'wx',mode:0o600});
+  return root;
+}
+
 // The unpacked extension needs a stable location across upgrades. A local
 // public manifest identity keeps its ID independent of drive and path syntax.
 // The private half is never saved. No browser profile is opened by Cap.
 export function browserDirectory(home=capsuleHome()){
   const source=join(packageRoot,'integrations','browser');
-  const directory=join(home,'browser','extension');
-  mkdirSync(home,{recursive:true,mode:0o700});
-  for(const dir of [join(home,'browser'),directory,join(directory,'requests')]){
-    if(!lstatSync(dir,{throwIfNoEntry:false}))mkdirSync(dir,{mode:0o700});
-    const stat=lstatSync(dir);
-    if(!stat.isDirectory() || process.getuid && stat.uid!==process.getuid())throw new Error('Unsafe browser directory.');
-  }
-  const marker=join(home,'browser','.capsule-browser');
-  if(!lstatSync(marker,{throwIfNoEntry:false}))writeFileSync(marker,'',{flag:'wx',mode:0o600});
+  const directory=privateDirectory(join(browserRoot(home),'extension'));
+  privateDirectory(join(directory,'requests'));
   const manifest=JSON.parse(readFileSync(join(source,'manifest.json'),'utf8'));
   const file=join(directory,'manifest.json');
   const previous=read(file);
