@@ -36,13 +36,13 @@ const flags:Record<string,string[]>={
   push:['to','install-remote',...transfer],
   pull:['from','install-remote',...transfer],
   serve:['host','port','store'],
-  inspect:['store'],
+  inspect:['store','preview-turns','turns'],
   diff:['store'],
   sync:['to','from','watch','interval',...transfer],
   'audit':['deny-terms','store'],
   fork:['ref','store'],
   doctor:['store','report','log','limit'],
-  plan:[...files,'dir','estimate-cas','large-file-bytes','store'],
+  plan:[...files,'dir','harness','turns','skills','paths','estimate-cas','large-file-bytes','store'],
   rebuild:['recovery','sandbox'],
   store:['store'],
 };
@@ -90,6 +90,7 @@ function cliOptions(){
   for(const key of numberedFlags)options[key]={type:'string'};
   options.index={type:'boolean'};
   options.status={type:'boolean'};
+  options['preview-turns']={type:'boolean'};
   for(const key of lookupStrings)options[key]={type:'string'};
   options.include={type:'string',multiple:true,short:'I'};
   options.exclude={type:'string',multiple:true,short:'X'};

@@ -197,6 +197,45 @@ function* numbered(rows:Iterable<RecordValue>){
   }
 }
 
+export interface TurnPreview {
+  turn:number;
+  question:string;
+  answered:boolean;
+  toolCalls:number;
+  toolResults:number;
+}
+
+// Use the projection's authored branch and numbering. Never collect tool
+// arguments, outputs, assistant text or hidden context in the preview.
+export function previewTurns(store:Store,image:Image,snippet:(text:string)=>string,
+  {turns,leaf,collectionMember=false}:{turns?:string;leaf?:string;collectionMember?:boolean}={}){
+  const ranges=turnSelection(turns);
+  return withTrajectory(db=>{
+    const previews:TurnPreview[]=[];
+    let current:TurnPreview|undefined,total=0;
+    for(const {turn,row} of numbered(sourceMessages(store,image,db,leaf))){
+      if(row.role==='user'){
+        total=turn;
+        current=undefined;
+        if(ranges.length && !ranges.some(({first,last})=>turn>=first&&turn<=last))continue;
+        const text=reduceMessage(row,'text')?.content as RecordValue[]|undefined;
+        const question=text?snippet(text.map(block=>block.text).join(' ')):'[non-text input]';
+        current={turn,question,answered:false,toolCalls:0,toolResults:0};
+        previews.push(current);
+      }else if(current && row.role==='assistant'){
+        const calls=Array.isArray(row.content)?(row.content as RecordValue[]).filter(block=>block?.type==='toolCall').length:0;
+        current.toolCalls+=calls;
+        current.answered=!calls && !!reduceMessage(row,'text');
+      }else if(current && row.role==='toolResult'){
+        current.toolResults++;
+        current.answered=false;
+      }else if(current && row.role==='abortedCodexTurn')current.answered=false;
+    }
+    if(!collectionMember && ranges.some(range=>range.last>total))throw new Error('Turn selection lies outside the session');
+    return previews;
+  });
+}
+
 export function selectedChat(store:Store,source:string,image:Image,options:ProjectionOptions,db:DatabaseSync) {
   const depth=options.content?.chat;
   const workspace=depth?image.cwd:portableWorkspace;
@@ -355,6 +394,7 @@ export function* selectedMessages(messages:Iterable<RecordValue>,turns?:string){
     if(row.role==='user')turn++;
     if(ranges.some(({first,last})=>turn>=first&&turn<=last))yield row;
   }
+  if(ranges.some(range=>range.last>turn))throw new Error('Turn selection lies outside the session');
 }
 
 function sourceMessages(store:Store,image:SessionSnapshot,db:DatabaseSync,leaf?:string){

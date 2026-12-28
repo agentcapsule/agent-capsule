@@ -13,7 +13,7 @@ import {validProjectId} from './harnesses/t3code/claim.ts';
 import {cliVerb,parseCliArgs,validateFlags,CliUsageError} from './cli-args.ts';
 import { join, resolve } from 'node:path';
 import {homedir} from 'node:os';
-import {selectMembers,chooseReceiver,selectMany,customizeCapture,selectCliSession,browseSessionsInteractive} from './cli-selection.ts';
+import {selectMembers,chooseReceiver,selectMany,customizeCapture,selectCliSession,browseSessionsInteractive,previewUsedPaths,pickTurns} from './cli-selection.ts';
 import {selectRecallSources,guideWebImport,webRangeLabel} from './cli-recall.ts';
 import {interactiveRecall} from './cli-recall-progress.ts';
 import {hasStoredRef} from './load-source.ts';
@@ -70,7 +70,7 @@ import {defaultAttachDestination,type ConflictAction} from './attach.ts';
 import {deriveWithReview,type ShareReview} from './share-review.ts';
 import {stamp,assertStamp} from './session-io.ts';
 import {saveSettings,defaultWorkspaceMode} from './save-options.ts';
-import {inspectImage,diffImages} from './inspect.ts';
+import {inspectImage,diffImages,turnSummaries} from './inspect.ts';
 import {auditShare,readDenyTerms} from './share-audit.ts';
 import {inspectArchive} from './operations/inspect.ts';
 import {preflightExternal} from './external-services.ts';
@@ -289,7 +289,7 @@ try {
   const project = () => {
     // A chat may be rooted in a subdirectory of a larger checkout. Verify
     // its caller against that directory even when a parent has project markers.
-    if(command==='save' && !selfCapture && optional('dir'))return sessionSearchRoot(optional('dir')!);
+    if((command==='save'||command==='plan') && !selfCapture && optional('dir'))return sessionSearchRoot(optional('dir')!);
     const found = resolveWorkspace(optional('dir')??(selfCapture?'.':undefined));
     if (found.ascended && !values.json) console.error('Using project root ' + displayText(found.workspace));
     return found.workspace;
@@ -363,9 +363,10 @@ try {
     rememberCliRecent(shown);
     feedback?.stop();
     const multiProject=all||targets.length>1;
+    const listOptions={all:multiProject,candidates,total,truncated,scanLimited,filtered:!!values.grep||!!harnessFilter};
     if(values.pick){
       if(!shown.some(row=>!row.skipped)){
-        await printOutput(sessionsText(shown,{all:multiProject,candidates,total,truncated,scanLimited},out));
+        await printOutput(sessionsText(shown,listOptions,out));
         process.exit(0);
       }
       const {filtered,selected}=await browseSessionsInteractive(shown,err);
@@ -376,7 +377,7 @@ try {
     }
     if(values.json)await printOutput(JSON.stringify({workspace:all?undefined:targets.length===1?targets[0]:targets,workspaces:targets,all,limit,includeInternal,total,truncated,scanLimited,
       sessions:shown.map((row,index)=>({...row,index:index+1,status:row.skipped?'skipped':'ready'}))},null,2));
-    else await printOutput(sessionsText(shown,{all:multiProject,candidates,total,truncated,scanLimited},out));
+    else await printOutput(sessionsText(shown,listOptions,out));
     process.exit(0);
   }
   const image = () => { if (!argument) throw new CliUsageError('Image or ref is required'); return argument; };
@@ -407,13 +408,30 @@ try {
     process.exit(0);
   }
   if (command === 'plan') {
-    await printOutput(report(planWorkspace({ ...capturePolicy, content:mode?settings.content:undefined, workspaceMode:mode, include, exclude, workspace: project(), resources: optional('resources'),
+    if(positionals.length>2 || argument==='')throw new CliUsageError('Usage: cap plan [1|id] [options]');
+    const selected=argument || mode==='used' || values.harness || values.turns!==undefined?
+      await selectCliSession({workspace:project(),constrainWorkspace:!!values.dir,harness:harness('harness'),selector:argument}):undefined;
+    if(selected?.workspaceMissing || selected?.record?.historyOnly)
+      throw new CliUsageError('This session has no project directory to preview. Save its history with -w none.');
+    const workspace=selected?.workspace??project();
+    const preferred=mode??defaultWorkspaceMode(workspace);
+    const workspaceMode=!selected && !mode && preferred==='used'?'full':preferred;
+    if(values.turns!==undefined && workspaceMode!=='used')throw new CliUsageError('Use --turns with -w used to preview tool references.');
+    const content=workspaceMode==='full' && !values.skills && !values.paths?undefined:settings.content;
+    const used=selected && workspaceMode==='used'?previewUsedPaths([{...selectedSession(selected),content,workspaceMode}]):[];
+    const plan=planWorkspace({ ...capturePolicy,content,workspaceMode,include:used.length?[...include??[],...used]:include,exclude,workspace,
+      selectedSession:selected?{id:selected.id,harness:selected.harness}:undefined,resources: optional('resources'),
       estimateCAS:!!values['estimate-cas'],store:resolveStorePath(optional('store')),statCache,
-      ...(optional('large-file-bytes') ? {largeFileBytes: Number(optional('large-file-bytes'))} : {}) }),render.planText));
+      ...(optional('large-file-bytes') ? {largeFileBytes: Number(optional('large-file-bytes'))} : {}) });
+    if(selected)assertSessionUnchanged(selected);
+    await printOutput(report(plan,render.planText));
     process.exit(0);
   }
+  const inspectOptions={previewTurns:!!values['preview-turns'],turns:optional('turns')};
+  if(command==='inspect' && values.turns!==undefined && !inspectOptions.previewTurns)
+    throw new CliUsageError('Use --preview-turns with --turns to show question snippets.');
   if((command==='audit'||command==='inspect') && argument){
-    const result=await inspectArchive(command,argument,shareOptions,optional('store')?new Store(required('store')):undefined);
+    const result=await inspectArchive(command,argument,shareOptions,optional('store')?new Store(required('store')):undefined,inspectOptions);
     if(result){
       await printOutput('passed' in result?report(result,render.auditText):report(result,render.inspectText));
       process.exit('passed' in result && !result.passed?1:0);
@@ -680,6 +698,8 @@ try {
       const base=optional('base');
       if(positionals.length>2 || argument==='')throw new CliUsageError(saveUsage());
       if(base!==undefined && !output)throw new CliUsageError('--base requires -o/--out');
+      if(values.turns==='pick' && (!values.from || !values.share || !interactive))
+        throw new CliUsageError('Use cap save --from <image> --share --turns pick in an interactive terminal, or pass --turns 1,3-5.');
       const review=(sessions:SaveOptions[]=[])=>{
         if(!confirm||sessions.length&&!settings.share)return;
         const verify=sessions.map(item=>{
@@ -706,6 +726,11 @@ try {
           throw new CliUsageError('Choose --from <image> or a live session');
         const from=required('from'),root=store.resolve(from);
         const original=store.image(store.collection(root)?.members[0].image??root);
+        if(values.turns==='pick'){
+          if(store.collection(root))throw new CliUsageError('Choose one image for interactive turn selection.');
+          const previews=turnSummaries(store,original,{leaf:optional('leaf')});
+          settings.content.turns=await prompt(()=>pickTurns(previews));
+        }
         if(original.harness==='pi-roam'){
           if(!values.chat)settings.content.chat='text';
           if(original.workspaceMode==='none' && !original.resources){
@@ -740,8 +765,8 @@ try {
         if(rows.some(row=>row.workspace!==rows[0].workspace))throw new CliUsageError('Choose sessions from one workspace per collection');
       }
       const options=await capture(undefined,rows.length?undefined:source,rows[0]).catch(error=>{
-        if(source!==undefined && error instanceof Error && error.message==='No session matches selection')
-          throw new CliUsageError(error.message+'. '+saveUsage());
+        if(source!==undefined && !values.ref && error instanceof Error && error.message.startsWith('No session matches selection'))
+          throw new CliUsageError(error.message+' '+saveUsage());
         throw error;
       });
       const sessions=[options];
@@ -933,7 +958,7 @@ try {
       }
       break;
     }
-    case 'inspect': rendered=report(inspectImage(store,image()),render.inspectText);break;
+    case 'inspect': rendered=report(inspectImage(store,image(),inspectOptions),render.inspectText);break;
     case 'diff':
       if(!positionals[2])throw new CliUsageError('Two image selectors are required');
       rendered=report(diffImages(store,image(),positionals[2]),render.diffText);

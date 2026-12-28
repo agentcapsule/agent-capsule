@@ -3,6 +3,7 @@ import {projectSelection,deltaInventory,skillsOnly,workspaceFilter,type Workspac
 import { planTree, snapshotTree, workspaceGit } from './tree.ts';
 import {canonical} from './object-format.ts';
 import {Store} from './store.ts';
+import {previewGit} from './git-state.ts';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { withSourceStatCache, type StatCacheStats } from './stat-cache.ts';
@@ -19,6 +20,7 @@ export interface PlanOptions {
   includeEphemeral?:boolean;
   workspace: string;
   workspaceMode?:WorkspaceMode;
+  selectedSession?:{id:string;harness:string};
   include?:string[];
   exclude?:string[];
   resources?: string;
@@ -33,6 +35,10 @@ export function planWorkspace(options: PlanOptions) {
   const largeFileBytes = options.largeFileBytes ?? 64 * 1024 * 1024;
   if (!Number.isSafeInteger(largeFileBytes) || largeFileBytes < 1) throw new Error('largeFileBytes must be a positive safe integer');
   const mode=options.workspaceMode??'full';
+  const notice=options.selectedSession?undefined:
+    mode==='full'?'Full directory inventory. Tool references were not evaluated. Use cap plan 1 to preview a listed session.':
+    mode==='used'?'No session selected. Tool references were not evaluated. Use cap plan 1 -w used in the terminal.':undefined;
+  const git=mode==='git'?previewGit(options.workspace,options):undefined;
   const inventory=mode==='git'?deltaInventory(options.workspace,options.includeEphemeral):undefined;
   const filter=workspaceFilter(mode,options.include,options.exclude,inventory,!!options.content);
   const include=mode!=='full'||options.exclude?.length?filter:undefined;
@@ -73,7 +79,9 @@ export function planWorkspace(options: PlanOptions) {
   }
   return {
     version: 1, operation: 'workspace-preflight', payloadContentReads: options.estimateCAS?'streamed-scan':0, objectWrites: 0,
-    workspaceMode:mode, selectionInputs: 'Filesystem metadata and Git index/ignore rules',
+    workspaceMode:mode, ...(git?{git}:{}), ...(options.selectedSession?{session:options.selectedSession}:{}),
+    ...(notice?{notice}:{}),
+    selectionInputs: 'Filesystem metadata and Git index/ignore rules'+(mode==='used' && options.selectedSession?' and session tool references':''),
     largeFileBytes,
     byteScope: 'Selected workspace/resource logical file bytes; Git metadata and native session objects are captured separately',
     captureFileIO: 'Capture/restore stream payloads; CDC chunks are bounded at 4MiB. Review policy declarations before saving.',

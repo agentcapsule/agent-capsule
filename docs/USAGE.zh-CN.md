@@ -60,11 +60,14 @@ cap.cmd load .\handoff.capsule codex --into .\restored
 
 ### 其他打开方式与选项
 
+- **先看保存范围。** 在列出会话的目录运行 `cap plan 1`，用与保存相同的默认模式预览第 1 条会话。用 `cap plan 1 -w used --turns 1,3-5` 查看指定轮次引用的文件。Git 模式单独列出恢复所需的基准，工作区文件数不含已跟踪文件的补丁。
 - **不带文件和 Skill。** 用 `cap save 1 -w none -s none -o ../chat.capsule`。对话里仍可能有私密的工具输出。只想把几轮问答交给同事时，参阅[分享指南](WORKFLOW-SHARING.md)。
 - **挂载到已有项目。** 只加载可信文件，先用 `cap inspect ./team.capsule` 查看内容。在目标项目中运行 `cap load ./team.capsule --attach . --to pi`，遇到同名文件冲突默认中止。
 - **在聊天框打开文件。** 在 `1.3.1-dev.2` 和 `next/1.4` 中输入 `/cap load `，在 DSH 桌面版点「＋ → 文件」或在 Pi 用 `@` 补全选取文件，再加 `--into ./team-copy` 恢复到新目录。
 
 ## 分享解决方案
+
+若已有本地镜像 `handoff`，运行 `cap inspect handoff --preview-turns` 查看问题片段、回答状态和工具调用及结果数量。加 `--turns 1,3-5` 仅列出这些轮次的片段。请在私人终端查看。用 `cap save --from handoff --share --turns pick -s none -t lesson` 从单个镜像交互选择，空格勾选，回车确认。脚本可把 `pick` 换成具体轮号。
 
 先在项目目录用 `cap sessions` 核对编号。下面只分享第 1 条会话中第一轮问答的文字，去掉项目文件、规则和 Skill。
 

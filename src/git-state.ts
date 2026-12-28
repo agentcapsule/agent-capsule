@@ -31,7 +31,7 @@ function branchRef(git:ReturnType<typeof repository>){
   return optional(git,'symbolic-ref','-q','HEAD');
 }
 
-export function captureGitState(store:Store,cwd:string,report:Image['redactions'],exclude:string[]=[],requireHead=false){
+function gitContext(cwd:string,requireHead:boolean){
   const layout=workspaceGit(cwd);
   if(!layout || layout.root!==realpathSync(cwd))throw new Error('Git mode needs a repository root. Use -w used or -w all.');
   const policy=loadPolicy(cwd);
@@ -55,6 +55,25 @@ export function captureGitState(store:Store,cwd:string,report:Image['redactions'
     .filter((url):url is string=>!!url && url.length<=2048))].slice(0,8);
   const state:GitState={head,branch,base,format,origins,
     basis:common?(upstream?'upstream':'remote-default'):head?'head':'unborn'};
+  return {state,policy,git,layout};
+}
+
+export function gitRequirement(state:GitState){
+  const {base,basis,origins}=state;
+  const warning=base && origins?.length===0?
+    'No fetch source for this Git base. Restore into a clean clone containing the commit, or save with -w all for offline use.':undefined;
+  return {base,basis,warning};
+}
+
+export function previewGit(cwd:string,options:{exclude?:string[];content?:{skills:string;paths:string}}){
+  const {content,exclude}=options;
+  const requireHead=!!content && (!!exclude?.length || content.skills==='none' || content.paths!=='keep');
+  return gitRequirement(gitContext(cwd,requireHead).state);
+}
+
+export function captureGitState(store:Store,cwd:string,report:Image['redactions'],exclude:string[]=[],requireHead=false){
+  const {state,policy,git,layout}=gitContext(cwd,requireHead);
+  const {head,branch,base,format}=state;
   const temp=mkdtempSync(join(tmpdir(),'capsule-git-'));
   try{
     const data=join(temp,'data'),scratch=join(temp,'scratch');

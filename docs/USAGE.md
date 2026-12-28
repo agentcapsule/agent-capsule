@@ -60,11 +60,14 @@ Follow the printed PowerShell command to resume. Transfers require no WSL2 or sa
 
 ### Other ways to save and open a session
 
+- **Preview a save.** Run `cap plan 1` in the directory where you listed sessions to use the save defaults for row 1. Use `cap plan 1 -w used --turns 1,3-5` to check files referenced in selected turns. Git mode shows the required base separately. The workspace file count excludes tracked patches.
 - **Leave files and skills behind.** Use `cap save 1 -w none -s none -o ../chat.capsule`. The conversation can still contain private tool results. To pass on selected exchanges, follow the [sharing guide](WORKFLOW-SHARING.md).
 - **Attach to an existing project.** Only load trusted files. Check `cap inspect ./team.capsule` first. In the destination project, `cap load ./team.capsule --attach . --to pi` stops on file conflicts by default.
 - **Open a file in chat.** In `1.3.1-dev.2` and `next/1.4`, type `/cap load `, select the file with **+ → File** in DSH Desktop or `@` completion in Pi, then add `--into ./team-copy` for a new folder.
 
 ## Share a solution
+
+For a saved image, run `cap inspect handoff --preview-turns` in a private terminal to see short questions, reply status and tool counts. Add `--turns 1,3-5` to show snippets only for those turns. To choose from a single image, run `cap save --from handoff --share --turns pick -s none -t lesson`. Press Space to select and Enter to confirm. In scripts, replace `pick` with turn numbers.
 
 Check the session number with `cap sessions`. This example keeps only the first exchange from session 1 and omits project files, rules and skills.
 

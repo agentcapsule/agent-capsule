@@ -6,6 +6,7 @@ import {dirname,join} from 'node:path';
 import {Store,load,saveCapture,type Capture} from '../src/index.ts';
 import {restoreTree} from '../src/tree.ts';
 import {treePaths} from '../src/inspect.ts';
+import {closeGraphSeal} from '../src/graph-seal.ts';
 import {createBundle,unbundle} from '../src/bundle.ts';
 import {planWorkspace} from '../src/plan.ts';
 import {desktopRestore} from '../src/desktop-restore.ts';
@@ -25,6 +26,10 @@ function fixture(){
       if(value===undefined)delete process.env[key];
       else process.env[key]=value;
     }
+    closeGraphSeal(join(root,'store'));
+    closeGraphSeal(join(root,'receiver'));
+    // A rewritten graph can still have an evicted SQLite reader pending GC.
+    if(process.platform==='win32')Bun.gc(true);
     rmSync(root,{force:true,recursive:true});
   });
   mkdirSync(home);

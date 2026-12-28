@@ -122,6 +122,17 @@ for(const harness of ['pi','dsh'] as const)test(harness+' chat separates attachm
   }finally{release();f.close();}
 },15000);
 
+for(const harness of ['pi','dsh'] as const)test(harness+' chat directs session-based plans to the CLI',async()=>{
+  const f=fixture();
+  try{
+    await expect(chatCommand('plan -w used --store ../store',{
+      harness,id:'test',cwd:f.target,session:'',selections:new ChatSelections(),help:'help',activeTools:async()=>[],
+      capture:async()=>{throw new Error('Unexpected current chat capture');},
+      activate:async()=>{throw new Error('Unexpected restore');},
+    })).rejects.toThrow('cap plan 1 -w used');
+  }finally{f.close();}
+});
+
 test('chat accepts the Doubao selector for history only',async()=>{
   const f=fixture(),release=retainHostIO();
   try{
