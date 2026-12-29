@@ -8,7 +8,7 @@ import type {WebFileClient} from './clients.ts';
 export type {WebClient} from './clients.ts';
 export const chatFile=/^conversations(?:[-_]?\d+)?\.json$/i;
 // Only direct JSON children are candidates. The format is still checked
-// against a DeepSeek message mapping before any content is indexed.
+// for a DeepSeek message list or mapping before any content is indexed.
 export const deepseekFile=(folder:string|undefined,name:string)=>
   folder==='chat_sessions' && /^[^.].*\.json$/i.test(name);
 // A split export has one entry per conversation, not one per batch.

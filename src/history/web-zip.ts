@@ -6,7 +6,7 @@ import type {WebFileClient} from './clients.ts';
 import type {Session} from './read.ts';
 
 const invalid=()=>new Error('Invalid, encrypted, oversized or incomplete web ZIP. No changes imported.');
-const missing=()=>new Error('No matching chats. Choose a ChatGPT or DeepSeek conversations.json ZIP or Google Takeout with My Activity → Gemini Apps.');
+const missing=()=>new Error('No matching chats. Choose a DeepSeek ZIP with chat_sessions/ or conversations.json, a ChatGPT conversations.json ZIP, or Google Takeout with My Activity → Gemini Apps.');
 type Part={entry:Entry;client:'conversations'|'gemini'|'deepseek';html:boolean};
 
 function part(entry:Entry):Part|undefined{

@@ -8,6 +8,10 @@ export {webClients};
 export const webZipSources:Record<WebFileClient,string>={
   chatgpt:'https://chatgpt.com/#settings/DataControls',gemini:'https://takeout.google.com/',deepseek:'https://chat.deepseek.com/',
 };
+export function deepseekExportSteps(zh:boolean){
+  return zh?'点左下角头像 → 系统设置 → 数据管理。在「导出所有历史对话」一栏点「导出」，稍等片刻，按钮变成「下载」后点它保存 ZIP。已有「下载」按钮时可直接点击。':
+    'Click your avatar at the bottom left, then open System Settings → Data Management. Under Export all conversations, click Export. Wait for the button to change to Download, then click it to save the ZIP. If Download is already available, click it directly.';
+}
 export const webSource=(site:WebHistoryClient,chinese=chineseUI())=>webNames[site]+(chinese?'（网页端）':' (Web)');
 export type WebCoverage=Partial<Record<WebHistoryClient,{
   sessions:number;messages:number;dated:number;undated:number;partial:number;promptOnly:number;singleTurn:number;
@@ -76,18 +80,22 @@ export function webImportHint(command:string,web:WebCoverage){
   if(!missing.length)return '';
   if(command==='/cap'){
     const names=missing.map(site=>webNames[site]).join(' / ');
-    const link=missing.includes('deepseek')?' '+webZipSources.deepseek:'';
+    const link=missing.includes('deepseek')?'\nDeepSeek · '+webZipSources.deepseek+' '+deepseekExportSteps(zh):'';
     return (zh?'还可导入 '+names+' 的网页记录。把官方 ZIP 的本机路径或附件发到这里即可，也可以稍后再加。':
       'You can also add '+names+' web chats. Share the official ZIP’s local path or attach it here, now or later.')+link;
   }
   const tips=[
     !web.chatgpt?.first && '  ChatGPT → Settings → Data Controls → Export Data (conversations.json)',
-    !web.deepseek?.first && '  DeepSeek (Web) → '+webZipSources.deepseek+' → Export chat data (ZIP)',
+    !web.deepseek?.first && '  DeepSeek (Web) · '+webZipSources.deepseek+' '+deepseekExportSteps(false),
     !web.gemini?.first && '  Gemini → Google Takeout → My Activity → Gemini Apps (MyActivity.html or MyActivity.json for prompts only)',
   ].filter(Boolean);
   if(zh){
-    const sources=[!web.chatgpt?.first && 'ChatGPT 数据控制',!web.gemini?.first && 'Google Takeout（Gemini）',!web.deepseek?.first && 'DeepSeek 网页版（'+webZipSources.deepseek+'）'].filter(Boolean);
-    return sources.length?'如需带日期的网页聊天，请从 '+sources.join('、')+' 下载官方 ZIP，运行 '+command+' recall import "export.zip"。':'';
+    const sources=[!web.chatgpt?.first && 'ChatGPT 数据控制',!web.gemini?.first && 'Google Takeout（Gemini）'].filter(Boolean);
+    return [
+      sources.length>0 && '可从 '+sources.join('、')+' 下载官方 ZIP。',
+      !web.deepseek?.first && 'DeepSeek 网页版 · '+webZipSources.deepseek+' '+deepseekExportSteps(true),
+      '无需解压，运行 '+command+' recall import "export.zip" 即可导入。',
+    ].filter(Boolean).join('\n');
   }
   return tips.length?[
     'Optional · Add dated web chats on the device where you want to search.',

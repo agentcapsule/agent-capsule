@@ -595,6 +595,8 @@ test.skipIf(process.platform!=='linux')('desktop local scans leave a live five-m
       expect(page).toContain('Copy this link');
       expect(page).toContain('href="https://chat.deepseek.com/"');
       expect(page).toContain('local ZIP path');
+      expect(page).toContain('Data Management');
+      expect(page).toContain('button to change to Download');
       expect(page).toContain('Chrome / Chromium / Edge / Brave');
       expect(page).toContain('Return to your chat');
       expect(page).not.toContain('cap recall');

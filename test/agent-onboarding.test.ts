@@ -65,6 +65,8 @@ test('all skill and plugin entry points check local history before refreshing an
   expect(guide).toContain('web.chatgpt');
   expect(guide).toContain('web.gemini');
   expect(guide).toContain('web.deepseek');
+  for(const label of ['系统设置','数据管理','导出所有历史对话','导出','下载'])
+    expect(guide).toContain(label);
   expect(guide).toContain('webZipSources');
   expect(guide).toContain('recall import "deepseek.zip" --harness deepseek --json');
   expect(guide).toContain('without repeating the source selection or machine scan');

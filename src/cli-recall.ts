@@ -12,7 +12,7 @@ import {harnessCatalog} from './harnesses/catalog.ts';
 import {desktopAvailable,webRanges,isWebRange,type WebRange} from './history/browser-launch.ts';
 import {historyStatus} from './history/status.ts';
 import {importHistory,transferText} from './history/transfer.ts';
-import {chineseUI as zh,webZipSources as sites,webClients,webNames,webSource,type WebCoverage} from './history/web-coverage.ts';
+import {chineseUI as zh,deepseekExportSteps,webZipSources as sites,webClients,webNames,webSource,type WebCoverage} from './history/web-coverage.ts';
 import {rowNumbers} from './row-numbers.ts';
 
 export function recallChoices(hosts:string[],web:WebCoverage,chinese=zh(),desktop=desktopAvailable()){
@@ -204,8 +204,7 @@ export async function guideWebImport(client:WebFileClient){
   const remote=!desktopAvailable();
   output.write('\n'+webNames[client]+' · '+sites[client]+'\n');
   output.write((chinese?'如需登录，请在官网完成。':'If asked, sign in on the official site. ')+
-    (client==='deepseek'?(chinese?'在 DeepSeek 网页版申请导出聊天数据，下载 ZIP，无需解压。':
-      'Request a chat data export on DeepSeek Web and download the ZIP. Leave it packed.'):
+    (client==='deepseek'?deepseekExportSteps(chinese):
     chat?(chinese?'设置 → 数据控制 → 导出数据，从邮件下载 ZIP。':'Settings → Data Controls → Export Data. Download the ZIP from your email.'):
       (chinese?'取消全选 → 我的活动 → Gemini 应用 → 创建导出，下载 ZIP。':'Deselect all → My Activity → Gemini Apps → Create export. Download the ZIP.'))+'\n');
   if(remote)output.write(chinese?'当前没有本机桌面，文件需要在运行 Cap 的机器上。\n':

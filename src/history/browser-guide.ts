@@ -1,6 +1,6 @@
 import {launch} from './browser-opener.ts';
 import {dirname} from 'node:path';
-import {chineseUI,webSource,webZipSources} from './web-coverage.ts';
+import {chineseUI,deepseekExportSteps,webSource,webZipSources} from './web-coverage.ts';
 import type {WebClient} from './web.ts';
 
 // Reveal only the prepared folder. The browser never supplies a command or path.
@@ -52,8 +52,7 @@ button:disabled{opacity:.6}small{display:block;color:#42665e;margin-top:12px}
 <h1 id="state" role="status">${t('Connecting to the extension…','正在连接浏览器扩展…')}</h1>
 ${mode==='standby'?`<details class="method">
 <summary>${t('Import a ZIP instead · DeepSeek, ChatGPT or Gemini','用 ZIP 导入网页聊天 · DeepSeek、ChatGPT 或 Gemini')}</summary>
-<p><a href="${webZipSources.deepseek}" target="_blank" rel="noopener noreferrer">DeepSeek</a> · ${t('Request a chat data export and download the ZIP. No extension needed.',
-'在网页版申请导出聊天数据，下载 ZIP，无需安装扩展。')}</p>
+<p><a href="${webZipSources.deepseek}" target="_blank" rel="noopener noreferrer">DeepSeek</a> · ${deepseekExportSteps(zh)}</p>
 <p>${t('Return to this chat with the local ZIP path or attach the ZIP. You can continue now and add it later.',
 '回到当前对话，发来 ZIP 的本机路径或附件即可继续。已有记录会保留，也可以稍后再加。')}</p>
 </details>`:''}

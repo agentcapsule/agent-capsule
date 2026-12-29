@@ -484,6 +484,8 @@ test('DeepSeek split files are isolated by selector and a bad member cannot publ
     const invalid=archive([['chat_sessions/data.json',body]]);
     await expect(importHistory(invalid,false,home,'deepseek')).rejects.toThrow();
   }
+  const unrelated=archive([['account.json','unrelated','crc']]);
+  await expect(importHistory(unrelated,false,home,'deepseek')).rejects.toThrow('chat_sessions/ or conversations.json');
   expect(historyStatus(home).web.deepseek).toBeUndefined();
   expect(searchHistory(['keep this'],{},home).items).toHaveLength(1);
 });

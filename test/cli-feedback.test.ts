@@ -89,6 +89,8 @@ test('recall Enter shows the effective scope in the terminal language and starts
   expect(zh.text).toContain('已选 8 个来源');
   expect(zh.text).toContain('正在收集');
   expect(zh.text).toContain('DeepSeek 网页版');
+  expect(zh.text).toContain('系统设置 → 数据管理');
+  expect(zh.text).toContain('按钮变成「下载」');
   expect(zh.text).toContain('ZIP');
   const en=f.tty(['recall'],[['Choose sources','\r']]);
   expect(en.status,en.text).toBe(0);
