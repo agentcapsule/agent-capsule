@@ -59,6 +59,8 @@ cap load demo.capsule --to codex
 
 Logical threads default to `-c text`. Explicit `-c calls` and `-c full` require a verified native bridge. For `-w git`, restore into a clean checkout with the required base commit. Use `-w all` for an offline workspace snapshot. Claude, Codex, Pi and DSH can receive the projected history. A new client session starts only when the user continues. The archive does not contain the T3 database or its provider credentials.
 
+`--to qoder` accepts the text projection subject to the [Qoder CLI version, platform and same-OS requirements](qodercli.md#isolated-restore). A T3 text archive can still include attachment files, which Qoder rejects. Use `cap save --from IMAGE --share -s none` to derive a copy without those files. Attachment labels can remain in the dialogue.
+
 ### Receive in T3 Code
 
 Run from the target checkout. These examples show alternative ways to receive history.

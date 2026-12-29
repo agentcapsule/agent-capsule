@@ -49,7 +49,7 @@ test('the shared Roam inbox and history protocol run without the plugin SDK or a
   }
 });
 
-for(const target of restorableHarnesses){
+for(const target of restorableHarnesses.filter(host=>host!=='qoder')){
   test('Antigravity historical calls respect '+target+' tool roster, binding and original output',()=>{
     if(target==='pi-roam'){
       expect(getHarnessAdapter(target).dialect.defaults).toEqual([]);
@@ -117,7 +117,7 @@ test('full transcript remains portable through validated CAS bundles, with early
     const into=join(root,'no-host-state');
     expect(()=>load(dst,'inbound',into)).toThrow('CAPSULE_RECEIVER_UNVERIFIED');
     expect(existsSync(into)).toBe(false);
-    for(const target of restorableHarnesses){
+    for(const target of restorableHarnesses.filter(host=>host!=='qoder'||process.platform==='linux'||process.platform==='darwin'&&process.arch==='arm64')){
       const recovery=load(dst,'inbound',join(root,target),target);
       expect(readFileSync(recovery.session,'utf8')).toContain('The title changed.');
     }

@@ -4,6 +4,14 @@ import {windowsCodex,codexResumeArgs,executable} from './host-locations.ts';
 import {powerShellCommand,powerShellLiteral} from './history/windows.ts';
 import {resumeTarget,type RestoredSession} from './restore-receipt.ts';
 
+export interface QoderLaunch {instructions?:string;plugin?:string;settings?:string}
+export function qoderResumeArgs(home:string,cwd:string,sessionId:string,launch?:QoderLaunch):string[] {
+  return ['--config-dir',home,'--cwd',cwd,'--setting-sources','user','--strict-mcp-config',
+    ...(launch?.instructions?['--append-system-prompt-file',launch.instructions]:[]),
+    ...(launch?.plugin?['--plugin-dir',launch.plugin]:[]),...(launch?.settings?['--settings',launch.settings]:[]),
+    '--resume',sessionId];
+}
+
 export function shellWord(value: string): string {
   if(process.platform==='win32')return /^[A-Za-z0-9_./:-]+$/.test(value)?value:powerShellLiteral(value);
   return posixShellWord(value);
@@ -41,6 +49,8 @@ export function resumeCommand(result: RestoredSession, image: string, store: str
     const next=registration.status==='registered'?action:'Waiting for the Capsule '+profile+' plugin. '+action+' Registration receipt: '+result.registrationReceipt;
     return registration.notice?registration.notice+' '+next:next;
   }
+  if(target.kind==='qoder')return [result.qoderBinary?shellWord(result.qoderBinary):program,
+    ...qoderResumeArgs(target.home,result.workspace,result.sessionId,result.qoderLaunch).map(shellWord)].join(' ');
   if(process.platform==='win32' && (target.kind==='codex'||target.kind==='claude'||target.kind==='pi')){
     const local=target.kind==='codex'?windowsCodex():undefined;
     const binary=launcher?.binary??local?.binary??executable(target.kind)??target.kind;

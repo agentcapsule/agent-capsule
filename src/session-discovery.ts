@@ -29,6 +29,8 @@ export interface DiscoveredSession {
   /** An imported summary is useful context, never a submitted user prompt. */
   hasCompactionContext?: boolean;
   skipped?: string;
+  superseded?: true;
+  supersededBy?: string;
   workspaceMissing?: boolean;
   previousTurn?: boolean;
   questionsOnly?: boolean;

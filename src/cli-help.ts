@@ -78,8 +78,8 @@ interface CommandHelp {
   notes?: string[];
 }
 
-const harnesses = 'pi, pi-roam, dsh/deepseek-harness, codex, claude/claude-code, ag/antigravity, t3code';
-const receivers = 'pi, pi-roam (text), dsh/deepseek-harness, codex, claude/claude-code, t3code';
+const harnesses = 'pi, pi-roam, dsh/deepseek-harness, codex, claude/claude-code, ag/antigravity, t3code, qoder';
+const receivers = 'pi, pi-roam (text), dsh/deepseek-harness, codex, claude/claude-code, t3code, qoder (CLI 1.2.5)';
 const storeOption: Row = ['--store <dir>', 'Override the default local image library'];
 const jsonOption: Row = ['--json', 'Print machine-readable JSON'];
 const captureJsonOption: Row = ['--json', 'Print JSON and skip interactive confirmation'];
@@ -121,6 +121,9 @@ const restoreOptions: Row[] = [
   ['--t3-provider <name>', 'Use claude or codex for local --to t3code. Claude sources default to Claude, all others to Codex.'],
   ['--target <harness>', 'Alias for --to'],
   ['--dsh-profile <profile>', 'Choose desktop or web for --to dsh. By default, use the active profile, Desktop when both listen, or the shared queue when neither listens.'],
+  ['--qoder-profile <profile>', 'Publish a trusted local restore to current or a separate private Qoder profile'],
+  ['--activate-resources', 'Enable instructions and manual skills from a trusted local Qoder resource pack'],
+  ['--fetch-git-base', 'Permit fetching a recorded base for a new local Qoder workspace'],
   ['--isolated-state', 'Keep the session outside the normal harness profile'],
   ['--target-tools <names>', 'Map tools to these comma-separated target names'],
   ['--no-tool-rewrite', 'Preserve original tool names across harnesses'],
@@ -319,6 +322,7 @@ const helpSpecs: Record<string, CommandHelp> = {
       'Use cap audit <name|file> for details. Review the text before sending it.',
       'Use --session with --harness to select a native log file. For T3 Code, select a thread by number or ID.',
       'T3 Code uses text history unless a complete Claude or Codex log is verified. Task folders omit files and skills.',
+      'Qoder /cap save keeps just the previous completed conversation with -w none -s none. Explicit /cap save observed [MODE [SKILLS]] selects separately read files and local skills, not a same-turn snapshot.',
     ],
   },
   load: {
@@ -326,8 +330,8 @@ const helpSpecs: Record<string, CommandHelp> = {
     usage: ['cap load <name|file|url> [<harness>] [options]'],
     arguments: [['name|file|url', 'Local image name or digest, .capsule file or direct HTTP(S) archive URL']],
     options: [
-      ['--to <harness>', receivers + ' (prefer installed source)'],
-      ['-d, --into <dir>', 'Create a workspace or apply a Git delta to a clean clone at its base.'],
+      ['--to <harness>', receivers],
+      ['-d, --into <dir>', 'Qoder: optional unused recovery path. Other receivers: new workspace or clean matching Git clone.'],
       ['-i, --pick', 'Select collection members (default: restore all)'],
       ['--here', 'Use this project. Git deltas require a clean matching checkout.'],
       ['--attach <dir>', 'Add files to an existing project. Stop on conflicts.'],
@@ -352,6 +356,11 @@ const helpSpecs: Record<string, CommandHelp> = {
       'Names take priority over files. Use ./ to force a file. A number selects an image name, never a session row.',
       'Legacy .agb archives are also accepted.',
       'Use --to antigravity with --attach for skills and rules only. It does not create a session.',
+      'On Linux and Apple Silicon macOS, --to qoder restores compatible same-OS images and collections into isolated Qoder CLI 1.2.5 state by default. macOS images must be arm64.',
+      'Qoder --into is optional. Use --here or --attach to bind an existing project.',
+      '--qoder-profile current adds a trusted local session to the current configuration. An explicit separate profile directory is also supported. No existing session or settings are replaced.',
+      'Attach uses the shared conflict policies for archived Qoder project files. Add --activate-resources only for a trusted local image. Resource packs stay outside the workspace overlay and are enabled per restored session.',
+      'Qoder Git restores do not contact origins by default. For an audited local image, --fetch-git-base permits fetching the saved base into a new workspace.',
     ],
   },
   export: {
@@ -384,22 +393,28 @@ const helpSpecs: Record<string, CommandHelp> = {
     arguments: [selection],
     options: [
       ['--to <harness>', 'Target: ' + receivers],
-      ['-d, --into <dir>', 'Existing project: history only (default: source project)', 'New directory: include workspace files by default'],
+      ['-d, --into <dir>', 'Qoder: optional unused recovery path. Other receivers: new project or existing project for history only.'],
       ['--image <name>', 'Use a saved image instead of capturing a session'],
       sourceOption, projectOption,
     ],
     advanced: [
-      ['--here, --in-place', 'Receive history in the current project instead of the source project'],
+      ['--here, --in-place', 'Use the current project. A saved Qoder Git delta can update a clean matching checkout.'],
       ['--host <ssh-url>', 'Legacy move only. Send to a remote host over SSH (requires --into)'],
       ['--from <ssh-url>', 'Legacy move only. Restore a remote --image locally (requires --into)'],
       ['--ref <name>', 'Name the captured or transferred image'],
+      ['--supersede-source', 'Mark an unchanged Qoder predecessor; requires a saved non-Git-delta image, --here and --qoder-profile'],
       expectedOption, modeOption, includeOption, ['--parent <image>', 'Set the parent for a full snapshot'], ...captureOptions, ...restoreOptions, storeOption, captureJsonOption,
     ],
     environment: libraryEnv,
     exampleSetup: 'cap sessions',
     examples: ['cap move 1 --to pi', 'cap mv --to codex --into ./handoff'],
     notes: [
-      'Capture options apply to live sessions only. An existing project only accepts --workspace none.',
+      'Capture options apply to live sessions only. Native handoffs into an existing project select conversation only.',
+      'Qoder CLI 1.2.5 uses isolated state by default on Linux and Apple Silicon macOS. It requires same-OS history and arm64 archives on macOS.',
+      'Use --here to bind the current project. Use --qoder-profile current only to publish to the current profile.',
+      'Qoder /cap move-current TARGET NEW-DIR MODE [SKILLS] captures the current conversation into a new isolated sibling directory.',
+      '--activate-resources enables portable instructions and manual skills for a trusted local image. With --qoder-profile, use the returned resume command to enable them for this launch only.',
+      'For an original Qoder image from the chosen profile, --qoder-profile current --here --supersede-source marks a predecessor after the new session completes a business turn.',
       'Use --expected for transfers over SSH.',
     ],
   },

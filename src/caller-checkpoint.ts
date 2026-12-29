@@ -3,7 +3,7 @@
 import {createHash} from 'node:crypto';
 import {closeSync,fstatSync,ftruncateSync,openSync,readSync,statSync} from 'node:fs';
 import {join} from 'node:path';
-import {jsonLines,writeAll} from './session-io.ts';
+import {jsonLines,writeAll,type SourceStamp} from './session-io.ts';
 import {humanPreview} from './desktop-text.ts';
 import {codexHasHistoryBase,codexLineageProjectionRows,resolveCodexLineage,type CodexLineage} from './codex-lineage.ts';
 import {codexLocalShell,validateCodexRow} from './codex-rollout.ts';
@@ -97,7 +97,7 @@ export class CallerTurn {
 // If the host appends while we read, verify the previously seen prefix, then
 // feed the newly appended bytes through the same state machine. The last stable
 // stat is the checkpoint time. A busy or rewritten transcript can be retried.
-export function* callerTranscriptBytes(path:string,awaitingCall?:()=>boolean):Generator<Buffer>{
+export function* callerTranscriptBytes(path:string,awaitingCall?:()=>boolean,stableEnd?:(stamp:SourceStamp)=>void):Generator<Buffer>{
   const source=openSync(path,'r');
   try{
     let observed=fstatSync(source,{bigint:true}),offset=0;
@@ -111,7 +111,7 @@ export function* callerTranscriptBytes(path:string,awaitingCall?:()=>boolean):Ge
         offset+=n;const chunk=bytes.subarray(0,n);digest.update(chunk);yield chunk;
       }
       let current=statSync(path,{bigint:true});
-      // Claude can dispatch Bash before its JSONL batch reaches disk. Wait
+      // A tool may launch before its native dispatch reaches the log. Wait
       // only at a stable EOF, then verify the prefix and parse appended rows
       // through the same call/side-effect checks as the first batch.
       if(current.size===observed.size && awaitingCall?.()){
@@ -125,6 +125,8 @@ export function* callerTranscriptBytes(path:string,awaitingCall?:()=>boolean):Ge
       if(current.dev!==observed.dev||current.ino!==observed.ino||current.size<observed.size)throw changed();
       if(current.size===observed.size){
         if(current.mtimeNs!==observed.mtimeNs||current.ctimeNs!==observed.ctimeNs)throw changed();
+        stableEnd?.({dev:String(current.dev),ino:String(current.ino),size:String(current.size),
+          mtimeNs:String(current.mtimeNs),ctimeNs:String(current.ctimeNs)});
         return;
       }
       const check=createHash('sha256');

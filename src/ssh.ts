@@ -5,6 +5,7 @@ import {remoteTransport} from './ssh-remote.ts';
 import {capsuleHome,storePath} from './capsule-paths.ts';
 import {resumeCommand,shellWord} from './cli-paths.ts';
 import {desktopRestore} from './desktop-restore.ts';
+import {qoderTransferAdmission} from './harnesses/qoder/receive.ts';
 import {roamTarget} from './harnesses/pi-roam/target.ts';
 import {acknowledgement,existingTicket,inbox,type Receipt as RoamReceipt} from '../integrations/pi-roam/inbox.ts';
 import {executable,hostLocation} from './host-locations.ts';
@@ -20,7 +21,7 @@ import {homedir} from 'node:os';
 import {basename,dirname,isAbsolute,join,resolve} from 'node:path';
 import type {Readable, Writable} from 'node:stream';
 import {countField, FrameReader, hashField, readObject, type WriteBytes, writeFrame, writeObject} from './binary-frames.ts';
-import {assertDistributionRef, hasVerified, hasVerifiedGraph, incomingStore, publishIncoming, verifiedGraph, type VerifiedGraph} from './distribution.ts';
+import {assertDistributionRef, hasVerified, hasVerifiedGraph, incomingStore, publishIncoming, verifiedGraph, type IncomingAdmission, type VerifiedGraph} from './distribution.ts';
 import {load, type LoadOptions} from './image.ts';
 import {Store} from './store.ts';
 import type {Harness} from './types.ts';
@@ -90,6 +91,7 @@ function validateOptions(raw: unknown, remoteHome=false): SSHOptions {
   }
   if (options.target !== undefined)requireReceiver(options.target);
   if (options.native !== undefined && typeof options.native !== 'boolean') throw new Error('Native SSH mode must be a boolean');
+  if(options.native && options.target==='qoder')throw new Error('Qoder SSH restores use isolated state. Publish to a Qoder profile locally.');
   if (options.native && !options.into) throw new Error('Native SSH migration requires an explicit destination project');
   if(options.receiverDshProfile!==undefined){
     dshProfile(options.receiverDshProfile);
@@ -103,10 +105,11 @@ function validateOptions(raw: unknown, remoteHome=false): SSHOptions {
       || (arg.onConflict !== undefined && !['fail','backup','skip-workspace'].includes(arg.onConflict))) {
       throw new Error('Invalid remote load options');
     }
+    if(Object.keys(arg).some(key=>!['rewriteBuiltins','availableTargetTools','onConflict'].includes(key)))
+      throw new Error('SSH uses the receiving host profile; only conversion and conflict options can be forwarded');
   }
   if(options.native){
-    if(Object.keys(options).some(key=>!['ref','expected','into','target','native','receiverDshProfile','loadOptions'].includes(key))||
-      Object.keys(options.loadOptions??{}).some(key=>!['rewriteBuiltins','availableTargetTools','onConflict'].includes(key)))
+    if(Object.keys(options).some(key=>!['ref','expected','into','target','native','receiverDshProfile','loadOptions'].includes(key)))
       throw new Error('Native SSH uses the receiving host profile; only conversion and conflict options can be forwarded');
     const {ref,expected,into,target,native,receiverDshProfile,loadOptions}=options;
     return {ref,expected,into,target,native,receiverDshProfile,loadOptions};
@@ -211,6 +214,7 @@ async function refreshNativeRecovery(record:NativeSSHRecord,store:Store):Promise
 async function restoreNative(store:Store,image:string,options:SSHOptions,destination:NativeDestination,live=false):Promise<NonNullable<TransferResult['restored']>> {
   const requested=options.target??store.image(image).harness;requireReceiver(requested);
   const host=requested==='t3code'?t3Provider(store.image(image).harness):requested;
+  if(host==='qoder')throw new Error('Qoder SSH restores use isolated state. Publish to a Qoder profile locally.');
   if(options.receiverDshProfile&&host!=='dsh')throw new Error('A receiving DSH profile requires native DSH migration');
   // Retrying an automatic delivery must find the same job even if a listener
   // started or stopped after the first attempt.
@@ -325,6 +329,12 @@ async function receiveGraph(target: Store, options: SSHOptions, reader: FrameRea
 
 async function receiveGraphActive(target: Store, options: SSHOptions, reader: FrameReader, write: WriteBytes,
   destination?:NativeDestination,handoff?:HandoffSource): Promise<TransferResult> {
+  const admit:IncomingAdmission|undefined=destination?(view,id)=>{
+    if(view.collection(id))throw new Error('Native SSH migration requires a single image.');
+    const requested=options.target??view.image(id).harness;
+    requireReceiver(requested);
+    if(requested==='qoder')throw new Error('Qoder SSH restores use isolated state. Publish to a Qoder profile locally.');
+  }:options.into?qoderTransferAdmission(target.root,options.into,options.target,options.loadOptions):undefined;
   const current=options.ref?target.readRef(options.ref):undefined;
   const expected=options.expected!==undefined?options.expected:current;
   if(handoff){
@@ -386,7 +396,7 @@ async function receiveGraphActive(target: Store, options: SSHOptions, reader: Fr
   if (base && verifiedGraph(target,base).has(image)) offered.delete(image);
   destination?.verify();
   progress('verify');
-  const published = publishIncoming(target, image, options.ref, expected, {base,offered,count});
+  const published = publishIncoming(target, image, options.ref, expected, {base,offered,count}, stage, admit);
   const result: TransferResult = {...published, protocol:imageFrame.protocol === PROTOCOL ? PROTOCOL : LEGACY_PROTOCOL, transferredObjects, transferredBytes};
   if(destination)result.restored=await restoreNative(target,image,options,destination,handoff==='live');
   else if (options.into) {
@@ -489,12 +499,10 @@ async function transferSSH(request:SSHRequest, store: Store, uri: string, option
     child.stdin.end();
     await reader.end();
     if (await closed !== 0) throw new Error('SSH transport exited unsuccessfully');
-    if(options.native){
-      if(result.restored?.native!==true||!['ready','prepared','queued','pending'].includes(result.restored.status??''))
-        throw new Error('The SSH receiver returned only an isolated restore. Update Capsule on the receiving host before requesting native migration.');
-      if(direction!=='pull'&&result.restored.resume&&result.restored.harness!=='dsh'&&result.restored.harness!=='pi-roam')
-        result.restored.sshResume=['ssh','-t',...(endpoint.port?['-p',endpoint.port]:[]),...(endpoint.user?['-l',endpoint.user]:[]),'--',endpoint.host,result.restored.resume].map(shellWord).join(' ');
-    }
+    if(options.native && (result.restored?.native!==true||!['ready','prepared','queued','pending'].includes(result.restored.status??'')))
+      throw new Error('The SSH receiver returned only an isolated restore. Update Capsule on the receiving host before requesting native migration.');
+    if(direction!=='pull'&&result.restored?.resume&&(options.native&&result.restored.harness!=='dsh'&&result.restored.harness!=='pi-roam'||result.restored.harness==='qoder'))
+      result.restored.sshResume=['ssh','-t',...(endpoint.port?['-p',endpoint.port]:[]),...(endpoint.user?['-l',endpoint.user]:[]),'--',endpoint.host,result.restored.resume].map(shellWord).join(' ');
     return {...result,wire:{sentBytes:written,receivedBytes:reader.receivedBytes,
       controlBytes:written+reader.receivedBytes-result.transferredBytes}};
   } catch (error) {

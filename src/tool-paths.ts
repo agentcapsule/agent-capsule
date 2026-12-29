@@ -1,10 +1,22 @@
 import {realpathSync,statSync} from 'node:fs';
 import {harnessDialects} from './harnesses/tool-catalog.ts';
 import {win32,relative,resolve,sep} from 'node:path';
-import {archiveFilePath,pathSyntax,rebasePath,withinArchive} from './migration-paths.ts';
+import {archiveDirectory,archiveFilePath,pathSyntax,rebasePath,withinArchive} from './migration-paths.ts';
 import {fileURLToPath} from 'node:url';
 import {inside} from './paths.ts';
-import type {Harness,RecordValue} from './types.ts';
+import type {Harness,Image,RecordValue} from './types.ts';
+
+export function workspaceRestoreMappings(image:Image,cwd:string,resources:string,header:RecordValue):[string,string][] {
+  const mappings:[string,string][]=[[image.cwd,cwd]];
+  if(image.resourceRoot&&image.resourceRoot!==image.cwd)mappings.push([image.resourceRoot,resources]);
+  const environment=header.agentGoEnvironment as RecordValue|undefined;
+  if(environment?.version===1&&environment.workspaceAlias!==undefined){
+    const alias=environment.workspaceAlias;
+    if(typeof alias!=='string'||!archiveDirectory(alias))throw new Error('Invalid workspace alias in captured environment');
+    if(alias!==image.cwd)mappings.push([alias,cwd]);
+  }
+  return mappings;
+}
 
 export interface ToolPathBindings {
   sourceCwd?:string;

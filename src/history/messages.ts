@@ -21,6 +21,11 @@ export function timestamp(value:unknown){
   return typeof value==='number' && Number.isFinite(value)?value:null;
 }
 
+function textBody(content:unknown):string {
+  return typeof content==='string'?content:Array.isArray(content)?
+    content.filter(block=>['text','output_text'].includes(block?.type)&&typeof block.text==='string').map(block=>block.text).join(''):'';
+}
+
 // Accumulate only visible text for one session. Never spool native rows, tool
 // arguments or thinking to disk, even temporarily on the SSH source.
 export class Transcript {
@@ -38,11 +43,15 @@ export class Transcript {
     let text='';
     if(role==='user')text=submittedText(content);
     else {
-      const body=typeof content==='string'?content:Array.isArray(content)?
-        content.filter(block=>['text','output_text'].includes(block?.type)&&typeof block.text==='string').map(block=>block.text).join(''):'';
-      const [visible]=desktopMessages([{role,content:body}]);
+      const [visible]=desktopMessages([{role,content:textBody(content)}]);
       if(typeof visible?.content==='string')text=visible.content;
     }
+    this.recordText(key,role,text,time,sidechain);
+  }
+  addVisible(key:string,role:Message['role'],content:unknown,time:unknown){
+    this.recordText(key,role,textBody(content),time,false);
+  }
+  private recordText(key:string,role:Message['role'],text:string,time:unknown,sidechain:boolean){
     if(!text.trim())return;
     try{text=scrubText(text).text;}
     catch{this.gaps.add('redaction');return;}

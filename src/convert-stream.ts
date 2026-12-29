@@ -2,8 +2,27 @@ import {t3Provider} from './harnesses/t3code/target.ts';
 import {unsignedHandoff} from './claude-import.ts';
 import {groupCodexCalls} from './codex-calls.ts';
 import {getHarnessAdapter,getReceiver} from './harnesses/registry.ts';
-import type { Harness, RecordValue } from './types.ts';
+import type {Harness,Image,RecordValue} from './types.ts';
+import type {Store} from './store.ts';
+import {relocate} from './paths.ts';
 import {handoffNotice, rewriteToolMessages, targetBuiltinTools, type ConversionOptions, type ToolHandoff} from './dialect-stream.ts';
+
+export function* restoreViewMessages(view:Pick<Store,'json'>,image:Image,mappings:[string,string][],hide:boolean,markSummaries:boolean){
+  const hidden=new Set(hide?image.view.hiddenUserRows:[]),summaries=new Set(markSummaries?image.view.summaryRows:[]);
+  for(const [index,id] of image.view.messages.entries()){
+    const message=view.json<RecordValue>(id);
+    if(hidden.has(index)){
+      if(message.role!=='user')throw new Error('Hidden view position is not a user message');
+      continue;
+    }
+    const relocated=relocate(message,mappings) as RecordValue;
+    if(summaries.has(index)){
+      if(message.role!=='user')throw new Error('Summary view position is not a user message');
+      relocated.capsuleCompactionContext=true;
+    }
+    yield relocated;
+  }
+}
 
 function* messagesOf(context: RecordValue, messages: Iterable<RecordValue>, target: Harness): Generator<RecordValue> {
   if (target === 'dsh' && typeof context.effectiveSystem === 'string') {
@@ -32,6 +51,10 @@ export function* convertSessionRows(context: RecordValue, sourceMessages: Iterab
     return;
   }
   const projected = options.sourceHarness==='codex'?groupCodexCalls(visible):visible;
+  if(target==='qoder'){
+    yield* receiver.project({messages:projected,model,cwd,sessionId,changes,options:{...options,handoff},crossHarness});
+    return;
+  }
   const input = rewriting ? rewriteToolMessages(projected,options.sourceHarness!,target,cwd,changes,{...options,handoff}) : projected;
   // A source-only call in a parallel group can become a readable assistant note.
   // Keep it inside the group until every retained target call has its result.

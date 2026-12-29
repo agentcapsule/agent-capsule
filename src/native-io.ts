@@ -1,11 +1,25 @@
-// Loaded only as a dedicated worker by an installed Pi or DSH plugin.
 import {parentPort, type MessagePort} from 'node:worker_threads';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {progressChannel,isStage,type ProgressEvent} from './progress.ts';
 import {diagnosticError} from './diagnostic-privacy.ts';
 import {operations, type NativeOperations} from './native-operations.ts';
+import {readFileSync,writeSync} from 'node:fs';
+import {publishPinnedQoderSession} from './harnesses/qoder/receive.ts';
 
-if(!parentPort)throw new Error('Capsule native I/O requires a worker thread');
+if(!parentPort){
+  if(process.argv[2]==='--qoder-publication-check'){
+    writeSync(1,'qoder-publication-v1\n');
+    process.exit(0);
+  }
+  if(process.argv[2]!=='--qoder-publication')throw new Error('Capsule native I/O requires a worker thread');
+  try{
+    publishPinnedQoderSession(...(JSON.parse(readFileSync(0,'utf8')) as Parameters<typeof publishPinnedQoderSession>));
+    process.exit(0);
+  }catch(error){
+    writeSync(2,(error instanceof Error?error.message:String(error))+'\n');
+    process.exit(1);
+  }
+}
 const reporting=new AsyncLocalStorage<{port:MessagePort;stage?:string}>();
 progressChannel.subscribe(event=>{
   const state=reporting.getStore(),stage=(event as ProgressEvent|undefined)?.stage;

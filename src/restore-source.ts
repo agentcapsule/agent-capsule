@@ -43,6 +43,11 @@ export function restoreSource(store:Store,image:Image,sourceHead:RecordValue,har
       yield* rewriteClaudeArchive(jsonLines(nativeBytes(store, image)),r=>crossHarness?r:relocateClaudeRow(r,mappings));
       return;
     }
+    // Qoder replay checks tool paths against the original workspace and resource roots.
+    if(!crossHarness&&image.harness==='qoder'){
+      yield* jsonLines(nativeBytes(store,image));
+      return;
+    }
     const codex=image.harness==='codex';
     const rows=jsonLines(nativeBytes(store,image),codex?undefined:Infinity);
     const environment=sourceHead.agentGoEnvironment as RecordValue|undefined;
@@ -55,7 +60,7 @@ export function restoreSource(store:Store,image:Image,sourceHead:RecordValue,har
   const claudeDisplay=crossHarness && image.harness==='claude' ? claudeVisibility(nativeRows,storedMessages,sourceHead) : undefined;
   const messages=()=>{
     const rows=storedMessages();
-    if(!crossHarness)return rows;
+    if(!crossHarness||image.harness==='qoder')return rows;
     return desktopMessages(claudeDisplay?claudeDisplay(rows):rows);
   };
   function migrationState(){

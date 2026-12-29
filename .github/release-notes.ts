@@ -15,6 +15,7 @@ for (const id of Object.keys(compatibility)) {
 const details: string[] = [];
 console.log('## Compatibility matrix\n');
 console.log('Baseline shows the latest client release at the time of review. Export and import describe Capsule’s capabilities. Expand the checks below for the scope tested on each version.\n');
+console.log('Qoder CLI is an exception: its baseline is the verified version pinned by the runtime.\n');
 console.log('| Client | Baseline | Session export | Native session import | Other tested versions |');
 console.log('| --- | --- | --- | --- | --- |');
 for (const id of registeredHarnesses) {
@@ -36,11 +37,11 @@ for (const id of registeredHarnesses) {
   const additional = entries.filter(([v]) => v !== baseline).map(([v]) => `\`${v}\``).join(', ');
   const version = id === 'antigravity' ? `agy ${baseline} · SDK ${sdk.sdk}` :
     id === 'codex' ? 'CLI ' + baseline : baseline;
-  const source = id === 't3code' ? 'Idle thread text or verified native log' :
+  const source = id === 'qoder' ? 'Completed JSONL preview' : id === 't3code' ? 'Idle thread text or verified native log' :
     id === 'pi-roam' ? 'Idle main conversation text' :
     id === 'antigravity' ? 'Full transcripts only' : id === 'dsh' ? 'In chat or offline from JSONL' : 'Yes';
-  const receiver = id === 't3code' ? 'Via Claude Code or Codex' :
-    id === 'pi-roam' ? 'Text via plugin' : canReceive ? 'Yes' : 'No';
+  const receiver = id === 'qoder' ? 'Linux and Apple Silicon macOS; same-OS restore' :
+    id === 't3code' ? 'Via Claude Code or Codex' : id === 'pi-roam' ? 'Text via plugin' : canReceive ? 'Yes' : 'No';
   console.log(`| ${client} | ${version} | ${source} | ${receiver} | ${additional || '—'} |`);
   details.push(`**${client}**`, '', ...entries.map(([v, scope]) => `- \`${v}\` — ${scope.trim()}`));
   if (id === 'antigravity') details.push(`- SDK \`${sdk.sdk}\` — Foreground session capture and transfer to Pi on macOS.`);

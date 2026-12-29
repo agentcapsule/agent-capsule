@@ -32,6 +32,8 @@ Antigravity 源方向使用 Google SDK 的两轮完整轨迹及测试工作区�
 
 另在 macOS x64 和 Linux x64 上分别用官方 agy 1.5.20 建立项目和摘要索引。两端的原生前台命令都把上一个已闭合的业务轮交给 Pi。CLI 根会话的轨迹 ID 与会话 ID 不同，实测身份对和每次接力回执均单独保存。[CLI 实验记录](../benchmark/capabilities/antigravity-cli-caller.json)
 
+Qoder CLI 1.2.5的验证独立于本页基准，见[Qoder CLI验证记录](session-formats/qodercli.md#9-verification)。
+
 | 源 → 目标 | Pi | DeepSeek Harness | Codex CLI | Claude Code | Antigravity |
 | --- | --- | --- | --- | --- | --- |
 | Pi | 10/10 Replay · 1/1 付费续写 | 10/10 Replay · 1/1 付费续写 | 10/10 Replay · 1/1 付费续写 | 10/10 Replay · 付费续写未测 | 原生接收未验证 |

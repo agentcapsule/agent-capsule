@@ -3,6 +3,7 @@ import {byteSize} from './cli-progress.ts';
 import {shellWord} from './cli-paths.ts';
 import {displayText,pairs,table,theme,wrap,type Display,type Pair} from './cli-ui.ts';
 import {harnessCatalog} from './harnesses/catalog.ts';
+import {qoderHostSupported} from './harness-compatibility.ts';
 import {hostIntegrations} from './harnesses/install-registry.ts';
 import type {doctor} from './doctor.ts';
 import type {inspectImage,diffImages} from './inspect.ts';
@@ -40,13 +41,23 @@ export function doctorText(report:ReturnType<typeof doctor>,view:Display){
   const t=theme(view.color);
   const {runtime,platform,codecs,integrations,store,sandbox}=report;
   const dshIssue=integrations.dshIssues?.[integrations.dshProfile];
-  let ready=0,missing=0,unavailable=0;
+  let ready=0,missing=0,unavailable=0,sourceOnly=0;
   const clients=report.harnesses.map(item=>{
     const {name,installed,compatibility,version}=item;
     if(name==='t3code'){
       if(compatibility==='compatible')ready++;
       else if(installed)unavailable++;
       return [harnessCatalog[name].displayName,'—',compatibility,installed?'receive via Claude or Codex':'· not detected'];
+    }
+    if(name==='qoder'){
+      const supported=qoderHostSupported(platform.os,platform.arch);
+      const compatible=compatibility==='compatible-structural';
+      if(installed && compatible && supported)sourceOnly++;
+      else if(installed)unavailable++;
+      const state=!installed?'· not detected':!compatible?'! CLI version not verified':
+        !supported?'! resume unavailable on this platform':
+        '✓ source and isolated resume';
+      return [harnessCatalog[name].displayName,displayText(version??'—'),compatibility,state];
     }
     const configured=name==='dsh'?integrations.dshPlugin:integrations[hostIntegrations[name].healthField];
     if(installed){
@@ -67,7 +78,7 @@ export function doctorText(report:ReturnType<typeof doctor>,view:Display){
     {label:'VERSION',max:20},{label:'COMPATIBILITY'},
     {label:'INTEGRATION',style:value=>value.startsWith('·')?t.dim(value):t.status(value)},
   ],clients,view),
-    '',...wrap(`${ready} configured · ${missing} need${missing===1?'s':''} setup · ${clients.length-ready-missing-unavailable} not detected${unavailable?` · ${unavailable} unavailable`:''}`,view.columns??80)];
+    '',...wrap(`${ready} configured · ${missing} need${missing===1?'s':''} setup · ${clients.length-ready-missing-unavailable-sourceOnly} not detected${unavailable?` · ${unavailable} unavailable`:''}${sourceOnly?` · ${sourceOnly} isolated resume`:''}`,view.columns??80)];
   for(const client of report.harnesses)if(client.name==='t3code'&&'reason' in client&&client.reason)
     lines.push(...wrap(displayText(client.reason),view.columns??80));
   if(missing>(dshIssue?1:0)){

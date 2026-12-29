@@ -3,13 +3,18 @@ import {applyDirectoryMode,publishDirectory} from './host-fs.ts';
 import {t3Delivery,t3Provider,type T3Provider} from './harnesses/t3code/target.ts';
 import {getHarnessAdapter,getReceiver} from './harnesses/registry.ts';
 import {assertGitDestination,restoreGitState} from './git-state.ts';
+import {workspaceRestoreMappings} from './tool-paths.ts';
 import {progress} from './progress.ts';
-import {requireReceiver} from './harnesses/catalog.ts';
+import {harnessHome,requireReceiver} from './harnesses/catalog.ts';
+import {activateQoderResources,assertQoderWorkspaceTarget,qoderResumeDestination,qoderResumeHome,planQoderPublication,planQoderSupersession,prepareQoderProjection,publishQoderSession,qoderExecutable} from './harnesses/qoder/receive.ts';
+import {validateNativeStream} from './json-admission.ts';
+import {qoderResumeArgs,type QoderLaunch} from './cli-paths.ts';
+import {qoderHistoryBoundary} from './harnesses/qoder/format.ts';
 import {restoreSource} from './restore-source.ts';
 import type {CallerCapture} from './caller-checkpoint.ts';
 import {missingWorkspaceNote} from './save-boundary.ts';
-import {workspaceMissing} from './worktree-roots.ts';
-import {verifiedVersions,versionTier} from './harness-compatibility.ts';
+import {canonicalDirectory,workspaceMissing} from './worktree-roots.ts';
+import {qoderVersion,verifiedVersions,versionTier} from './harness-compatibility.ts';
 import {captureWorkspace, type WorkspaceCaptureOptions} from './workspace-capture.ts';
 import {claudeThreadTitle} from './claude-checkpoint.ts';
 import {isolatedCodexDestination} from './codex-rollout.ts';
@@ -23,7 +28,7 @@ import {roamOptions} from './harnesses/pi-roam/adapter.ts';
 import {referenceMessages,withEvidence} from './save-chat.ts';
 import {finishContent,savedTitle} from './save-content.ts';
 import type {SaveContent} from './save-options.ts';
-import {instructions, skillsOnly} from './workspace-mode.ts';
+import {instructions,isProjectMetadata,skillsOnly} from './workspace-mode.ts';
 import {resourceRoot as portableResources} from './portable-paths.ts';
 import {platformTransition, appendPlatformNotice} from './platform.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -52,9 +57,11 @@ import {hasRestoredHistory,registerRestoredHistory} from './restore-history.ts';
 export interface SaveOptions extends WorkspaceCaptureOptions {
   implicitChat?:boolean;
   workspaceMissing?:boolean;
+  defaultSkills?:boolean;
   share?:boolean;
   protectText?:boolean;
   activeCaller?:CallerCapture;
+  observeWorkspace?:boolean;
   record?:import('./harnesses/types.ts').SessionRecord;
   /** Verify an auto-selected session still matches the closed generation the caller inspected. */
   verifySelection?: () => void;
@@ -68,7 +75,7 @@ export interface SaveOptions extends WorkspaceCaptureOptions {
   leaf?: string;
 }
 
-type CaptureOptions = WorkspaceCaptureOptions & Pick<SaveOptions, 'workspaceMissing' | 'protectText' | 'share' | 'record' | 'session' | 'workspace' | 'parent' | 'newRef'>;
+type CaptureOptions = WorkspaceCaptureOptions & Pick<SaveOptions, 'activeCaller' | 'observeWorkspace' | 'workspaceMissing' | 'defaultSkills' | 'protectText' | 'share' | 'record' | 'session' | 'workspace' | 'parent' | 'newRef'>;
 type CacheResult = 'hit'|'miss'|'off';
 
 // A deleted project's recorded path is retained only for matching and relocation.
@@ -86,6 +93,15 @@ export function sessionSaveOptions(options:SaveOptions):SaveOptions {
 
 export function save(store: Store, options: SaveOptions): { image: string; report: Image['redactions']; notes: string[]; statCache: StatCacheStats; sessionCache: CacheResult; workspaceCache: CacheResult } {
   options=sessionSaveOptions(sourceOptions(options));
+  if(options.observeWorkspace){
+    if(options.harness!=='qoder'||!options.activeCaller||!options.newRef||options.parent||
+      !options.workspaceMode||!['none','used','all','git'].includes(options.workspaceMode)||
+      options.share||options.content?.chat!=='full'||!['none','local'].includes(options.content.skills)||
+      options.workspaceMode==='none'&&options.content.skills==='none'||options.content.paths!=='keep'||options.content.turns||
+      options.resources||options.include?.length||options.exclude?.length||options.includeEphemeral||options.localHandoff)
+      throw new Error('Observed workspace requires an explicit Qoder caller, working files or local skills, and a private capture.');
+    options={...options,statCache:false};
+  }
   const source=nativeInput(store,options);
   const result=savePrepared(store,options,source.prepare,source.verify);
   return {...result,sessionCache:source.remember(result.image)};
@@ -109,6 +125,14 @@ function sourceOptions(options:SaveOptions):SaveOptions{
 }
 
 function nativeInput(store:Store,options:SaveOptions){
+  if(options.harness==='qoder'){
+    if(options.view)throw new Error('Qoder CLI preview does not support overriding the derived view.');
+    const directories=[options.workspace,options.resources].map(canonicalDirectory);
+    const profiles=[harnessHome('qoder'),harnessHome('qoder',{})].map(canonicalDirectory);
+    if(profiles.some(profile=>profile&&directories.some(directory=>
+      directory&&(inside(directory,profile)||inside(profile,directory)))))
+      throw new Error('Keep the Qoder CLI profile outside captured workspace and resource directories.');
+  }
   if(options.harness==='codex' || options.harness==='claude')isolatedCodexDestination(store.root,options.harness==='codex'?'Codex':'Claude');
   const workspace = resolve(options.workspace);
   if (inside(workspace, store.root)) throw new Error('Image store must be outside captured workspace');
@@ -123,6 +147,7 @@ function nativeInput(store:Store,options:SaveOptions){
   let count: number | undefined;
   let reused: string | undefined;
   let contentDigest: string | undefined;
+  let finalSourceStamp=initial;
   let dependencies:CodexSourceDependency[]=[];
   const prepare:PrepareSession=expected=>{
     const cached = receipt?.read(expected);
@@ -133,6 +158,7 @@ function nativeInput(store:Store,options:SaveOptions){
     }
     contentDigest = receipt?.racyDigest(observedMs);
     const spool = captureSessionSpool(options.harness, options.runtime, options.session, options.leaf,options.activeCaller,options.record);
+    if(options.observeWorkspace)finalSourceStamp=spool.sourceStamp;
     dependencies=spool.sourceDependencies??[];
     try {
       let header: RecordValue = JSON.parse(readFileSync(spool.headerPath, 'utf8'));
@@ -177,7 +203,7 @@ function nativeInput(store:Store,options:SaveOptions){
   const verify=()=>{
     if(options.record)adapter.assertRecord!(options.session,options.record);
     else{
-      if(!options.activeCaller)assertStamp(options.session,initial!);
+      if(!options.activeCaller||options.observeWorkspace)assertStamp(options.session,finalSourceStamp!);
       adapter.assertSourceCurrent?.(options.session);
     }
     for(const source of dependencies)assertStamp(source.path,source.stamp);
@@ -309,7 +335,6 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
   };
   verifyAlias();
   const historyOnly=options.workspaceMissing || options.record?.historyOnly===true;
-  const externalServices = historyOnly?undefined:captureExternalServices(cwd);
   const expected = options.ref ? store.readRef(options.ref) : undefined;
   if (inside(cwd, store.root)) throw new Error('Image store must be outside captured workspace');
   if (options.resources && inside(resolve(options.resources), store.root)) throw new Error('Store must be outside resources');
@@ -321,13 +346,31 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
   if(options.workspaceMissing)for(const item of planes??[plane])item.notes.push(missingWorkspaceNote);
   report.count += plane.redactions;
   if(plane.artifactExclusions)report.excluded.push(...plane.artifactExclusions);
+  const boundaries=(planes??[plane]).map(item=>item.harness==='qoder'?qoderHistoryBoundary(store.json<RecordValue>(item.view.header)):undefined);
+  const observed=boundaries.includes('observed-workspace');
+  if(observed!==!!options.observeWorkspace || observed && (planes||!options.activeCaller))throw new Error('Missing a verified Qoder observation request.');
+  const qoderPrefix=boundaries.some(value=>value&&value!=='observed-workspace');
+  if(qoderPrefix)options={...options,workspaceMode:options.workspaceMode??'none',
+    ...(options.defaultSkills&&options.content?{content:{...options.content,skills:'none'}}:{})};
+  if(qoderPrefix && (options.workspaceMode!=='none' || options.include?.length || options.resources || options.localHandoff ||
+    (options.content && options.content.skills!=='none')))
+    throw new Error('Qoder CLI: the last turn is unfinished. Save only the previous completed turn or submitted question with -w none -s none, or wait for the current turn to finish.');
+  const externalServices = historyOnly||qoderPrefix||observed?undefined:captureExternalServices(cwd);
   const evidence = <T>(purpose: 'files' | 'skills', read: (messages: Iterable<RecordValue>) => T) =>
     (planes ?? [plane]).map(session => purpose === 'files' && session.workspaceReferences
       ? read(referenceMessages(session.workspaceReferences, options.content?.turns))
       : withEvidence(store, session, options, read));
-  const project = captureWorkspace(store, options, {cwd, historyOnly, expected, report, notes: plane.notes, cache, evidence});
+  const project = captureWorkspace(store, options, {cwd, historyOnly:historyOnly||qoderPrefix, expected, report, notes: plane.notes, cache, evidence});
   const {mode, workspaceId, resourcePath, resourcesId, globalSkills, git, gitState, reusedImage} = project;
   progress('verify');
+  if(observed){
+    const repeated=withSourceStatCache(store,'off',cache=>captureWorkspace(store,options,{
+      cwd,historyOnly:false,expected:null,report:{count:0,excluded:[],strictSymlinks:options.strictSymlinks},notes:[],cache,evidence,
+    }));
+    if(repeated.workspaceId!==workspaceId||repeated.resourcesId!==resourcesId||repeated.git!==git||
+      JSON.stringify(repeated.gitState)!==JSON.stringify(gitState))
+      throw new Error('Workspace changed during Qoder observation; no ref was published.');
+  }
   verify();
   verifyAlias();
   const previous = expected && mode==='full' && !store.collection(expected) ? reusedImage ?? store.image(expected) : undefined;
@@ -381,6 +424,8 @@ function forkActive(store: Store, imageOrRef: string, ref?: string) {
   const parent = store.resolve(imageOrRef);
   store.reachable(parent);
   const image = store.image(parent);
+  if(image.harness==='qoder' && qoderHistoryBoundary(store.json<RecordValue>(image.view.header))==='observed-workspace')
+    throw new Error('Cannot fork an observed Qoder archive. Save a completed session or derive a separate image with cap save --from.');
   const branch = randomUUID();
   const id = store.putJson({ ...image, parent, branch });
   if (ref) store.publish(ref, id, expected);
@@ -392,12 +437,19 @@ export interface LoadOptions {
   t3ImportProject?:string;
   /** Later members use the workspace already checked out by this collection. */
   sharedWorkspace?:{cwd:string;tree:string;created?:boolean};
+  filterFreeGit?:boolean;
   /** A live host must not reopen the source session under its existing ID. */
   freshSession?: boolean;
   onViewMessage?: (message:RecordValue)=>void;
   /** The CLI publishes this restore into a receiver-owned session pool. */
   desktop?: {cwd:string; sessionId:string; keepWorkspace:boolean; home:string; timestamp:string; verifyDestination?:()=>void};
   attach?: string;
+  qoderHere?: string;
+  observedGitBase?: string;
+  activateResources?: boolean;
+  fetchGitBase?: boolean;
+  qoderProfile?: string;
+  supersedeSource?: boolean;
   onConflict?: ConflictAction;
   onAttachRollback?: (undo:()=>void,commit:()=>void)=>void;
   rewriteBuiltins?: boolean;
@@ -414,11 +466,19 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
   const id = store.resolve(imageOrRef);
   store.reachable(id);
   const image = store.image(id);
-  const into = resolve(destination);
-  if (existsSync(into)) throw new Error('Destination already exists');
   const requested=target??image.harness;
   const provider=requested==='t3code'?t3Provider(image.harness,options.t3Provider):undefined;
   const harness=provider??requested;
+  if(options.supersedeSource && (!options.qoderProfile||!options.qoderHere||image.gitState))
+    throw new Error('Qoder supersession needs publication into the chosen profile and the unchanged original workspace.');
+  if(options.qoderProfile && (harness!=='qoder'||options.desktop||options.onAttachRollback))
+    throw new Error('Qoder file publication requires local recovery and an explicit profile.');
+  if(options.fetchGitBase && (harness!=='qoder'||options.desktop||options.attach||options.qoderHere||options.sharedWorkspace||!image.gitState?.origins?.length))
+    throw new Error('Git base fetch requires a new Qoder workspace and an image with verified Git origins.');
+  if(options.activateResources && harness!=='qoder')
+    throw new Error('Resource activation requires a local Qoder restore with a resource pack.');
+  const into = harness==='qoder'?qoderResumeDestination(store,id,image,destination,options):resolve(destination);
+  if (existsSync(into)) throw new Error('Destination already exists');
   const receiver=getReceiver(harness);
   if(harness==='codex'||harness==='claude') {
     const host=harness==='codex'?'Codex':'Claude';
@@ -428,29 +488,30 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
   const attached = options.attach ? attachRoot(options.attach,into,store.root) : undefined;
   if (!attached && options.onConflict) throw new Error('--on-conflict requires --attach');
   const desktop = options.desktop;
+  const qoderHere=harness==='qoder' && options.qoderHere ? attachRoot(options.qoderHere,into,store.root):undefined;
   const shared=options.sharedWorkspace;
   if(shared && (shared.tree!==image.workspace || attached || desktop && (!desktop.keepWorkspace || desktop.cwd!==shared.cwd)))
     throw new Error('Collection workspace changed during restore');
-  const keepWorkspace=desktop?.keepWorkspace || !!shared;
-  const cwd = shared?.cwd ?? attached ?? desktop?.cwd ?? join(into, 'workspace');
+  const keepWorkspace=desktop?.keepWorkspace || !!shared || !!qoderHere;
+  const selectedWorkspace = shared?.cwd ?? attached ?? qoderHere ?? desktop?.cwd ?? join(into, 'workspace');
+  const cwd = harness==='qoder'?assertQoderWorkspaceTarget(selectedWorkspace):selectedWorkspace;
+  const sourceHead = store.json<RecordValue>(image.view.header);
+  if(harness!=='qoder' && options.observedGitBase && (image.harness!=='qoder'||qoderHistoryBoundary(sourceHead)!=='observed-workspace'||
+    image.derivedFrom||!image.gitState||keepWorkspace||attached||options.fetchGitBase||options.observedGitBase!==image.cwd))
+    throw new Error('A local Git base must belong to the freshly observed Qoder project.');
   if(image.gitState){
     if(!image.git || image.workspaceMode!=='git')throw new Error('Missing Git state');
-    if(!shared)assertGitDestination(keepWorkspace || attached?cwd:undefined,image.gitState);
+    const existing=keepWorkspace||attached?cwd:undefined;
+    if(harness!=='qoder'&&!shared&&!options.observedGitBase)assertGitDestination(existing,image.gitState,true,!!options.filterFreeGit);
   }
   const gitTarget=image.gitState && !shared && (keepWorkspace || attached) && options.onConflict!=='skip-workspace'
     ? cwd : undefined;
-  const resourceRoot = image.resourceRoot === image.cwd ? cwd : join(into, 'resources');
-  const mappings: [string, string][] = [[image.cwd, cwd]];
-  if (image.resourceRoot && image.resourceRoot !== image.cwd) mappings.push([image.resourceRoot, resourceRoot]);
-  const sourceHead = store.json<RecordValue>(image.view.header);
+  const qoder=harness==='qoder';
+  const separateResources=qoder||image.resourceRoot!==image.cwd;
+  const resourceRoot = separateResources ? join(into, 'resources') : cwd;
   const lineage=validateCodexLineageArchive(store,image);
   const environment = sourceHead.agentGoEnvironment as RecordValue|undefined;
-  if (environment?.version === 1 && environment.workspaceAlias !== undefined) {
-    const alias = environment.workspaceAlias;
-    if (typeof alias !== 'string' || !archiveDirectory(alias))
-      throw new Error('Invalid workspace alias in captured environment');
-    if (alias !== image.cwd) mappings.push([alias, cwd]);
-  }
+  const mappings = workspaceRestoreMappings(image,cwd,resourceRoot,sourceHead);
   if(image.harness==='codex' && harness==='codex' && typeof sourceHead.agentGoCodexHome==='string') {
     mappings.push([sourceHead.agentGoCodexHome,desktop?.home ?? join(into,'state','codex')]);
   }
@@ -461,7 +522,9 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
   const sourceHome = environment?.version===1&&typeof environment.home==='string'?environment.home:undefined;
   const crossHarness = harness !== image.harness;
   progress(crossHarness?'convert':'write');
-  const {messages,model,nativeRows,codexReceiverCheckpoint,migrationState}=restoreSource(store,image,sourceHead,harness,mappings,!!lineage);
+  const {messages:sourceMessages,model,nativeRows,codexReceiverCheckpoint,migrationState}=restoreSource(store,image,sourceHead,harness,mappings,!!lineage);
+  const qoderProjection=harness==='qoder'&&crossHarness?prepareQoderProjection(store,image,cwd,sourceHead,mappings,options):undefined;
+  const messages=()=>qoderProjection?qoderProjection.messages():sourceMessages();
   const platform = platformTransition(image.platform);
   const changes: string[] = platform.notice ? [platform.notice] : [];
   const {codexImportedContextOnly,codexGeneratedCheckpoint}=desktop&&crossHarness&&harness==='codex'
@@ -474,9 +537,9 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     nativeHeader = first.value;
   } finally { probe.return(undefined); }
   const sourceId = getHarnessAdapter(image.harness).sourceId(nativeHeader,sourceHead);
-  const requestedId = desktop?.sessionId ?? (options.freshSession ? receiver.newId() : attached ? randomUUID() : image.branch ?? sourceId);
+  const requestedId = desktop?.sessionId ?? (harness==='qoder'||options.freshSession ? receiver.newId() : attached ? randomUUID() : image.branch ?? sourceId);
   const sessionId = receiver.useId(requestedId);
-  const state=migrationState();
+  const state=harness==='qoder'?undefined:migrationState();
   const handoff: ToolHandoff | undefined = crossHarness ? {
     version:1,sourceHarness:image.harness,targetHarness:harness,workspace:cwd,
     rewriteBuiltins:options.rewriteBuiltins!==false,availableTargetTools:targetBuiltinTools(harness,options.availableTargetTools),
@@ -492,8 +555,14 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
   const sourceCustomTools = Array.isArray(provenance?.custom) ? provenance.custom.map(String) : undefined;
   if (crossHarness && !provenance) changes.push('Source tool dialect inferred from the pinned harness and each historical argument schema.');
   const restoredRows = function* (): Generator<RecordValue> {
+    if(qoderProjection){
+      yield* qoderProjection.project(sessionId,changes,handoff);
+      return;
+    }
     if(!crossHarness && receiver.replay){
-      yield* receiver.replay({rows:nativeRows,header:nativeHeader,imageId:id,leafId:image.leafId,sourceId,sessionId});
+      const resources=image.resources&&image.resourceRoot?{source:image.resourceRoot,target:resourceRoot}:undefined;
+      yield* receiver.replay({rows:nativeRows,header:nativeHeader,imageId:id,leafId:image.leafId,sourceId,sessionId,
+        paths:{sourceCwd:image.cwd,cwd,resources}});
       return;
     }
     yield* convertSessionRows(head, messages(), model, harness, cwd, sessionId, changes,
@@ -503,7 +572,10 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
         sourceCwd:image.cwd,sourceHome,pathMappings:mappings,state,handoff});
   };
   const sessionRelative=receiver.sessionPath({cwd,sessionId,timestamp:(nativeHeader.payload as RecordValue|undefined)?.timestamp??nativeHeader.timestamp??nativeHeader.createdAt});
-  const sessionPath = join(into, sessionRelative);
+  const localSession=join(into,sessionRelative);
+  const qoderPublication=options.qoderProfile?planQoderPublication(options.qoderProfile,into,cwd,store.root,sessionId):undefined;
+  if(qoderPublication && options.supersedeSource)planQoderSupersession(qoderPublication,store,image,sourceId);
+  const sessionPath=qoderPublication?.session??localSession;
   // Pi v3 and DSH v4 record a format version, usually no producer version.
   // Their projection's package version identifies the reader on these logs.
   const sourceVersion=image.harness==='codex' ? (nativeHeader.payload as RecordValue).cli_version :
@@ -522,6 +594,8 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     nativeExtensions:'retained',validation:'structural',...(extensions?.length ? {features:extensions} : {}),
   };
   const codexTitle=harness==='codex' && image.harness==='claude' ? claudeThreadTitle(nativeRows(),sourceId) : undefined;
+  const qoderHome=harness==='qoder'?qoderPublication?.home??qoderResumeHome(into):undefined;
+  const qoderBinary=qoderHome?qoderPublication?.binary??qoderExecutable():undefined;
   const recovery = { ...(codexTitle?{codexTitle}:{}), image: id, directory:into, harness, platform, workspace: cwd,
     ...t3Delivery(provider,!!desktop),
     ...(compatibility.tier!=='unsupported' ? {compatibility} : {}),
@@ -532,6 +606,9 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     ...(harness==='claude'?{claudeHome:desktop?.home ?? join(into,'state','claude'),resumeArgv:['claude','--resume',sessionId]}:{}),
     ...(harness==='codex'?{codexHome:desktop?.home ?? join(into,'state','codex'),resumeArgv:['codex','resume',sessionId],codexDependencies:[] as CodexRestoredDependency[]}:{}),
     ...(harness==='pi'&&desktop?{piHome:desktop.home}:{}),
+    ...(qoderHome?{qoderHome,qoderBinary,qoderLaunch:undefined as QoderLaunch|undefined,requiredQoderVersion:qoderVersion,
+      resumeArgv:[qoderBinary??'qoder',...qoderResumeArgs(qoderHome,cwd,sessionId)]}:{}),
+    ...(qoderPublication?{qoderPublication:qoderPublication.selection==='current'?'current-profile' as const:'file-preview' as const,localSession,...(qoderPublication.old?{candidatePredecessor:qoderPublication.old.id}:{})}:{}),
     session: sessionPath, sessionId, model, mappings, changes, redactions: image.redactions, notes: image.notes,
     ...(handoff ? {handoff,source:{harness:image.harness,image:id,store:store.root,cwd:image.cwd,
       archive:join(into,'source-native.jsonl'),...(image.leafId?{selectedLeaf:image.leafId}:{})}} : {}),
@@ -550,7 +627,8 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     const importedResource = (path: string) => instructions.includes(path)
       || (skillsOnly(path) && (!path.startsWith('skills/') || image.resourceRoot === image.cwd));
     if(!keepWorkspace && !gitTarget){
-      if(image.gitState && !attached)restoreGitState(store,image,staging);
+      if(image.gitState && !attached)restoreGitState(store,image,staging,undefined,qoder&&!options.fetchGitBase||!!options.observedGitBase,
+        options.observedGitBase,qoder||!!options.filterFreeGit);
       else{
         restoreTree(store,image.workspace,join(staging,'workspace'),image.workflow || attached ? mappings : [],
           directoryModes,{...treeOptions,relocateFile:attached && !image.workflow ? importedResource : undefined});
@@ -558,8 +636,23 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
       }
     }
     if(image.artifacts)restoreTree(store,image.artifacts,join(staging,'artifacts'),[],directoryModes,treeOptions);
-    if (image.resources && image.resourceRoot !== image.cwd) restoreTree(store, image.resources, join(staging, 'resources'), mappings, directoryModes,treeOptions);
-    if(!keepWorkspace && !gitTarget)recovery.activatedResources=bootstrapResources(image.resources?join(staging,image.resourceRoot===image.cwd?'workspace':'resources'):undefined,join(staging,'workspace'),harness,attached,image.harness);
+    if (image.resources && separateResources) restoreTree(store,image.resources,join(staging,'resources'),mappings,directoryModes,treeOptions);
+    const workspaceSetup=!keepWorkspace&&!gitTarget&&(!qoder||attached&&options.onConflict==='skip-workspace')
+      ? bootstrapResources(!qoder&&image.resources?join(staging,image.resourceRoot===image.cwd?'workspace':'resources'):undefined,
+        join(staging,'workspace'),harness,attached,image.harness) : [];
+    recovery.activatedResources=workspaceSetup;
+    if(options.activateResources){
+      const {installed,launch}=activateQoderResources(staging,image.harness,!attached&&!keepWorkspace,qoderPublication?.sessionId);
+      recovery.activatedResources=[...workspaceSetup,...installed];
+      if(launch){
+        const scoped:QoderLaunch={};
+        if(launch.instructions)scoped.instructions=join(into,launch.instructions);
+        if(launch.plugin)scoped.plugin=join(into,launch.plugin);
+        if(launch.settings)scoped.settings=join(into,launch.settings);
+        recovery.qoderLaunch=scoped;
+        recovery.resumeArgv=[qoderPublication!.binary,...qoderResumeArgs(qoderHome!,cwd,sessionId,scoped)];
+      }
+    }
     if (crossHarness) {
       const archive = openSync(join(staging,'source-native.jsonl'),'wx',0o600);
       try {
@@ -569,7 +662,7 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     progress(crossHarness?'convert':'write');
     const stagedSession = join(staging, sessionRelative);
     mkdirSync(dirname(stagedSession), { recursive: true });
-    const context=harness!=='pi-roam' && (platform.notice || state?.todos?.length) && (harness!=='claude' || crossHarness)
+    const context=harness!=='pi-roam' && harness!=='qoder' && (platform.notice || state?.todos?.length) && (harness!=='claude' || crossHarness)
       ?(rows:Iterable<RecordValue>)=>appendPlatformNotice(rows,platform.notice,harness,id,state?.todos):undefined;
     if(lineage&&harness==='codex'){
       recovery.codexDependencies=stageCodexLineage(store,image,{staging,into,stagedSession,sessionId,mappings,home:desktop?.home},changes,!!context);
@@ -578,6 +671,7 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
       writeJsonRows(stagedSession,harness==='codex'
         ?codexOutput(rows,changes,desktop?.home,context,codexReceiverCheckpoint,codexGeneratedCheckpoint)
         :context?context(rows):rows);
+      if(harness==='qoder')validateNativeStream(fileBuffers(stagedSession),'qoder');
     }
     const view = openSync(join(staging, 'view.json'), 'wx', 0o600);
     try {
@@ -599,10 +693,10 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     }
     if(gitTarget){
       desktop?.verifyDestination?.();
-      installed={rollback:restoreGitState(store,image,staging,gitTarget),release:()=>{}};
+      installed={rollback:restoreGitState(store,image,staging,gitTarget,qoder,undefined,qoder||!!options.filterFreeGit),release:()=>{}};
     }else if(attached){
       desktop?.verifyDestination?.();
-      const overlayState=overlay(staging,attached,into,options.onConflict??'fail',recovery.activatedResources,new Map(directoryModes));
+      const overlayState=overlay(staging,attached,into,options.onConflict??'fail',workspaceSetup,new Map(directoryModes));
       installed=overlayState;
       recovery.attachReceipt=overlayState.receipt;
     }
@@ -612,7 +706,7 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     for (const [path,mode] of [...directoryModes].reverse()) if(!attached || !inside(join(staging,'workspace'),path))applyDirectoryMode(path,mode);
     publishDirectory(staging,into);
     published=true;
-    registerRestoredHistory(recovery,{localOnly:true});
+    registerRestoredHistory({...recovery,session:localSession},{localOnly:true});
     if(installed) {
       rmSync(join(into,'workspace'),{recursive:true,force:true});
       const state=installed;
@@ -626,6 +720,7 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
         activationPending=true;
       }
     }
+    if(qoderPublication)publishQoderSession(localSession,qoderPublication);
   } catch (error) {
     installed?.rollback(published);
     if (published) rmSync(into,{recursive:true,force:true});

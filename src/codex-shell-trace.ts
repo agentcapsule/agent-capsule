@@ -178,7 +178,7 @@ export function codexShellScript(input:unknown, includeUnprinted=false):RecordVa
   }catch{return;}
 }
 
-interface Frame {output:string;exit_code?:number|null}
+interface Frame {chunk_id:string;output:string;exit_code?:number|null}
 function frame(obj:unknown):obj is Frame{
   if(!obj||typeof obj!=='object'||Array.isArray(obj))return false;
   const f=obj as RecordValue;
@@ -188,7 +188,7 @@ function frame(obj:unknown):obj is Frame{
 
 // Strip only the code-mode transport envelope. Text inside a decoded output
 // field belongs to the child process, even when it resembles another frame.
-export function codexShellResults(content:RecordValue[],count:number,failed:boolean){
+function readShellFrames(content:RecordValue[]){
   const frames:Frame[]=[];
   const chunks=content.map(block=>typeof block.text==='string'?block.text:'');
   const envelope=/^Script completed\s+(?:Wall time:?\s+[\d.]+\s+seconds?\s+)?Output:[ \t]*(?:\r?\n)?/i;
@@ -203,15 +203,27 @@ export function codexShellResults(content:RecordValue[],count:number,failed:bool
       for(const part of group)frames.push(part);
     }catch{parsed=false;break;}
   }
-  const results=Array.from({length:count},(_,i)=>{
+  return {raw,frames:parsed?frames:[]};
+}
+
+export function codexShellFrameCount(content:RecordValue[]):number {
+  const {frames}=readShellFrames(content);
+  if(frames.length>1 && (frames.some(f=>typeof f.exit_code!=='number')||new Set(frames.map(f=>f.chunk_id)).size!==frames.length))return 1;
+  return frames.length;
+}
+
+export function codexShellResults(content:RecordValue[],count:number,failed:boolean):{text:string;error:boolean;childExitCode?:number}[]{
+  const {raw,frames}=readShellFrames(content);
+  const paired=count>1&&frames.length===count&&new Set(frames.map(f=>f.chunk_id)).size===count&&frames.every(f=>typeof f.exit_code==='number');
+  return Array.from({length:count},(_,i)=>{
     // Multiple calls share one outer result. Attribute output only when the
     // emitted order and the number of frames establish an unambiguous pairing.
-    if(parsed && frames.length && (count===1 || frames.length===count)){
+    if(frames.length && (count===1 || frames.length===count)){
       const assigned=count===1?frames:[frames[i]];
-      return {text:assigned.map(f=>f.output).join(''),error:failed || assigned.some(f=>typeof f.exit_code==='number'&&f.exit_code!==0)};
+      return {text:assigned.map(f=>f.output).join(''),error:failed || assigned.some(f=>typeof f.exit_code==='number'&&f.exit_code!==0),
+        ...(paired?{childExitCode:frames[i].exit_code as number}:{})};
     }
     if(count===1 && !/"chunk_id"\s*:/.test(raw))return {text:raw,error:failed};
     return {text:'Output retained in the source archive.',error:failed};
   });
-  return results;
 }

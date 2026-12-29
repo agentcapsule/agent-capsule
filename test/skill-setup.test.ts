@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
 import {version} from '../package.json' with {type:'json'};
-import {harnessCatalog,registeredHarnesses} from '../src/harnesses/catalog.ts';
+import {harnessCatalog,installableHarnesses,registeredHarnesses} from '../src/harnesses/catalog.ts';
 import {dshIntegration} from '../src/harnesses/dsh/integration.ts';
 import {hostIntegrations} from '../src/harnesses/install-registry.ts';
 import {setupCapsule,setupText} from '../src/host-setup.ts';
@@ -454,7 +454,7 @@ test('selecting multiple Skill hosts preflights all files before publishing the 
 
 test('every host declares a distinct doctor receipt and an installer matching its catalog',()=>{
   const healthFields=new Set<string>();
-  for(const id of registeredHarnesses){
+  for(const id of installableHarnesses){
     const integration=hostIntegrations[id];
     expect(healthFields.has(integration.healthField)).toBe(false);
     healthFields.add(integration.healthField);

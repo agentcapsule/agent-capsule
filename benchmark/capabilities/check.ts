@@ -72,6 +72,8 @@ export function validateMatrix(matrix: any, root = project) {
   assert.deepEqual(mirror,{id:'antigravity',label:'Antigravity',adapter:'desktop-mirror',source:'full-jsonl',receiver:'unverified',activeCaller:'native-cli-and-sdk'});
   assert.equal(harnessCatalog.antigravity.canReceive,false,'Update native evidence before enabling Antigravity as a receiver');
   assert(matrix.nativeCodingRoutes.every((route:any)=>route.from!==mirror.id && route.to!==mirror.id),'A mirror fixture cannot promote an Antigravity native coding route');
+  assert(matrix.nativeCodingRoutes.every((route:any)=>route.from!=='qoder' && route.to!=='qoder'),
+    'Qoder receiver support cannot promote an unmeasured historical native coding route');
   assert.equal(matrix.routes.length, 4, 'The current evidence profile contains four directed routes');
   assert.deepEqual(matrix.scenarios.map((item: any) => item.id), ['coding', 'office', 'personal', 'physical']);
   assert.deepEqual(matrix.dimensions.map((item: any) => item.id), ['history', 'tools', 'skills', 'files', 'environment', 'external-state']);
@@ -752,6 +754,8 @@ Antigravity 源方向使用 Google SDK 的两轮完整轨迹及测试工作区�
 接收端的工作区挂载单独验收。Pi 胶囊挂载到已有项目后，macOS x64 上的官方 agy 1.5.20 在新聊天的第一条回环请求中带入了项目规则、技能说明和来源对话摘录。这项操作只写项目定制文件。原生会话列表与历史导入的评级维持原有门禁。[实测回执](../benchmark/capabilities/antigravity-workspace-attach.json) · [用法](ADDING-A-HARNESS.md#antigravity-workspace-handoff)
 
 另在 macOS x64 和 Linux x64 上分别用官方 agy 1.5.20 建立项目和摘要索引。两端的原生前台命令都把上一个已闭合的业务轮交给 Pi。CLI 根会话的轨迹 ID 与会话 ID 不同，实测身份对和每次接力回执均单独保存。[CLI 实验记录](../benchmark/capabilities/antigravity-cli-caller.json)
+
+Qoder CLI 1.2.5的验证独立于本页基准，见[Qoder CLI验证记录](session-formats/qodercli.md#9-verification)。
 
 ${table(['源 → 目标', ...matrix.harnesses.map((item: any) => item.label)], harnessGrid)}
 

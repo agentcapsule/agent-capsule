@@ -19,6 +19,7 @@ export const harnessCatalog = {
   dsh:{displayName:'DeepSeek Harness',homeVariable:'DSH_HOME',defaultHome:'.dsh',binaryNames:['dsh'],appNames:['DeepSeek Harness.app'],setup:'plugin',canReceive:true},
   codex:{displayName:'Codex',homeVariable:'CODEX_HOME',defaultHome:'.codex',binaryNames:['codex'],appNames:['Codex.app'],setup:'skill',canReceive:true},
   claude:{displayName:'Claude Code',homeVariable:'CLAUDE_CONFIG_DIR',defaultHome:'.claude',binaryNames:['claude'],appNames:[],setup:'skill',canReceive:true},
+  qoder:{displayName:'Qoder CLI',homeVariable:'QODER_CONFIG_DIR',defaultHome:'.qoder',binaryNames:['qoder','qodercli'],appNames:[],setup:'none',canReceive:true},
   t3code:{displayName:'T3 Code',homeVariable:'T3CODE_HOME',defaultHome:'.t3',binaryNames:['t3','t3code'],appNames:['T3 Code.app'],setup:'none',canReceive:true},
   'pi-roam':{displayName:'Pi Roam',homeVariable:'CAPSULE_PI_ROAM_HOME',defaultHome:'.local/share/pi/pis',binaryNames:['pi-roam'],appNames:['Pi Roam.app'],setup:'plugin',canReceive:true},
   antigravity:{displayName:'Antigravity',homeVariable:'CAPSULE_ANTIGRAVITY_HOME',defaultHome:'.gemini/antigravity',binaryNames:['agy','antigravity'],appNames:['Antigravity.app','Antigravity IDE.app'],alternateStateDirs:['.gemini/antigravity-cli','.gemini/antigravity-ide'],setup:'skill',canReceive:false},
@@ -28,9 +29,12 @@ export type Harness = keyof typeof harnessCatalog;
 export type ReceiverHarness = {[K in Harness]:(typeof harnessCatalog)[K]['canReceive'] extends true?K:never}[Harness];
 export type NativeReceiverHarness=Exclude<ReceiverHarness,'t3code'>;
 export const registeredHarnesses:readonly Harness[] = Object.freeze(Object.keys(harnessCatalog) as Harness[]);
+export type InstallableHarness = {[K in Harness]:(typeof harnessCatalog)[K]['setup'] extends 'none'?never:K}[Harness];
+export const installableHarnesses:readonly InstallableHarness[] = Object.freeze(registeredHarnesses.filter((id):id is InstallableHarness=>(harnessCatalog[id] as HostMetadata).setup!=='none'));
 export const restorableHarnesses:readonly ReceiverHarness[] = Object.freeze(registeredHarnesses.filter((id):id is ReceiverHarness=>harnessCatalog[id].canReceive));
 export function isHarness(value:unknown):value is Harness {return typeof value==='string' && Object.hasOwn(harnessCatalog,value);}
 export function harnessId(value:string):Harness|undefined {
+  if(value==='qodercli')return 'qoder';
   if(value==='ag')return 'antigravity';
   if(value==='claude-code')return 'claude';
   if(value==='deepseek-harness')return 'dsh';

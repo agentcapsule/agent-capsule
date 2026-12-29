@@ -121,6 +121,14 @@ function hasClientState(name:Harness,state:string){
   if(!statSync(state,{throwIfNoEntry:false})?.isDirectory())return false;
   if(name==='t3code')return !!statSync(join(state,'userdata','statev2.sqlite'),{throwIfNoEntry:false})?.isFile();
   if(name==='pi-roam')return !instances(state).next().done;
+  if(name==='qoder'){
+    // Installing /cap creates the profile and skills tree without Qoder CLI.
+    // Check for native profile artifacts without opening settings or transcripts.
+    try{
+      return !!statSync(join(state,'settings.json'),{throwIfNoEntry:false})?.isFile() ||
+        !!statSync(join(state,'projects'),{throwIfNoEntry:false})?.isDirectory();
+    }catch{return false;}
+  }
   if(name!=='codex'&&name!=='claude'&&name!=='dsh'&&name!=='pi')return true;
   try{
     return readdirSync(state,{withFileTypes:true}).some(entry=>{

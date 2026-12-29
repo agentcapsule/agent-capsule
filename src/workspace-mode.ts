@@ -8,7 +8,7 @@ import type {TreeNode} from './types.ts';
 export const workspaceModes=['none','used','git','all','full','skills','skeleton'] as const;
 export type WorkspaceMode = typeof workspaceModes[number];
 export const instructions=['AGENTS.md','CLAUDE.md','GEMINI.md'];
-export const skillRoots=['skills','.agents/skills','.pi/skills','.dsh/skills','.claude/skills','.codex/skills','.gemini/skills'];
+export const skillRoots=['skills','.agents/skills','.pi/skills','.dsh/skills','.claude/skills','.codex/skills','.gemini/skills','.qoder/skills'];
 export const projectMetadata=[...instructions,...skillRoots];
 export function isProjectMetadata(path:string){
   return instructions.includes(path)||skillRoots.some(root=>path===root||path.startsWith(root+'/'));

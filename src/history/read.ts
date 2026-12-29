@@ -3,6 +3,8 @@ import {homedir} from 'node:os';
 import {basename,dirname,join,relative} from 'node:path';
 import {ClaudeTranscript} from '../claude-checkpoint.ts';
 import {verifyContinuation} from '../harnesses/native-discovery.ts';
+import {qoderContinuedSession} from '../harnesses/qoder/adapter.ts';
+import {scanQoderTranscript} from '../harnesses/qoder/format.ts';
 import {createHash} from 'node:crypto';
 import {codexBuffers,compressedRollout} from '../codex-io.ts';
 import {codexLineageProjectionRows,resolveCodexLineage} from '../codex-lineage.ts';
@@ -118,7 +120,6 @@ function antigravity(root:string,path:string,out:Transcript){
 
 // Automatic local and SSH collection requires a history reader for each
 // format. Registering a handoff adapter alone must not expand that scope.
-
 function project(harness:typeof historyReaders[number],root:string,source:string|IndexedSession){
   const out=new Transcript();
   if(typeof source!=='string'){
@@ -140,6 +141,18 @@ function project(harness:typeof historyReaders[number],root:string,source:string
         }catch{out.gaps.add('incomplete-log');}
       }
       break;
+    case 'qoder':{
+      let position=0;
+      const data=scanQoderTranscript(logRows(source,out),{allowUnanswered:true,view(row,disposition){
+        if(!disposition?.capsuleCompactionContext && (row.role==='user'||row.role==='assistant'))out.addVisible(String(++position),row.role,row.content,row.timestamp);
+      }});
+      if(basename(source)!==data.id+'.jsonl')throw new Error('Invalid Qoder conversation identity');
+      if(!out.gaps.size && qoderContinuedSession(source,data))return;
+      out.id=data.id;
+      out.project=projectLabel(data.cwd);
+      if(data.partial)out.gaps.add(data.completedRows?'incomplete-log':'prompt-only');
+      break;
+    }
     case 'pi':piMessages(logRows(source,out),out);break;
     case 'dsh':
       if(!/session\.v4\.jsonl(?:\.zstd)?$/.test(source) ||

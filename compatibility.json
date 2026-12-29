@@ -48,6 +48,12 @@
       "1.11.0": "Text preview for Chord 4 and Durable at d9f5a45. Synthetic fixtures cover idle main conversations, local and remote locations, and handoff to Pi, Codex, Claude Code and DSH. An isolated Linux Roam server and workers on Node 26.15.1 verified online registration, offline startup consumption, restart, duplicate suppression and idle recapture. All five palette actions passed the official page harness. Model continuation was not tested."
     }
   },
+  "qoder": {
+    "baseline": "1.2.5",
+    "checks": {
+      "1.2.5": "Linux transcript capture, /cap handoff, isolated restore and explicit append-only file publication into a current or separate private Qoder profile. Verified Qoder-to-Qoder continuation in a disposable current profile and Claude-to-Qoder continuation in isolated state. Synthetic incoming checks cover Pi, DSH, Codex, Claude Code, Qoder and Antigravity, with text-only projections from T3 Code and Pi Roam. The stricter native dispatch requirement has synthetic retry and refusal coverage. In an independently signed-in Linux source, the official CLI ran two observed saves from the same synthetic Read turn and a Git move into an isolated profile. The moved session was listed offline; a new model turn in that target was not tested. Includes closed-prefix and committed compaction checks, Git deltas, collections, observed file scopes and selective sharing. Capsule succession hides the earlier listing only after verified continuation. The original Apple Silicon macOS preview covered capture and same-platform, single-session Qoder restore into a new workspace and profile. On macOS 12.6.2, official CLI 1.2.5 resumed an imported session in a separately signed-in profile, used a historical Read result to write the expected file, and closed the turn. Recapture and offline listing in a second fresh profile passed. This same-Mac run did not test cross-device continuation. No native supersession event or verifiable model-request archive has been established."
+    }
+  },
   "antigravity": {
     "baseline": "1.6.1",
     "checks": {

@@ -30,7 +30,13 @@ export function portableLinkTarget(root:string,path:string,target:string):string
   return [linkSpelling(relative(dirname(path),root)),tail].filter(Boolean).join('/') || '.';
 }
 
-export function containedLink(root: string, path: string, target: string): boolean {
+type LinkLookup=(directory:string,name:string)=>{name?:string;target?:string};
+const diskLink:LinkLookup=(directory,name)=>{
+  const path=join(directory,name);
+  return lstatSync(path,{throwIfNoEntry:false})?.isSymbolicLink()?{target:readlinkSync(path)}:{};
+};
+
+export function containedLink(root: string, path: string, target: string, lookup:LinkLookup=diskLink): boolean {
   const boundary = realpathSync(root);
   let current = join(boundary, relative(resolve(root), dirname(path)));
   let pending = linkSpelling(target).split('/');
@@ -47,13 +53,11 @@ export function containedLink(root: string, path: string, target: string): boole
     if (component === '..') {
       current = dirname(current);
     } else {
-      const next = join(current, component);
-      let symbolic = false;
-      try { symbolic = lstatSync(next).isSymbolicLink(); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-      if (symbolic) {
+      const entry = lookup(current,component);
+      const next = join(current,entry.name??component);
+      if (entry.target!==undefined) {
         if (++expansions > 40) throw new Error('Cyclic symbolic link');
-        const nested = readlinkSync(next);
+        const nested = entry.target;
         if (isAbsolute(nested)) {
           const tail=absoluteLinkTail(boundary,root,nested);
           if(tail===undefined)return false;
@@ -74,8 +78,8 @@ export function isExternalConfigLink(root:string,path:string):boolean {
     !containedLink(root,path,readlinkSync(path));
 }
 
-export function assertContainedLink(root: string, path: string, target: string): void {
-  if (!containedLink(root,path,target)) throw new Error('Symbolic link escapes destination');
+export function assertContainedLink(root: string, path: string, target: string, lookup?:LinkLookup): void {
+  if (!containedLink(root,path,target,lookup)) throw new Error('Symbolic link escapes destination');
 }
 
 export function relocateText(text: string, mappings: [string, string][]): string {

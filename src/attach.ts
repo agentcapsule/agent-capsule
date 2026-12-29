@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {accessSync,closeSync,constants,copyFileSync,cpSync,linkSync,lstatSync,mkdirSync,openSync,readdirSync,readFileSync,readlinkSync,realpathSync,renameSync,rmdirSync,symlinkSync,unlinkSync} from 'node:fs';
 import {basename,dirname,join,relative,resolve,sep} from 'node:path';
 import {assertContainedLink,inside} from './paths.ts';
+import {assertProjectNamesFit,matchingProjectName} from './tree.ts';
 import {instructions,skillRoots} from './workspace-mode.ts';
 import type {Store} from './store.ts';
 import type {TreeNode} from './types.ts';
@@ -28,7 +29,7 @@ function directories(root:string,path:string,create:boolean) {
 export function bootstrapResources(resources:string|undefined,workspace:string,harness:string,receiver?:string,sourceHarness?:string) {
   const added:string[]=[];
   const nativeRoots=harness==='claude'?['.claude/skills']:harness==='codex'?['.agents/skills']:
-    [harness==='dsh'?'.dsh/skills':'.pi/skills','.agents/skills'];
+    [harness==='dsh'?'.dsh/skills':harness==='qoder'?'.qoder/skills':'.pi/skills','.agents/skills'];
   const projectSkills=harness==='claude'?'.claude/skills':'.agents/skills';
   for(const name of instructions){
     if(receiver && stat(join(receiver,name)))continue;
@@ -45,7 +46,7 @@ export function bootstrapResources(resources:string|undefined,workspace:string,h
     }
   }
   const roots=[
-    ...skillRoots.slice(1).map(prefix=>({base:workspace,prefix})),
+    ...(harness==='qoder'?nativeRoots:skillRoots.slice(1)).map(prefix=>({base:workspace,prefix})),
     ...(resources?skillRoots.map(prefix=>({base:resources,prefix})):[]),
   ];
   for (const {base,prefix} of roots) {
@@ -90,28 +91,29 @@ function inspectOverlayEntry(target:string,local:string,directory:boolean,policy
   return !!dest;
 }
 
-export function checkOverlayWrites(target:string,paths:Iterable<string>,stateParent:string){
-  const dev=lstatSync(target).dev,checked=new Set<string>();
+function mountAt(path:string):string|number {
+  if(process.platform!=='linux')return lstatSync(path).dev;
+  // OverlayFS may report different devices for entries on the same Linux mount.
+  const fd=openSync(path,0o10000000|constants.O_NOFOLLOW);
+  try{
+    const id=readFileSync('/proc/self/fdinfo/'+fd,'utf8').match(/^mnt_id:\s*(\d+)$/m)?.[1];
+    if(id===undefined)throw new Error('Cannot determine the attach filesystem');
+    return id;
+  }finally{closeSync(fd);}
+}
+
+export function checkOverlayWrites(target:string,paths:readonly string[],stateParent:string){
+  const checked=new Set<string>();
   const incompatible=()=>new Error('Choose an attach state directory on the project filesystem for atomic backups and installation');
-  const mountAt=(path:string):string|undefined=>{
-    if(process.platform!=='linux')return;
-    // Linux O_PATH obtains the real mount ID without opening a file or device for reading.
-    const fd=openSync(path,0o10000000|constants.O_NOFOLLOW);
-    try{
-      const id=readFileSync('/proc/self/fdinfo/'+fd,'utf8').match(/^mnt_id:\s*(\d+)$/m)?.[1];
-      if(id===undefined)throw new Error('Cannot determine the attach filesystem');
-      return id;
-    }finally{closeSync(fd);}
-  };
   const mount=mountAt(target);
-  if(lstatSync(stateParent).dev!==dev||mountAt(stateParent)!==mount)throw incompatible();
+  if(mountAt(stateParent)!==mount)throw incompatible();
   for(const local of paths){
-    const destination=join(target,local),entry=stat(destination);
-    if(entry&&(entry.dev!==dev||mountAt(destination)!==mount))throw incompatible();
-    let parent=dirname(destination),current=stat(parent);
-    while(!current){parent=dirname(parent);current=stat(parent);}
+    const destination=join(target,local);
+    if(stat(destination)&&mountAt(destination)!==mount)throw incompatible();
+    let parent=dirname(destination);
+    while(!stat(parent))parent=dirname(parent);
     if(checked.has(parent))continue;
-    if(current.dev!==dev||mountAt(parent)!==mount)throw incompatible();
+    if(mountAt(parent)!==mount)throw incompatible();
     try{accessSync(parent,constants.W_OK|constants.X_OK);}
     catch(error){
       if(['EACCES','EPERM','EROFS'].includes((error as NodeJS.ErrnoException).code??''))
@@ -120,33 +122,80 @@ export function checkOverlayWrites(target:string,paths:Iterable<string>,statePar
     }
     checked.add(parent);
   }
+  assertProjectNamesFit(target,paths);
+}
+
+type OverlayEntry={local:string;dir:boolean;exists:boolean;link?:string};
+
+export function checkOverlayPlan(target:string,ops:readonly OverlayEntry[],stateParent:string){
+  checkOverlayWrites(target,ops.map(op=>op.local),stateParent);
+  if(!ops.some(op=>op.link!==undefined))return;
+  const planned=new Map<string,Map<string,OverlayEntry>>(),keys=new Map<string,string>();
+  function directoryKey(directory:string):string {
+    const cached=keys.get(directory);
+    if(cached!==undefined)return cached;
+    const state=lstatSync(directory,{bigint:true,throwIfNoEntry:false});
+    let key:string;
+    if(state){
+      if(!state.isDirectory())throw new Error('Symbolic link traverses a receiving path that is not a directory.');
+      key=state.dev+':'+state.ino;
+    }else{
+      const parent=directoryKey(dirname(directory)),name=basename(directory);
+      const entry=planned.get(parent)?.get(name);
+      if(entry&&!entry.dir)throw new Error('Symbolic link traverses a receiving path that is not a directory.');
+      key=JSON.stringify([parent,name]);
+    }
+    keys.set(directory,key);
+    return key;
+  }
+  for(const op of ops){
+    const key=directoryKey(dirname(join(target,op.local)));
+    let siblings=planned.get(key);
+    if(!siblings)planned.set(key,siblings=new Map());
+    siblings.set(basename(op.local),op);
+  }
+  function lookup(directory:string,name:string):{name?:string;target?:string}{
+    const siblings=planned.get(directoryKey(directory));
+    if(siblings){
+      let alias:string|undefined=name;
+      if(!siblings.has(name)){
+        let parent=directory;
+        while(!stat(parent))parent=dirname(parent);
+        if(!inside(target,realpathSync(parent)))throw new Error('Receiving project path must be a directory.');
+        alias=matchingProjectName(parent,name,[...siblings.keys()]);
+      }
+      if(alias!==undefined)return {name:alias,target:siblings.get(alias)!.link};
+    }
+    const path=join(directory,name);
+    return stat(path)?.isSymbolicLink()?{target:readlinkSync(path)}:{};
+  }
+  for(const op of ops)if(op.link!==undefined)assertContainedLink(target,join(target,op.local),op.link,lookup);
 }
 
 export function preflightOverlay(view:Pick<Store,'json'>,tree:string,target:string,policy:ConflictAction,stateParent:string){
   realDirectory(target);
-  const writes:string[]=[];
+  const ops:OverlayEntry[]=[];
   function inspect(id:string,prefix:string){
     for(const entry of view.json<TreeNode>(id).entries){
-      const local=join(prefix,entry.name),directory=entry.kind==='tree';
-      const exists=inspectOverlayEntry(target,local,directory,policy);
+      const local=join(prefix,entry.name),dir=entry.kind==='tree';
+      const exists=inspectOverlayEntry(target,local,dir,policy);
       if(exists==='skip')continue;
-      if(!exists||!directory)writes.push(local);
-      if(directory)inspect(entry.id!,local);
+      if(!exists||!dir)ops.push({local,dir,exists,link:entry.kind==='link'?entry.target:undefined});
+      if(dir)inspect(entry.id!,local);
     }
   }
   inspect(tree,'');
-  checkOverlayWrites(target,writes,stateParent);
+  checkOverlayPlan(target,ops,stateParent);
 }
 
-type OverlayEntry={local:string;dir:boolean;exists:boolean};
 export function planStagedOverlay(source:string,target:string,policy:ConflictAction,bootstrap:readonly string[]){
   const ops:OverlayEntry[]=[],skipped:string[]=[];
   const inspect=(prefix:string)=>{
     for(const name of readdirSync(join(source,prefix)).sort()){
-      const local=join(prefix,name),dir=lstatSync(join(source,local)).isDirectory();
+      const local=join(prefix,name),path=join(source,local),stat=lstatSync(path),dir=stat.isDirectory();
       const exists=inspectOverlayEntry(target,local,dir,policy,bootstrap);
       if(exists==='skip'){skipped.push(local);continue;}
-      if(!exists||!dir)ops.push({local,dir,exists});
+      if(!exists||!dir)ops.push({local,dir,exists,link:stat.isSymbolicLink()?readlinkSync(path):undefined});
       if(dir)inspect(local);
     }
   };

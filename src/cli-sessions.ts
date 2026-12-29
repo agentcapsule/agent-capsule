@@ -7,7 +7,7 @@ export interface SessionFilter {grep?: string}
 
 /** Main conversations remain visible even if the current checkpoint is blocked. */
 export function isMainSession(row: DiscoveredSession): boolean {
-  return !row.kind && Boolean(row.firstMessage || row.title || row.hasCompactionContext);
+  return !row.kind && !row.superseded && Boolean(row.firstMessage || row.title || row.hasCompactionContext);
 }
 
 export function filterSessions(rows: DiscoveredSession[], filter: SessionFilter, includeInternal = false): DiscoveredSession[] {
@@ -73,7 +73,7 @@ export function ageText(ms: number): string {
 export function sessionTitle(row:DiscoveredSession){
   const text=row.title??row.firstMessage??(row.hasCompactionContext?'Imported context':'');
   const title=displayText(text).replace(/\s+/gu,' ').trim()||'—';
-  return [row.workspaceMissing?'project missing':'',row.questionsOnly?'Q&A only':'',row.unanswered?'unanswered question':'',row.previousTurn?'last completed turn':'',title].filter(Boolean).join(' · ');
+  return [row.supersededBy?'superseded by '+row.supersededBy.slice(0,8):row.superseded?'superseded':'',row.workspaceMissing?'project missing':'',row.questionsOnly?'Q&A only':'',row.unanswered?'unanswered question':'',row.previousTurn?'last completed turn':'',title].filter(Boolean).join(' · ');
 }
 
 export interface SessionListOptions {

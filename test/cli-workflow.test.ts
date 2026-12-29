@@ -498,6 +498,20 @@ test('command help fits common terminal sizes and keeps commands copyable', () =
   expect(commandHelp('save', false, 40)).toContain('--workspace <mode>\n    git');
 });
 
+test('Qoder help distinguishes an unused destination from a Git restore into an existing checkout', () => {
+  expect(commandHelp('load',false,140)).toContain('Qoder: optional unused recovery path');
+  expect(commandHelp('move',false,140)).toContain('Qoder: optional unused recovery path');
+  const move=commandHelp('move',true,140);
+  expect(move).toContain('A saved Qoder Git delta can update a clean matching checkout.');
+  expect(move).toContain('--supersede-source');
+  for(const command of ['load','move']){
+    const help=commandHelp(command,true,140);
+    for(const option of ['--qoder-profile','--activate-resources','--fetch-git-base'])expect(help).toContain(option);
+    expect(help).toMatch(/^\s*--activate-resources +Enable instructions and manual skills from a trusted local Qoder resource pack/m);
+    expect(help).toContain('Apple Silicon macOS');
+  }
+});
+
 test('three help layers stay concise, grouped and command-specific', () => {
   const f = fixture();
   try {

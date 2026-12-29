@@ -44,9 +44,10 @@ function projectCaller(host:Harness, adapter:NativeCaller, file:string, id:strin
 export function selectCaller(harness:Harness|undefined, suppliedId:string|undefined, workspace:string, args:string[]):SelectedCaller {
   const available=registeredHarnesses.filter(id=>getHarnessAdapter(id).caller);
   if(harness && !available.includes(harness))throw new Error('Self-capture needs --harness '+available.join(' or '));
-  const hosts=harness ? [harness] : available;
-  const nativeIds=Object.fromEntries(hosts.map(id=>[id,getHarnessAdapter(id).caller!.nativeId(process.env)]));
   const explicit = suppliedId?.trim();
+  if(harness && !getHarnessAdapter(harness).caller!.inspect && !explicit)throw new Error('Self-capture needs the current host session UUID');
+  const hosts=harness ? [harness] : available.filter(id=>getHarnessAdapter(id).caller!.inspect);
+  const nativeIds=Object.fromEntries(hosts.map(id=>[id,getHarnessAdapter(id).caller!.nativeId(process.env)]));
   const identified = hosts.filter(host => nativeIds[host]);
   if (!harness && identified.length > 1 && !explicit) throw new Error('Multiple hosts supplied a session ID. Choose --harness '+identified.join(' or ')+'.');
   const search = identified.length ? identified : hosts;
@@ -55,7 +56,8 @@ export function selectCaller(harness:Harness|undefined, suppliedId:string|undefi
   if (id && (!search.some(host=>validId(host,id)) || (identified.length && !identified.some(host => nativeIds[host] === id))))
     throw new Error('Self-capture needs the current host session UUID');
 
-  const roots = worktreeRoots(workspace);
+  const exact=canonicalDirectory(workspace);
+  const roots = harness==='qoder'?new Set(exact?[exact]:[]):worktreeRoots(workspace);
   let selected:SelectedCaller|undefined;
   let matchingFiles = 0;
   for (const host of search) {
@@ -80,7 +82,7 @@ export function selectCaller(harness:Harness|undefined, suppliedId:string|undefi
       const candidate = projectCaller(host,adapter,file,fileId,roots,workspace,args);
       if (!candidate) continue;
       if (!id) {
-        const tail = adapter.inspect(file,candidate.caller);
+        const tail = adapter.inspect!(file,candidate.caller);
         // Two active matches in this file are also two candidates globally.
         // Skipping the whole file would misattribute the capture to a sibling.
         if (tail.ambiguous) throw new Error(ambiguous);
