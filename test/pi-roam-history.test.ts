@@ -297,6 +297,31 @@ test('a busy Roam main retains its own family without blocking another reset, ar
   expect(search('branch answer 40')).toHaveLength(1);
 });
 
+test('a busy Roam main switch retains the last readable family until its replacement settles',async()=>{
+  const {home,pis,server,worker}=fixture(),state=join(home,'.capsule');
+  worker.fork(30,{conversationId:1,at:6});
+  const refresh=()=>collectHistory([],state,roamHistorySource({HOME:home,CAPSULE_PI_ROAM_HOME:pis}));
+  const search=(opts={})=>searchHistory([],opts,state).items;
+  await refresh();
+  const [main]=search(),[branch]=search({branches:main.id});
+  expect(branch.text).toBe('branch prompt 30');
+  // setMain may remove the previous server row before the new main is idle.
+  server.db.exec(`UPDATE "pi.sessions.store:pi.sessions.agents" SET main='30',busy=1;
+    DELETE FROM "pi.sessions.store:pi.sessions.conversations" WHERE conversation='10'`);
+  const receipt=await refresh();
+  expect(receipt.status).toBe('failed');
+  expect(JSON.parse(readFileSync(join(receipt.directory,'manifest.json'),'utf8')).sessions).toEqual([]);
+  expect(search()).toMatchObject([{id:main.id,retained:true}]);
+  expect(search({branches:main.id})).toMatchObject([{id:branch.id,mainId:main.id,retained:true}]);
+  server.db.exec('UPDATE "pi.sessions.store:pi.sessions.agents" SET busy=0');
+  expect((await refresh()).status).toBe('complete');
+  expect(search()).toMatchObject([{id:main.id}]);
+  expect(search()[0].retained).toBeUndefined();
+  expect(search({branches:main.id})).toEqual([]);
+  expect(searchHistory(['branch answer 30'],{},state).items).toMatchObject([{id:main.id}]);
+  expect(searchHistory(['question sample'],{'include-internal':true},state).items).toEqual([]);
+});
+
 test('archiving a Roam workspace retires its main and forks even when the conversation stays open',async()=>{
   const {home,pis,server,worker}=fixture(),state=join(home,'.capsule');
   worker.fork();

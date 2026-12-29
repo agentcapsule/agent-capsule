@@ -1,5 +1,5 @@
 import {harnessHome} from '../harnesses/catalog.ts';
-import {listMain,readRoamHistory} from '../harnesses/pi-roam/source.ts';
+import {listMain,locator,readRoamHistory} from '../harnesses/pi-roam/source.ts';
 import type {HistoryPath} from '../harnesses/pi-roam/durable.ts';
 import {roamTarget} from '../harnesses/pi-roam/target.ts';
 import {SessionChangedError} from '../session-io.ts';
@@ -23,7 +23,9 @@ export function roamHistorySource(env=process.env):Source{
     try{mains=listMain(instance,true);}
     catch{yield {harness,reason:'unreadable-source'};return;}
     for(const main of mains){
-      const id=digest(profile,main.id);
+      // A worker owns one History family even when setMain changes the
+      // conversation. Still pin the exact selection while reading below.
+      const id=digest(profile,locator(main.session).sessionId);
       try{
         const result=readRoamHistory(main.session);
         if(main.id!==result.id)throw new SessionChangedError();
