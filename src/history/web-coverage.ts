@@ -5,6 +5,9 @@ import {historyMessages} from './web-dates.ts';
 export const chineseUI=()=>/^zh(?:-|$)/i.test(Intl.DateTimeFormat().resolvedOptions().locale);
 export const webNames:Record<WebFileClient,string>={chatgpt:'ChatGPT',gemini:'Gemini',deepseek:'DeepSeek'};
 export {webClients};
+export const webZipSources:Record<WebFileClient,string>={
+  chatgpt:'https://chatgpt.com/#settings/DataControls',gemini:'https://takeout.google.com/',deepseek:'https://chat.deepseek.com/',
+};
 export const webSource=(site:WebFileClient,chinese=chineseUI())=>webNames[site]+(chinese?'（网页端）':' (Web)');
 export type WebCoverage=Partial<Record<WebFileClient,{
   sessions:number;messages:number;dated:number;undated:number;partial:number;promptOnly:number;singleTurn:number;
@@ -68,13 +71,22 @@ export function webDateHelp(command:string,web:WebCoverage){
 }
 
 export function webImportHint(command:string,web:WebCoverage){
-  if(command==='/cap')return '';
+  const zh=chineseUI();
+  const missing=webFileClients.filter(site=>!web[site]?.first);
+  if(!missing.length)return '';
+  if(command==='/cap'){
+    const names=missing.map(site=>webNames[site]).join(' / ');
+    const link=missing.includes('deepseek')?' '+webZipSources.deepseek:'';
+    return (zh?'还可导入 '+names+' 的网页记录。把官方 ZIP 的本机路径或附件发到这里即可，也可以稍后再加。':
+      'You can also add '+names+' web chats. Share the official ZIP’s local path or attach it here, now or later.')+link;
+  }
   const tips=[
     !web.chatgpt?.first && '  ChatGPT → Settings → Data Controls → Export Data (conversations.json)',
-    !web.gemini?.first && '  Google Takeout → My Activity → Gemini Apps (MyActivity.html or MyActivity.json for prompts only)',
+    !web.deepseek?.first && '  DeepSeek (Web) → '+webZipSources.deepseek+' → Export chat data (ZIP)',
+    !web.gemini?.first && '  Gemini → Google Takeout → My Activity → Gemini Apps (MyActivity.html or MyActivity.json for prompts only)',
   ].filter(Boolean);
-  if(chineseUI()){
-    const sources=[!web.chatgpt?.first && 'ChatGPT 数据控制',!web.gemini?.first && 'Google Takeout'].filter(Boolean);
+  if(zh){
+    const sources=[!web.chatgpt?.first && 'ChatGPT 数据控制',!web.gemini?.first && 'Google Takeout（Gemini）',!web.deepseek?.first && 'DeepSeek 网页版（'+webZipSources.deepseek+'）'].filter(Boolean);
     return sources.length?'如需带日期的网页聊天，请从 '+sources.join('、')+' 下载官方 ZIP，运行 '+command+' recall import "export.zip"。':'';
   }
   return tips.length?[

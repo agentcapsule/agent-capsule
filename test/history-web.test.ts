@@ -191,17 +191,23 @@ test('dated coverage changes only its own download hint and never refreshes the 
     web:{chatgpt:{messages:3,dated:2,undated:1,first:'2025-01-01T00:00:00.000Z'},gemini:{messages:1,undated:0}}});
   expect(JSON.stringify(status)).not.toMatch(/PRIVATE|web activity|import:|extracted/);
   const both=historyText(await collectHistory([],home,local));
-  expect(both).not.toContain('Optional');
+  expect(both).toContain('DeepSeek');
+  await importHistory(file('conversations.json',[deepseekThread()]),false,home);
+  const all=historyText(await collectHistory([],home,local));
+  expect(all).not.toContain('Optional');
+  expect(all).toContain('DeepSeek (Web)');
   expect(both).toContain('prompt-only');
 });
 
 test('the source selector keeps SSH aliases and web services distinct with or without hosts',()=>{
   const choices=recallChoices(['gemini','chatgpt','lab'],{},false,true);
-  expect(choices.slice(-2).map(item=>item.label)).toEqual(['ChatGPT (Web)','Gemini (Web)']);
-  expect(recallChoices([],{},true,true).slice(-2).map(item=>item.label)).toEqual(['ChatGPT（网页端）','Gemini（网页端）']);
+  expect(choices.slice(-3,-1).map(item=>item.label)).toEqual(['ChatGPT (Web)','Gemini (Web)']);
+  expect(recallChoices([],{},true,true).slice(-3,-1).map(item=>item.label)).toEqual(['ChatGPT（网页端）','Gemini（网页端）']);
   expect(recallChoices([],{},false,false).some(item=>item.label.includes('(Web)'))).toBeFalse();
   expect(recallSelection(choices,[1,3,4,5])).toEqual({hosts:['gemini','lab'],web:['chatgpt','gemini'],readers:['pi','dsh','codex','claude','antigravity','workbuddy','qwenwork','dumate']});
   expect(recallSelection(choices,[])).toEqual({hosts:[],web:[],readers:['pi','dsh','codex','claude','antigravity','workbuddy','qwenwork','dumate','chatgpt','gemini']});
+  expect(choices.at(-1)?.label).toContain('ZIP · DeepSeek');
+  expect(recallSelection(choices,[choices.length])).toEqual({hosts:[],web:['deepseek'],readers:[]});
   expect(recallSelection(choices,[8,14])).toEqual({hosts:[],web:[],readers:['codex','chatgpt']});
   expect(()=>recallSelection(choices,[99])).toThrow('displayed list');
   const local=recallChoices([],{},true);
@@ -213,11 +219,12 @@ test('suggestions use only matching ZIP names and drops handle spaces without ex
   const dir=join(root,'Downloads');
   mkdirSync(dir);
   const name='chatgpt demo (1).zip';
-  for(const item of [name,'takeout-20251225T000000Z-001.zip','other.zip','chatgpt.zip.crdownload'])
+  for(const item of [name,'takeout-20251225T000000Z-001.zip','other.zip','chatgpt.zip.crdownload','DeepSeek-export.zip'])
     writeFileSync(join(dir,item),'not opened');
   mkdirSync(join(dir,'chatgpt-dir.zip'));
   expect(suggestedExports('chatgpt',root).map(f=>f.name)).toEqual([name]);
   expect(suggestedExports('gemini',root).map(f=>f.name)).toEqual(['takeout-20251225T000000Z-001.zip']);
+  expect(suggestedExports('deepseek',root).map(f=>f.name)).toEqual(['DeepSeek-export.zip']);
   const path=join(dir,name);
   for(const drag of ['"'+path+'"',"& '"+path+"'",pathToFileURL(path).href])
     expect(droppedPath(drag)).toBe(path);
@@ -284,7 +291,12 @@ test('explicit web import restricts the service and plain JSON recall never pick
   writeFileSync(join(root,'Downloads','chatgpt-demo.zip'),'unreadable');
   const run=(...args:string[])=>spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,
     [join(import.meta.dir,'../lib/cli.js'),'recall',...args,'--json'],{cwd:root,env:{HOME:root,CAPSULE_HOME:home,PATH:root},encoding:'utf8'});
-  expect(JSON.parse(run().stdout)).toMatchObject({web:{},sources:[{source:'local'}]});
+  const receipt=JSON.parse(run().stdout);
+  expect(receipt).toMatchObject({web:{},sources:[{source:'local'}],webZipSources:{
+    chatgpt:'https://chatgpt.com/#settings/DataControls',gemini:'https://takeout.google.com/',deepseek:'https://chat.deepseek.com/',
+  }});
+  expect(receipt.browser).toBeUndefined();
+  expect(JSON.parse(run('--local','--harness','codex').stdout).webZipSources).toBeUndefined();
   for(const args of [['import',path,'--harness','pi'],['--harness','unknown'],['import',path,'--host','lab']])
     expect(run(...args).status).not.toBe(0);
   const result=run('import',path,'--harness','gemini');
@@ -422,4 +434,21 @@ test('DeepSeek is a file source, never an automatic local, SSH or browser reader
   expect(all.native.map(String)).not.toContain('deepseek');
   expect(()=>collectionSelection({harness:'deepseek'})).toThrow('recall import');
   expect(()=>collectionSelection({harness:'codex,deepseek'})).toThrow('recall import');
+});
+
+test('optional ZIP guidance lets an agent resume after a machine scan without losing its results',async()=>{
+  const local={name:'local',read:()=>[]};
+  const before=await collectHistory([],home,local);
+  const chat=historyText(before,'/cap');
+  for(const name of ['DeepSeek','ChatGPT','Gemini','ZIP','local path'])expect(chat).toContain(name);
+  expect(chat).not.toContain('recall import');
+  expect(historyText(before,'/cap',false)).not.toContain('DeepSeek');
+  const scan=historyStatus(home).lastLocalScanAt;
+  const zip=archive([['conversations.json',JSON.stringify([deepseekThread()])]]);
+  expect(await importHistory(zip,false,home,'deepseek')).toMatchObject({imported:1});
+  expect(historyStatus(home).lastLocalScanAt).toBe(scan);
+  const after=await collectHistory([],home,local);
+  expect(historyText(after,'/cap')).toContain('DeepSeek (Web)');
+  expect(historyText(after,'/cap')).not.toContain('DeepSeek web chats');
+  expect(searchHistory(['pointer'],{harness:'deepseek'},home).items).toHaveLength(1);
 });
