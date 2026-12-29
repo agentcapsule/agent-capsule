@@ -1,6 +1,6 @@
 import type {RecordValue} from '../src/types.ts';
 import {expect,test} from 'bun:test';
-import {activeTranscript,ancestry} from '../src/harnesses/pi-roam/durable.ts';
+import {activeTranscript,ancestry,historyPath} from '../src/harnesses/pi-roam/durable.ts';
 
 const user=(content:string)=>({role:'user',content});
 const prompt=(id:number,text:string)=>({id,kind:'pi.user',model:[user(text)]});
@@ -48,4 +48,16 @@ test('Roam exports only authored words and completed answers, with temporary wor
   expect(()=>activeTranscript([{...sent,kind:'pi.things.request'},answer(3,'done')])).toThrow('unsupported');
   const edit={id:7,kind:'edit',edits:[{target:2,action:'replace',messages:sent.model}]};
   expect(activeTranscript([...rows,edit])).toEqual(activeTranscript(rows));
+  const compacted=[...rows,prompt(8,'new prompt'),
+    {id:9,kind:'pi.compaction',head:8,model:[user('model summary')]},answer(10,'new answer')];
+  const history=historyPath(compacted,new Set());
+  expect(history.lines.map(m=>m.content[0].text)).toEqual(['question','done','new prompt','new answer']);
+  expect(JSON.stringify(history)).not.toMatch(/private|sender|digest|expansion|file\.md|toolCall|toolResult|model summary/);
+  expect(activeTranscript(compacted).messages.map(m=>(m.content as {text:string}[])[0].text))
+    .toEqual(['model summary','new prompt','new answer']);
+  // A broken round outside the model range is still invalid for History.
+  const broken=compacted.filter(e=>e.id!==4);
+  expect(()=>historyPath(broken,new Set())).toThrow('tool round');
+  expect(activeTranscript(broken)).toEqual(activeTranscript(compacted));
+  expect(()=>historyPath([...compacted,{id:11,kind:'unknown',head:10}],new Set())).toThrow('unknown history boundary');
 });

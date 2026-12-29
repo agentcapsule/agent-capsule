@@ -28,6 +28,13 @@ export function selectedProfile(scope:ReturnType<typeof harnessScope>,profile:un
 
 export function collectionSelection(values:Record<string,unknown>){
   if(typeof values.harness!=='string')throw new Error('Select one client with --harness before using --profile.');
+  // The selected Roam instance is local-only. In particular, do not add it
+  // to the shared "all", SSH or archive-export reader list.
+  if(values.harness.trim().toLowerCase()==='pi-roam'){
+    if(values.local!==true || Object.keys(values).some(k=>!['local','harness','json'].includes(k)))
+      throw new Error('Use cap recall --local --harness pi-roam for the selected Pi Roam instance.');
+    return {native:[],web:[],indexed:[],office:{clients:[]},local:'pi-roam' as const};
+  }
   const scope=harnessScope(values.harness);
   const profile=selectedProfile(scope,values.profile);
   const clients=scope.indexed.filter(isProfileClient);

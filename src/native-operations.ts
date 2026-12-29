@@ -14,6 +14,7 @@ import {browserPlan,startBrowser} from './history/browser-recall.ts';
 import {isWebRange} from './history/browser-launch.ts';
 import {historyReaders} from './history/clients.ts';
 import {collectionSelection} from './history/harness-scope.ts';
+import {localHistorySource} from './history/local.ts';
 import {collectHistory,historyText,type Receipt} from './history/collect.ts';
 import {historyOutput} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
@@ -103,6 +104,11 @@ export function operations(bridge:{verify():void; activate:Activate;registerDsh:
         scope=[];
       }
       const selected=values?collectionSelection(values):undefined;
+      if(selected?.local){
+        if(!Array.isArray(scope) || scope.length)throw new Error('Pi Roam History requires a local scan.');
+        const receipt=await collectHistory([],undefined,localHistorySource(selected.local),cwd);
+        return {text:historyText(receipt,'/cap',false),notice:historyNotice(receipt)};
+      }
       const range=values?.['web-range'];
       if(range!==undefined && (typeof range!=='string' || !isWebRange(range) || !selected?.web.length))
         throw new Error('Choose a web source and a range of since, year or all.');

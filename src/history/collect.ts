@@ -306,14 +306,25 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     const finished=new Date().toISOString();
     const profiles=local?.profiles??desktop?.profiles;
     const refreshed=new Map<string,ReadonlyMap<string,string|null>>();
-    const readers=selected??historyReaders;
+    const retained=new Set<string>();
+    // A Roam-only refresh cannot retire sessions owned by the default readers.
+    const readers=profiles?.has('pi-roam')?[]:selected??historyReaders;
     for(const report of sources){
       const localScan=report.source==='local';
       const accounts=localScan?profiles:undefined;
       const officeFailure=failures.some(problem=>problem.source===report.source && isProfileClient(problem.harness));
       const incomplete=Object.keys(report.issues).some(reason=>
-        !gaps.includes(reason as Gap) && (officeFailure || reason!=='no-visible-text'));
-      if(incomplete)continue;
+        !gaps.includes(reason as Gap) && (officeFailure || accounts?.has('pi-roam') || reason!=='no-visible-text'));
+      if(incomplete){
+        // A Roam server enumeration identifies each main independently.
+        // A busy worker keeps its last snapshot, without reviving a reset
+        // or archived fork in another worker. Never prune on a failed list.
+        const profile=accounts?.get('pi-roam');
+        if(!profile || accounts?.size!==1 || report.issues['unreadable-source'])continue;
+        const skipped=failures.filter(f=>f.source===report.source);
+        if(!skipped.length || skipped.some(f=>!f.id || f.harness!=='pi-roam'))continue;
+        for(const f of skipped)retained.add(digest(sessionPath(report.source,f.harness,profile,f.id!)));
+      }
       // Local desktop scopes own all accounts (null) or one resolved profile.
       // Never forward those account keys to a remote refresh.
       const clients=new Map<string,string|null>(readers.filter(id=>localScan || isSSHReader(id)).map(id=>[id,null]));
@@ -323,7 +334,7 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     const scoped=selected || profiles && (profiles.size!==desktopReaders.length || [...profiles.values()].some(Boolean));
     const selection=scoped?[...readers,...(profiles?.keys()??[])]:undefined;
     const localStatus=selection && sources[0].status==='complete'?'scoped':sources[0].status;
-    const indexDeferred=current.finish({finished,status:localStatus,refreshed});
+    const indexDeferred=current.finish({finished,status:localStatus,refreshed,retained});
     atomic(manifest,JSON.stringify({version:1,started,finished,selected:selection,
       status,complete,partial,sources,sessions,failures},null,2)+'\n');
     return {directory:root,machine:hostname(),status,complete,partial,sources,web:current.web(),
