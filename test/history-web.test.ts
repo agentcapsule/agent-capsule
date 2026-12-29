@@ -487,3 +487,66 @@ test('DeepSeek split files are isolated by selector and a bad member cannot publ
   expect(historyStatus(home).web.deepseek).toBeUndefined();
   expect(searchHistory(['keep this'],{},home).items).toHaveLength(1);
 });
+
+function splitThread(){
+  const inserted_at='2025-05-08T01:45:00Z';
+  const message=(id:number,parent_id:number|null,role:string,type:string,content:string)=>({
+    id,parent_id,role,status:'FINISHED',inserted_at,fragments:[{type,content}],
+  });
+  return {id:'branch',title:'Sketch',inserted_at,current_message_id:7,messages:[
+    message(7,1,'ASSISTANT','RESPONSE','chosen'),
+    message(1,null,'USER','REQUEST','draw a tree'),
+    message(9,1,'ASSISTANT','RESPONSE','PRIVATE alternate'),
+  ]};
+}
+
+test('split DeepSeek messages follow the selected branch by ID and ignore tools, reasoning and alternate replies',async()=>{
+  const data=splitThread();
+  const reply=data.messages[0];
+  reply.fragments.unshift({type:'THINK',content:'PRIVATE'});
+  reply.fragments.push({type:'TOOL_SEARCH',content:'PRIVATE'},{type:'RESPONSE',content:' answer'});
+  data.messages[1].fragments.unshift({type:'FILE',content:'PRIVATE'});
+  const zip=archive([['chat_sessions/first.json',JSON.stringify(data)],['chat_sessions/first/attachment.png','PRIVATE','crc']]);
+  const result=await importHistory(zip,false,home);
+  expect(result).toMatchObject({imported:1,messages:2,skipped:0,sources:['import:deepseek']});
+  const rows=searchHistory(['chosen answer'],{harness:'deepseek',year:'2025'},home).items;
+  expect(rows).toHaveLength(1);
+  expect(searchHistory([],{session:rows[0].id},home).items.map(row=>row.text)).toEqual(['draw a tree','chosen answer']);
+  expect(searchHistory(['PRIVATE'],{},home).items).toHaveLength(0);
+  reply.fragments.shift();
+  expect(await importHistory(archive([['chat_sessions/renamed.json',JSON.stringify(data)]]),false,home,'deepseek'))
+    .toMatchObject({duplicates:1,conflicts:0});
+  const sessions=join(folder,'chat_sessions');
+  mkdirSync(sessions);
+  writeFileSync(join(sessions,'two.json'),JSON.stringify({...data,id:'another'}));
+  expect(await importHistory(sessions,false,home)).toMatchObject({imported:1,messages:2});
+  expect(await importHistory(join(sessions,'two.json'),false,home)).toMatchObject({duplicates:1,imported:0});
+});
+
+test('split DeepSeek omits ambiguous, missing and cyclic paths and uses only text matching the author',async()=>{
+  const data=splitThread();
+  const [reply,user]=data.messages;
+  const zip=archive([['chat_sessions/data.json',JSON.stringify([
+    {...data,current_message_id:77},
+    {...data,messages:[reply]},
+    {...data,messages:[reply,user,user]},
+    {...data,messages:[reply,{...user,parent_id:7}]},
+    {...data,current_message_id:null},
+    {...data,is_deleted:true},
+    {...data,messages:[user,{...reply,status:'TIMEOUT',fragments:[{type:'TEMPLATE_RESPONSE',content:'PRIVATE'}]}]},
+    {...data,id:'partial',messages:[user,{...reply,status:'INCOMPLETE',fragments:[{type:'REQUEST',content:'PRIVATE'},...reply.fragments]}]},
+    {...data,id:'file',messages:[{...user,fragments:[{type:'FILE',content:'PRIVATE'}]},reply]},
+  ])]]);
+  expect(await importHistory(zip,false,home)).toMatchObject({skipped:6,imported:3,partial:3,messages:4});
+  expect(searchHistory(['PRIVATE'],{},home).items).toHaveLength(0);
+  expect(historyStatus(home,undefined,2025).annual?.clients.deepseek).toMatchObject({sessions:3,user:2,assistant:2});
+});
+
+test('DeepSeek split ZIPs can contain more than 1024 conversations without loosening other ZIP limits',async()=>{
+  const row=splitThread();
+  const files=Array.from({length:1025},(_,i):[string,string]=>['chat_sessions/'+i+'.json',
+    JSON.stringify({...row,id:String(i),archived:i>0})]);
+  expect(await importHistory(archive(files),false,home,'deepseek')).toMatchObject({imported:1,skipped:1024});
+  const other=files.map((_,i):[string,string]=>['conversations-'+i+'.json','[]']);
+  await expect(importHistory(archive(other),false,home)).rejects.toThrow('ZIP');
+});

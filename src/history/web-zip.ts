@@ -1,7 +1,7 @@
 import {crc32} from 'node:zlib';
 import {openPromise,fromBufferPromise,type Entry,type ZipFile} from 'yauzl';
 import {readTakeoutHTML} from './takeout.ts';
-import {chatFile,deepseekFile,readWebJSON} from './web.ts';
+import {chatFile,deepseekFile,maxSplitFiles,readWebJSON} from './web.ts';
 import type {WebFileClient} from './clients.ts';
 import type {Session} from './read.ts';
 
@@ -25,16 +25,17 @@ function part(entry:Entry):Part|undefined{
 }
 
 async function select(zip:ZipFile,expected:WebFileClient|undefined,limit:number){
-  if(zip.entryCount>100000)throw invalid();
+  if(zip.entryCount>maxSplitFiles)throw invalid();
   const parts:Part[]=[];
-  let total=0;
+  let total=0,batches=0;
   for await(const entry of zip.eachEntry()){
     const item=part(entry);
     if(!item)continue;
     if(expected && (item.client==='conversations'?expected==='gemini':item.client!==expected))continue;
     const kind=(entry.externalFileAttributes>>>16)&0xf000;
     total+=entry.uncompressedSize;
-    if((kind && kind!==0x8000) || entry.isEncrypted() || parts.length>=1024 ||
+    if(item.client!=='deepseek' && ++batches>1024)throw invalid();
+    if((kind && kind!==0x8000) || entry.isEncrypted() ||
        total>limit || item.html && entry.uncompressedSize>512*1024**2)throw invalid();
     parts.push(item);
   }
@@ -78,7 +79,7 @@ export async function readWebZip(path:string|Buffer,add:(source:string,result:Se
       }
     }
     if(!recognized && parts.some(part=>part.client==='deepseek'))
-      throw new Error('Unrecognized DeepSeek chat_sessions format. Expected conversation mappings with message fragments. No changes imported.');
+      throw new Error('Unrecognized DeepSeek chat_sessions format. Expected a conversation with message fragments. No changes imported.');
     if(!recognized)throw missing();
     return ignored;
   }finally{zip.close();}
