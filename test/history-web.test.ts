@@ -1,4 +1,5 @@
 import {droppedPath,recallChoices,recallSelection,suggestedExports} from '../src/cli-recall.ts';
+import {collectionSelection} from '../src/history/harness-scope.ts';
 import {pathToFileURL} from 'node:url';
 import {historyStatus,historyStatusText} from '../src/history/status.ts';
 import {collectHistory,historyText} from '../src/history/collect.ts';
@@ -383,4 +384,42 @@ test('DeepSeek hidden fragment indexes are not part of the stable message identi
   await importHistory(file('conversations.json',[data]),false,home);
   data.mapping.a.message.fragments.shift();
   expect(await importHistory(file('conversations.json',[data]),false,home)).toMatchObject({duplicates:1,conflicts:0});
+});
+
+test('DeepSeek archive round trips cover mixed and explicit offline selections and preserve web dates',async()=>{
+  const path=file('conversations.json',[deepseekThread(),thread('stable','other platform')]);
+  await importHistory(path,false,home);
+  const expected={sessions:1,messages:2,dated:2,undated:0,first:'2026-01-02T01:30:00.000Z',last:'2026-01-02T01:30:00.000Z'};
+  for(const scope of ['all','deepseek','chatgpt,deepseek']){
+    const packed=await exportHistory(scope+'.hcapsule',root,home,{HOME:root},false,scope);
+    expect(packed.sessions).toBe(scope==='deepseek'?1:2);
+    expect(packed.web.deepseek).toMatchObject(expected);
+    const target=join(root,scope);
+    expect((await importHistory(packed.file,false,target)).web).toEqual(packed.web);
+    expect(historyStatus(target,undefined,2026).annual?.clients.deepseek).toMatchObject({user:1,assistant:1});
+    expect(searchHistory(['pointer'],{harness:'deepseek',year:'2026'},target).items[0]).toMatchObject({title:'DeepSeek topic'});
+    expect((await exportHistory('again-'+scope+'.hcapsule',root,target,{HOME:root},true,'deepseek')).web.deepseek).toMatchObject(expected);
+  }
+});
+
+test('DeepSeek reports missing message dates without inventing them from the session date',async()=>{
+  const data=deepseekThread();
+  data.mapping.a.message.inserted_at='';
+  const result=await importHistory(file('conversations.json',[data]),false,home);
+  expect(result.web?.deepseek).toMatchObject({dated:1,undated:1});
+  const status=historyStatus(home,undefined,2026);
+  expect(status.annual?.clients.deepseek).toMatchObject({messages:1,assistant:0});
+  const text=historyStatusText(status);
+  expect(text).toContain('DeepSeek (Web)');
+  expect(text).toContain('1 undated');
+  expect(text).not.toContain('Google Takeout');
+});
+
+test('DeepSeek is a file source, never an automatic local, SSH or browser reader',()=>{
+  const all=collectionSelection({harness:'all'});
+  expect(all.web).toEqual(['chatgpt','gemini']);
+  expect(all.native).toContain('dsh');
+  expect(all.native.map(String)).not.toContain('deepseek');
+  expect(()=>collectionSelection({harness:'deepseek'})).toThrow('recall import');
+  expect(()=>collectionSelection({harness:'codex,deepseek'})).toThrow('recall import');
 });

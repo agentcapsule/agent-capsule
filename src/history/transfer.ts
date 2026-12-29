@@ -23,7 +23,7 @@ import {browserChats,previewLimit} from './browser.ts';
 import {readWebFiles,type WebClient} from './web.ts';
 import {officeSource} from './office/local.ts';
 import {officeArchive} from './office/archive.ts';
-import {type WebFileClient,acceptsWebFile,historyReaders,isOfficeClient,isProfileClient,officeName,isOfficeSelector,isWebClient} from './clients.ts';
+import {type WebFileClient,acceptsWebFile,webClients,historyReaders,isOfficeClient,isProfileClient,officeName,isOfficeSelector,isWebClient} from './clients.ts';
 import {officeFile} from './office/file.ts';
 
 const suffix='.hcapsule';
@@ -149,7 +149,7 @@ export async function upgradeBrowserHistory(home=capsuleHome()){
   if(!lstatSync(join(home,'history',indexName),{throwIfNoEntry:false}))return;
   await withHistory(home,async(_root,_folder,_started,index)=>{
     if(!needsPreviewIndex(index.db))return;
-    webDateIndex(index.db,()=>webSnapshot(home,['chatgpt','gemini'],index.db)).reconcile();
+    webDateIndex(index.db,()=>webSnapshot(home,webClients,index.db)).reconcile();
     index.finish();
   });
 }
@@ -167,7 +167,7 @@ export async function importSessions(home:string,keepBoth:boolean,read:(add:(sou
     try{
       const ignored=await read((source,result)=>{
         sources.add(source);
-        if(result.harness==='chatgpt'||result.harness==='gemini')hasWeb=true;
+        if(acceptsWebFile(result.harness))hasWeb=true;
         if('reason' in result){skipped++;return;}
         const piMain=result.harness==='pi' && !result.messages[0]?.sidechain;
         if(result.harness==='pi' && result.linkedParent){
@@ -179,8 +179,8 @@ export async function importSessions(home:string,keepBoth:boolean,read:(add:(sou
         }
         const piBranch=result.harness==='pi' && result.linkedParent;
         let file=prepareSession(folder,source,result);
-        const web=result.harness==='chatgpt'||result.harness==='gemini';
-        if(web)dates??=webDateIndex(index.db,()=>webSnapshot(home,['chatgpt','gemini'],index.db));
+        const web=isWebClient(result.harness);
+        if(web)dates??=webDateIndex(index.db,()=>webSnapshot(home,webClients,index.db));
         const existing=index.existing(file.entry);
         // The same alternate may belong to two kept versions. Deduplicate
         // within its owner, not against a different version's identical text.

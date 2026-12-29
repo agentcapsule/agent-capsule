@@ -59,6 +59,7 @@ export const historyReaders=ids.filter(isReader);
 export const desktopReaders=ids.filter(isProfileClient);
 export const localReaders=[...historyReaders,...desktopReaders];
 export const webClients=ids.filter(isWebClient);
+export const webFileClients=ids.filter(acceptsWebFile);
 
 export function officeName(id:ProfileClient,chinese:boolean){
   return {workbuddy:'WorkBuddy',qwenwork:chinese?'千问办公':'QwenWork',dumate:chinese?'百度搭子':'DuMate'}[id];
