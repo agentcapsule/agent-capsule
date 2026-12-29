@@ -1,31 +1,32 @@
 import {crc32} from 'node:zlib';
 import {openPromise,fromBufferPromise,type Entry,type ZipFile} from 'yauzl';
 import {readTakeoutHTML} from './takeout.ts';
-import {chatFile,readWebJSON,type WebClient} from './web.ts';
+import {chatFile,readWebJSON} from './web.ts';
+import type {WebFileClient} from './clients.ts';
 import type {Session} from './read.ts';
 
 const invalid=()=>new Error('Invalid, encrypted, oversized or incomplete web ZIP. No changes imported.');
-const missing=()=>new Error('No matching chats. Choose a ChatGPT export ZIP or Google Takeout with My Activity → Gemini Apps.');
-type Part={entry:Entry;client:WebClient;html:boolean};
+const missing=()=>new Error('No matching chats. Choose a ChatGPT or DeepSeek conversations.json ZIP or Google Takeout with My Activity → Gemini Apps.');
+type Part={entry:Entry;client:'conversations'|'gemini';html:boolean};
 
 function part(entry:Entry):Part|undefined{
   const names=entry.fileName.split('/');
   if(names.includes('__MACOSX'))return;
   const file=names.pop()!;
-  if(chatFile.test(file))return {entry,client:'chatgpt',html:false};
+  if(chatFile.test(file))return {entry,client:'conversations',html:false};
   if(!/^(?:MyActivity|我的活动)\.(?:json|html)$/i.test(file))return;
   // Many Google products have a file with this name. Never open their cards.
   if(names.length && !/^(?:Gemini(?: Apps| 应用| 应用活动)?|Bard|My Activity|我的活动)$/i.test(names.at(-1)!))return;
   return {entry,client:'gemini',html:/\.html$/i.test(file)};
 }
 
-async function select(zip:ZipFile,expected:WebClient|undefined,limit:number){
+async function select(zip:ZipFile,expected:WebFileClient|undefined,limit:number){
   if(zip.entryCount>100000)throw invalid();
   const parts:Part[]=[];
   let total=0;
   for await(const entry of zip.eachEntry()){
     const item=part(entry);
-    if(!item || expected && item.client!==expected)continue;
+    if(!item || expected && (item.client==='gemini')!==(expected==='gemini'))continue;
     const kind=(entry.externalFileAttributes>>>16)&0xf000;
     total+=entry.uncompressedSize;
     if((kind && kind!==0x8000) || entry.isEncrypted() || parts.length>=1024 ||
@@ -53,7 +54,7 @@ async function* checked(zip:ZipFile,entry:Entry){
   if(bytes!==entry.uncompressedSize || crc!==entry.crc32)throw invalid();
 }
 
-export async function readWebZip(path:string|Buffer,add:(source:string,result:Session)=>void,expected?:WebClient){
+export async function readWebZip(path:string|Buffer,add:(source:string,result:Session)=>void,expected?:WebFileClient){
   const disk=typeof path==='string';
   const zip=await (disk?openPromise(path,{autoClose:false}):fromBufferPromise(path,{autoClose:false}))
     .catch(()=>{throw invalid();});
@@ -66,7 +67,7 @@ export async function readWebZip(path:string|Buffer,add:(source:string,result:Se
         ignored+=await readTakeoutHTML(input,session=>add('import:gemini',session));
         recognized++;
       }else{
-        const result=await readWebJSON(input,add,client);
+        const result=await readWebJSON(input,add,expected??client);
         recognized+=result.recognized;
         ignored+=result.ignored;
       }

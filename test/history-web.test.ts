@@ -319,3 +319,47 @@ test('scoped CLI scans leave unselected clients searchable and retire only missi
   expect(searchHistory(['pi-visible'],{},home).items).toHaveLength(0);
   expect(searchHistory(['codex-visible'],{},home).items).toHaveLength(1);
 });
+
+function deepseekThread(){
+  const inserted_at='2026-01-02T09:30:00+08:00';
+  const message=(type:string,content:string)=>({inserted_at,model:'deepseek-chat',fragments:[{type,content}]});
+  return {id:'stable',title:'DeepSeek topic',inserted_at,mapping:{
+    root:{parent:null,children:['q'],message:null},
+    q:{parent:'root',children:['a'],message:message('REQUEST','什么是指针')},
+    a:{parent:'q',children:[],message:{inserted_at,fragments:[
+      {type:'THINK',content:'PRIVATE'},{type:'RESPONSE',content:'pointer answer'}]}},
+  }};
+}
+test('DeepSeek conversations.json imports visible text from JSON and ZIP independently of ChatGPT and dsh',async()=>{
+  const data=[deepseekThread(),thread('stable','other platform')];
+  const path=file('conversations.json',data);
+  expect(await importHistory(path,false,home,'deepseek')).toMatchObject({imported:1,messages:2,skipped:1});
+  expect(searchHistory(['pointer'],{harness:'deepseek',source:'import:deepseek',since:'2026-01-01'},home).items[0])
+    .toMatchObject({role:'assistant',title:'DeepSeek topic'});
+  expect(searchHistory(['PRIVATE'],{},home).items).toHaveLength(0);
+  expect(searchHistory([],{harness:'dsh'},home).items).toHaveLength(0);
+  const zip=archive([['conversations.json',JSON.stringify(data)]]);
+  expect(await importHistory(zip,false,home,'deepseek')).toMatchObject({duplicates:1,imported:0});
+  expect(await importHistory(zip,false,home)).toMatchObject({duplicates:1,imported:1});
+  expect(searchHistory(['other'],{harness:'chatgpt'},home).items).toHaveLength(1);
+});
+test('DeepSeek skips ambiguous branches and follows an explicit selection',async()=>{
+  const data=deepseekThread();
+  const mapping={...data.mapping,old:{...data.mapping.a,message:{fragments:[{type:'RESPONSE',content:'PRIVATE'}]}}};
+  mapping.q.children.push('old');
+  const path=file('conversations.json',[{...data,mapping},{...data,mapping,current_node:'a',id:'selected'}]);
+  expect(await importHistory(path,false,home)).toMatchObject({imported:1,messages:2,skipped:1});
+  expect(searchHistory(['PRIVATE'],{},home).items).toHaveLength(0);
+});
+test('packaged CLI imports and searches DeepSeek separately from DeepSeek Harness',()=>{
+  const path=file('conversations.json',[deepseekThread()]);
+  const run=(...args:string[])=>{
+    const result=spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,
+      [join(import.meta.dir,'../lib/cli.js'),...args,'--json'],{cwd:root,env:{HOME:root,CAPSULE_HOME:home,PATH:root},encoding:'utf8'});
+    expect(result.status,result.stderr).toBe(0);
+    return JSON.parse(result.stdout);
+  };
+  run('recall','import',path,'--harness','deepseek');
+  expect(run('history','--harness','deepseek','--role','user').items[0].text).toBe('什么是指针');
+  expect(run('history','--harness','dsh').items).toHaveLength(0);
+});

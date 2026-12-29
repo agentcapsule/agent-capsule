@@ -23,7 +23,7 @@ import {browserChats,previewLimit} from './browser.ts';
 import {readWebFiles,type WebClient} from './web.ts';
 import {officeSource} from './office/local.ts';
 import {officeArchive} from './office/archive.ts';
-import {acceptsWebFile,historyReaders,isOfficeClient,isProfileClient,officeName,isOfficeSelector,isWebClient} from './clients.ts';
+import {type WebFileClient,acceptsWebFile,historyReaders,isOfficeClient,isProfileClient,officeName,isOfficeSelector,isWebClient} from './clients.ts';
 import {officeFile} from './office/file.ts';
 
 const suffix='.hcapsule';
@@ -239,17 +239,17 @@ export function importBrowserChats(bytes:Buffer|undefined,keepBoth=false,home=ca
   });
 }
 
-export async function importHistory(file:string,keepBoth=false,home=capsuleHome(),expected?:WebClient){
+export async function importHistory(file:string,keepBoth=false,home=capsuleHome(),expected?:WebFileClient){
   const state=lstatSync(file);
   if(/\.zip$/i.test(file) && state.isFile()){
     const {readWebZip}=await import('./web-zip.ts');
     return importSessions(home,keepBoth,add=>readWebZip(file,add,expected));
   }
-  if(/\.html$/i.test(file) && state.isFile() && expected!=='chatgpt'){
+  if(/\.html$/i.test(file) && state.isFile() && (!expected || expected==='gemini')){
     const {readTakeout}=await import('./takeout.ts');
     return importSessions(home,keepBoth,async add=>readTakeout(file,session=>add('import:gemini',session)));
   }
-  if(/\.capchat$/i.test(file) && state.isFile())
+  if(/\.capchat$/i.test(file) && state.isFile() && expected!=='deepseek')
     return importBrowserChats(readObservation(file,previewLimit),keepBoth,home,expected);
   if(state.isDirectory() || /\.json$/i.test(file))
     return importSessions(home,keepBoth,add=>readWebFiles(file,add,expected));

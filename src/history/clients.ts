@@ -14,7 +14,7 @@ const desktop = {local:'profile',file:'transcript'} as const;
 const browser = {browser:true,file:'web'} as const;
 const clients = {
   pi:machine, dsh:machine, codex:machine, claude:machine, antigravity:machine,
-  chatgpt:browser, gemini:browser,
+  chatgpt:browser, gemini:browser, deepseek:{file:'web'},
   workbuddy:desktop, qwenwork:desktop, dumate:desktop,
   'doubao-work':{file:'transcript'}, 'doubao-cli':{file:'transcript'},
 } as const satisfies Record<string,Capabilities>;
@@ -24,6 +24,7 @@ type Client=keyof Catalog;
 type Matching<T>={[K in Client]:Catalog[K] extends T ? K : never}[Client];
 const ids=Object.keys(clients) as Client[];
 export type HistoryClient=Harness|Client;
+export type WebFileClient=Matching<{file:'web'}>;
 export type WebClient=Matching<{browser:true}>;
 export type OfficeClient=Matching<{file:'transcript'}>;
 export type ProfileClient=Matching<{local:'profile'}>;
@@ -39,7 +40,7 @@ export function isHistoryClient(id:unknown):id is HistoryClient{
 export function isOfficeClient(id:unknown):id is OfficeClient{
   return capabilities(id)?.file==='transcript';
 }
-export function acceptsWebFile(id:unknown):id is Matching<{file:'web'}>{
+export function acceptsWebFile(id:unknown):id is WebFileClient{
   return capabilities(id)?.file==='web';
 }
 export function isProfileClient(id:unknown):id is ProfileClient{

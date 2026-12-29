@@ -184,7 +184,7 @@ const helpSpecs: Record<string, CommandHelp> = {
       ['-o, --output <file>','Write an unencrypted .hcapsule including indexed web and office imports'],
       jsonOption,
     ],
-    examples:['cap recall --local','cap history "cache"','cap recall import export.zip'],
+    examples:['cap recall --local','cap history "cache"','cap recall import export.zip','cap recall import conversations.json --harness deepseek'],
     advanced:[
       ['--profile <id>','Limit one office client to a 12-character account ID'],
       ['--list-hosts','List SSH aliases without connecting or collecting'],
