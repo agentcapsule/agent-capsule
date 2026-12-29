@@ -115,10 +115,18 @@ function deepseek(row:Row){
   for(const node of [...path].reverse()){
     const message=mapping[node].message;
     if(!Array.isArray(message?.fragments))continue;
-    for(const [i,part] of message.fragments.entries()){
+    // A response can be split around thinking or tool fragments. Only
+    // visible role changes start another turn within this message node.
+    const turns:{role:'user'|'assistant';parts:string[]}[]=[];
+    for(const part of message.fragments){
       const role=part?.type==='REQUEST'?'user':part?.type==='RESPONSE'?'assistant':undefined;
-      if(role && typeof part.content==='string')out.add(node+':'+i,role,part.content,message.inserted_at);
+      if(!role || typeof part.content!=='string' || !part.content)continue;
+      const last=turns.at(-1);
+      if(last?.role===role)last.parts.push(part.content);
+      else turns.push({role,parts:[part.content]});
     }
+    for(const [i,turn] of turns.entries())
+      out.add(JSON.stringify([id,node,i]),turn.role,turn.parts.join(''),message.inserted_at);
   }
   return session('deepseek',id,out);
 }

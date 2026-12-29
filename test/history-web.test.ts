@@ -363,3 +363,24 @@ test('packaged CLI imports and searches DeepSeek separately from DeepSeek Harnes
   expect(run('history','--harness','deepseek','--role','user').items[0].text).toBe('什么是指针');
   expect(run('history','--harness','dsh').items).toHaveLength(0);
 });
+
+test('DeepSeek joins visible fragments in a reply and ignores hidden changes when reimporting',async()=>{
+  const data=deepseekThread();
+  const reply=data.mapping.a.message;
+  reply.fragments.push({type:'THINK',content:'PRIVATE'},{type:'RESPONSE',content:' split across fragments'});
+  const path=file('conversations.json',[data]);
+  expect(await importHistory(path,false,home)).toMatchObject({messages:2,imported:1});
+  expect(searchHistory(['answer split across'],{harness:'deepseek',role:'assistant'},home).items).toHaveLength(1);
+  expect(historyStatus(home,undefined,2026).annual?.clients.deepseek).toEqual({sessions:1,messages:2,user:1,assistant:1});
+  reply.fragments=[{type:'RESPONSE',content:'pointer answer split across fragments'}];
+  expect(await importHistory(file('conversations.json',[data]),false,home)).toMatchObject({duplicates:1,conflicts:0});
+  reply.fragments[0].content='edited answer';
+  expect(await importHistory(file('conversations.json',[data]),false,home)).toMatchObject({duplicates:0,conflicts:1});
+});
+
+test('DeepSeek hidden fragment indexes are not part of the stable message identity',async()=>{
+  const data=deepseekThread();
+  await importHistory(file('conversations.json',[data]),false,home);
+  data.mapping.a.message.fragments.shift();
+  expect(await importHistory(file('conversations.json',[data]),false,home)).toMatchObject({duplicates:1,conflicts:0});
+});
