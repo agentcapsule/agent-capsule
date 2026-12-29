@@ -5,7 +5,7 @@ interface Integration {
   option:string;
   healthField:string;
   setupHint:string;
-  defaultMode:'always'|'detected';
+  defaultMode:'always'|'detected'|'explicit';
 }
 export interface SkillFile {
   root:string;

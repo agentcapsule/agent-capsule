@@ -14,8 +14,8 @@ function fixture(){
   const root=realpathSync(mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'cap-refresh-')));
   roots.push(root);
   const pkg=join(root,"Capsule's checkout"),home=join(root,'home'),state=join(root,'capsule');
-  const codex=join(root,'custom codex'),claude=join(root,'custom claude');
-  const env={HOME:home,CODEX_HOME:codex,CLAUDE_CONFIG_DIR:claude,CAPSULE_HOME:state,PATH:process.env.PATH,TMPDIR:root};
+  const codex=join(root,'custom codex'),claude=join(root,'custom claude'),qoder=join(root,'custom qoder');
+  const env={HOME:home,CODEX_HOME:codex,CLAUDE_CONFIG_DIR:claude,QODER_CONFIG_DIR:qoder,CAPSULE_HOME:state,PATH:process.env.PATH,TMPDIR:root};
   const copy=(name:string)=>cpSync(join(project,name),join(pkg,name),{recursive:true});
   for(const name of ['lib','skills','package.json','scripts/refresh-skills.cjs'])copy(name);
   symlinkSync(join(project,'node_modules'),join(pkg,'node_modules'),'dir');
@@ -30,7 +30,8 @@ function fixture(){
   const update=(marker:string)=>{
     for(const id of ['codex','claude','antigravity'])for(const name of ['SKILL.md','recall/README.md'])appendFileSync(join(pkg,'skills',id,name),'\n'+marker+'\n');
   };
-  return {state,home,codex,claude,copy,run,setup,upgrade,update};
+  const updateQoder=(marker:string)=>appendFileSync(join(pkg,'skills','qoder','SKILL.md'),'\n'+marker+'\n');
+  return {state,home,codex,claude,qoder,copy,run,setup,upgrade,update,updateQoder};
 }
 
 test('global upgrades refresh owned skills and aliases only for the linked installation',()=>{
@@ -59,6 +60,18 @@ test('global upgrades refresh owned skills and aliases only for the linked insta
   expect(read(command)).toBe(launcher);
   expect(f.setup('--skills','--antigravity').installed).toEqual([]);
   for(const dir of ['.pi','.dsh'])expect(existsSync(join(f.home,dir))).toBe(false);
+});
+
+if(process.platform==='linux'||process.platform==='darwin'&&process.arch==='arm64')test('Qoder refresh never opts in a new profile or recreates a removed skill',()=>{
+  const f=fixture(),skill=join(f.qoder,'skills','cap','SKILL.md');
+  f.upgrade();expect(existsSync(f.qoder)).toBe(false);
+  f.setup('qoder');expect(existsSync(skill)).toBe(true);
+  f.updateQoder('Managed release fixture');f.upgrade();
+  expect(read(skill)).toContain('Managed release fixture');
+  writeFileSync(skill,'local override');
+  f.updateQoder('Another managed release');f.upgrade();
+  expect(read(skill)).toBe('local override');
+  rmSync(skill);f.upgrade();expect(existsSync(skill)).toBe(false);
 });
 
 test('a refresh skips edited, missing and redirected files while updating intact siblings',()=>{

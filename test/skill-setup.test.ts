@@ -1,5 +1,6 @@
 import {expect,test} from 'bun:test';
 import {version} from '../package.json' with {type:'json'};
+import {qoderHostSupported,qoderVersion} from '../src/harness-compatibility.ts';
 import {harnessCatalog,installableHarnesses,registeredHarnesses} from '../src/harnesses/catalog.ts';
 import {dshIntegration} from '../src/harnesses/dsh/integration.ts';
 import {hostIntegrations} from '../src/harnesses/install-registry.ts';
@@ -14,7 +15,7 @@ function fixture(){
   const scratch=process.env.AGENT_GO_TEST_TMP;
   if(!scratch)throw new Error('Run skill setup tests under srt');
   const root=mkdtempSync(join(scratch,'chat-setup-'));
-  const env={...process.env,PATH:join(root,'empty-path'),HOME:join(root,"Lee's home"),CODEX_HOME:join(root,'custom codex'),CLAUDE_CONFIG_DIR:join(root,'custom claude'),CAPSULE_HOME:join(root,"Capsule's state")};
+  const env={...process.env,PATH:join(root,'empty-path'),HOME:join(root,"Lee's home"),CODEX_HOME:join(root,'custom codex'),CLAUDE_CONFIG_DIR:join(root,'custom claude'),QODER_CONFIG_DIR:join(root,'custom qoder'),CAPSULE_HOME:join(root,"Capsule's state")};
   const setup=()=>spawnSync(process.execPath,[cli,'setup','--skills','--json'],{cwd:root,env,encoding:'utf8'});
   const call=(...args:string[])=>{
     const result=spawnSync(process.execPath,[cli,...args,'--json'],{cwd:root,env,encoding:'utf8'});
@@ -43,6 +44,77 @@ test('default setup skips missing clients and Capsule-only files do not establis
     writeFileSync(join(claude,'settings.json'),'{}');
     const detected=f.call('setup');
     for(const name of ['codex','claude'])expect(detected.hosts[name].status).toBe('already-installed');
+  }finally{f.close();}
+});
+
+test('Qoder /cap requires explicit setup, updates only managed files and is diagnosed',()=>{
+  const f=fixture();
+  try{
+    const root=f.env.QODER_CONFIG_DIR,skill=join(root,'skills','cap','SKILL.md');
+    mkdirSync(root);writeFileSync(join(root,'state-sentinel'),'ordinary state unchanged');
+    for(const args of [['setup'],['setup','--skills']]){
+      expect(f.call(...args).hosts.qoder.status).toBe('skipped');
+      expect(existsSync(skill)).toBe(false);
+    }
+    expect(f.call('doctor').integrations.qoderSkill).toBe(false);
+    if(process.platform!=='linux'&&(process.platform!=='darwin'||process.arch!=='arm64'))return;
+    const setup=f.call('setup','qoder'),text=readFileSync(skill,'utf8');
+    expect(setup.hosts.qoder.status).toBe('installed');
+    expect(setup.hosts.claude.status).toBe('skipped');
+    expect(setup.installed).toContain(skill);
+    expect(text.startsWith('---\nname: cap\ndescription: ')).toBe(true);
+    expect(text).toContain('--caller-id ${QODER_SESSION_ID} -w none -s none --json');
+    for(const command of ['inspect INPUT --json','load INPUT --to qoder','--attach . --on-conflict fail',
+      'save --from IMAGE --turns TURNS --share','history QUERY --harness qoder','recall --local'])
+      expect(text).toContain(command);
+    expect(text).not.toMatch(/^!|\$ARGUMENTS/m);
+    expect(f.call('setup','qoder').hosts.qoder.status).toBe('already-installed');
+    expect(f.call('doctor').integrations.qoderSkill).toBe(true);
+    writeFileSync(skill,'locally modified');
+    expect(f.call('doctor').integrations.qoderSkill).toBe(false);
+    const conflict=spawnSync(process.execPath,[cli,'setup','qoder','--json'],{cwd:f.root,env:f.env,encoding:'utf8'});
+    expect(conflict.status).toBe(1);
+    expect(readFileSync(skill,'utf8')).toBe('locally modified');
+    expect(readFileSync(join(root,'state-sentinel'),'utf8')).toBe('ordinary state unchanged');
+  }finally{f.close();}
+});
+
+if(qoderHostSupported())test('Qoder receiver detection ignores a preinstalled /cap Skill',()=>{
+  const f=fixture();
+  try{
+    const state=f.env.QODER_CONFIG_DIR,config=join(state,'settings.json'),projects=join(state,'projects');
+    const selection=resolve(import.meta.dir,'../src/cli-selection.ts');
+    const choose=()=>{
+      const result=spawnSync(process.execPath,['--eval',
+        `import {chooseReceiver} from ${JSON.stringify(selection)}; console.log(await chooseReceiver('qoder',false));`,
+      ],{cwd:f.root,env:f.env,encoding:'utf8'});
+      expect(result.status,result.stderr).toBe(0);
+      return result.stdout.trim();
+    };
+    const qoder=(report:ReturnType<typeof f.call>)=>report.harnesses.find((item:{name:string})=>item.name==='qoder');
+    mkdirSync(f.env.CLAUDE_CONFIG_DIR);writeFileSync(join(f.env.CLAUDE_CONFIG_DIR,'settings.json'),'{}');
+    mkdirSync(state);
+    expect(choose()).toBe('claude');
+
+    expect(f.call('setup','qoder').hosts.qoder.status).toBe('installed');
+    const skillOnly=f.call('doctor');
+    expect(qoder(skillOnly).installed).toBe(false);
+    expect(skillOnly.integrations.qoderSkill).toBe(true);
+    expect(choose()).toBe('claude');
+
+    rmSync(join(state,'skills'),{recursive:true});
+    writeFileSync(config,'{}');
+    expect(choose()).toBe('qoder');
+    rmSync(config);
+    mkdirSync(projects);
+    expect(choose()).toBe('qoder');
+    rmSync(projects,{recursive:true});
+
+    mkdirSync(f.env.PATH);
+    const binary=join(f.env.PATH,'qodercli');
+    writeFileSync(binary,`#!/bin/sh\n[ "$1" = --version ] || exit 1\nprintf '%s\\n' '${qoderVersion}'\n`,{mode:0o700});
+    expect(choose()).toBe('qoder');
+    expect(qoder(f.call('doctor'))).toMatchObject({installed:true,path:binary,version:qoderVersion});
   }finally{f.close();}
 });
 
@@ -355,7 +427,7 @@ test('one-prompt setup preserves disabled plugins and user settings while respec
     expect(again.dshDesktop.status).toBe('skipped');
     expect(again.pi.status).toBe('already-installed');expect(call('setup','--skills').pi.status).toBe('skipped');
     const doctor=call('doctor');
-    expect(doctor.integrations).toEqual({antigravitySkill:false,launcherPath:true,codexSkill:true,claudeSkill:true,dshDesktopPlugin:false,dshWebPlugin:false,piExtension:true,piRoamPlugin:false,dshProfile:'desktop',dshPlugin:false});
+    expect(doctor.integrations).toEqual({antigravitySkill:false,launcherPath:true,codexSkill:true,claudeSkill:true,dshDesktopPlugin:false,dshWebPlugin:false,piExtension:true,piRoamPlugin:false,qoderSkill:false,dshProfile:'desktop',dshPlugin:false});
     for(const name of registeredHarnesses){
       const present=['pi','dsh','claude','codex'].includes(name);
       expect(doctor.harnesses.find((h:{name:string})=>h.name===name).installed).toBe(present);
@@ -490,7 +562,7 @@ test('setupText and setup JSON errors give actionable recovery steps for locks a
     expect(activeLock.reason).toContain('cap setup --dsh-desktop');
     const fakeResult={
       command:join(f.env.CAPSULE_HOME,'bin','cap'),installed:[],existing:[],
-      hosts:{t3code:{status:'skipped',restartRequired:false},pi:{status:'locked',restartRequired:false,reason:'Pi settings are locked by another process.'},dsh:activeLock,codex:{status:'skipped',restartRequired:false},claude:{status:'skipped',restartRequired:false},antigravity:{status:'skipped',restartRequired:false},'pi-roam':{status:'skipped',restartRequired:false}},
+      hosts:{t3code:{status:'skipped',restartRequired:false},pi:{status:'locked',restartRequired:false,reason:'Pi settings are locked by another process.'},dsh:activeLock,codex:{status:'skipped',restartRequired:false},claude:{status:'skipped',restartRequired:false},antigravity:{status:'skipped',restartRequired:false},'pi-roam':{status:'skipped',restartRequired:false},qoder:{status:'skipped',restartRequired:false}},
       piRoam:{status:'skipped',restartRequired:false},
       antigravity:{status:'skipped',restartRequired:false},
       dshDesktop:staleLock,

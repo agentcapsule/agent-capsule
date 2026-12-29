@@ -154,8 +154,8 @@ const helpSpecs: Record<string, CommandHelp> = {
     notes: ['Without a terminal, pass --yes to install. Plugin installations and checkouts receive instructions.'],
   },
   setup: {
-    summary: 'Configure all detected harnesses, or choose integrations below.',
-    usage: ['cap setup [options]'],
+    summary: 'Configure detected default integrations, or choose a client explicitly.',
+    usage: ['cap setup [options]', 'cap setup qoder [--json]'],
     options: [
       ['--skills', 'Codex, Claude Code and detected Antigravity skills'],
       ['--browser [extension-id|disconnect]', 'Show the Chrome extension folder, connect its ID for local import, or disconnect'],
@@ -169,8 +169,9 @@ const helpSpecs: Record<string, CommandHelp> = {
       jsonOption,
     ],
     environment: [libraryEnv[0]],
-    examples: ['cap setup', 'cap setup --skills --json'],
+    examples: ['cap setup --skills --json', 'cap setup qoder'],
     notes: ['With no flags, setup checks detected harnesses, including DSH Desktop and Web independently.',
+      'On Linux and Apple Silicon macOS, cap setup qoder explicitly installs the Qoder CLI 1.2.5 /cap skill. Detection and --skills do not install it.',
       'Setup upgrades older enabled DSH and Pi plugins to the CLI version. Disabled plugins stay disabled.'],
   },
   recall: {

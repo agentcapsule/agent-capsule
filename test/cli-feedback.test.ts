@@ -965,7 +965,7 @@ test('setupError, errorText and doctorText give actionable recovery steps for in
 test('doctor distinguishes Qoder detection from verified resume support',()=>{
   const render=(os:string,arch:string,version:string,compatibility:string)=>doctorText({
     runtime:{name:'bun',version:'1.4.5'},platform:{os,arch},codecs:{sqlite:'fixture',zstd:'fixture'},
-    integrations:{dshProfile:'desktop'},
+    integrations:{dshProfile:'desktop',qoderSkill:true},
     harnesses:[{name:'qoder',installed:true,version,compatibility}],
     store:{initialized:false,objects:0,unreferenced:0,refs:{},temporaryRefs:[],locks:[],errors:[]},
     sandbox:{tools:{}},
@@ -975,8 +975,8 @@ test('doctor distinguishes Qoder detection from verified resume support',()=>{
   expect(unverified).toContain('1 unavailable');
   expect(unverified).not.toContain('1 isolated resume');
   expect(render('darwin','x64','1.2.5','compatible-structural')).toContain('resume unavailable on this platform');
-  expect(render('darwin','arm64','1.2.5','compatible-structural')).toContain('source and isolated resume');
-  expect(render('linux','x64','1.2.5','compatible-structural')).toContain('source and isolated resume');
+  expect(render('darwin','arm64','1.2.5','compatible-structural')).toContain('isolated resume and /cap');
+  expect(render('linux','x64','1.2.5','compatible-structural')).toContain('isolated resume and /cap');
 });
 
 test('interactive save prompts for tag/name when omitted and guards existing names with keep/overwrite/cancel',()=>{

@@ -6,7 +6,7 @@
 | Last Verified Date | 2026-12-28 |
 | Analyzed Harness Version | `1.2.5` · official Qoder CLI · project JSONL |
 | Verification Status | Partial / Preview |
-| Capsule Adapter Entrypoints | [Reader and projector](../../src/harnesses/qoder/adapter.ts) · [Receiver](../../src/harnesses/qoder/receive.ts) |
+| Capsule Adapter Entrypoints | [Reader and projector](../../src/harnesses/qoder/adapter.ts) · [Receiver](../../src/harnesses/qoder/receive.ts) · [Skill integration](../../src/harnesses/qoder/integration.ts) |
 
 ## 1. Storage layout and workspace indexing
 
@@ -44,7 +44,13 @@ Foreign projection preserves the order of supported Codex narration. A recorded 
 
 Reasoning, provider replay state and native sidecars are not restored. Tool results may contain text or bounded inline images. A recognized media block that cannot be embedded is reported in recovery separately from the tool's recorded success or failure. For a Qoder `image_file` that only refers to external media, Capsule records the omission without fetching the bytes or saving the URL.
 
-## 7. Skills and instructions
+## 7. Skills, instructions and active callers
+
+On Linux and Apple Silicon macOS, `cap setup qoder` explicitly installs the [`/cap` Skill](../../skills/qoder/SKILL.md) into the selected profile. General setup does not opt it in. Automatic refresh updates only unmodified Capsule-managed files. With a nondefault profile, set `QODER_CONFIG_DIR` so the Skill and Capsule read the same log.
+
+For `/cap save` and `/cap move-current`, Capsule matches the expanded native session UUID, workspace, submission and linked Skill record to a pending Bash dispatch. Qoder can run Bash before logging the call; Capsule waits briefly for the matching append-only records, including the stop marker for a split dispatch. If it cannot verify the call, it publishes no checkpoint. Finish the turn and save from the terminal instead. Plain `/cap save` captures through the previous completed business turn and leaves out the current request, trailing Capsule administration turns, files and skills.
+
+Observed save and move can pair that conversation with separately captured files or local skills. They are not same-turn snapshots. Capsule rechecks the transcript and selected inputs before publication; an observed save uses a fresh ref rather than reusing its warm capture cache. Use plain `/cap save` for history alone; `/cap move-current TARGET NEW-DIR none` likewise moves only the conversation.
 
 `-s auto` does not collect user skills from the Qoder profile. Only capture a portable skill or instruction as a project resource when it is intended to travel.
 

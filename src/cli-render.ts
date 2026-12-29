@@ -56,7 +56,7 @@ export function doctorText(report:ReturnType<typeof doctor>,view:Display){
       else if(installed)unavailable++;
       const state=!installed?'· not detected':!compatible?'! CLI version not verified':
         !supported?'! resume unavailable on this platform':
-        '✓ source and isolated resume';
+        integrations.qoderSkill?'✓ isolated resume and /cap':'✓ source and isolated resume';
       return [harnessCatalog[name].displayName,displayText(version??'—'),compatibility,state];
     }
     const configured=name==='dsh'?integrations.dshPlugin:integrations[hostIntegrations[name].healthField];

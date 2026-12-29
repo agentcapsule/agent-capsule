@@ -346,11 +346,14 @@ try {
     }
     if(values['dsh-desktop']&&requestedDshProfile)
       throw new CliUsageError('Choose either --dsh-desktop or --dsh-profile '+requestedDshProfile+'.');
-    if(argument)throw new CliUsageError('Usage: cap setup');
-    const setup=setupCapsule({antigravity:!!values.antigravity,skills:!!values.skills,pi:!!values.pi,piRoam:!!values['pi-roam'],
+    const qoderSetup=argument==='qoder';
+    if(argument && (!qoderSetup || positionals.length!==2))throw new CliUsageError('Usage: cap setup [qoder]');
+    if(qoderSetup && (values.skills||values.pi||values['pi-roam']||values.antigravity||values['dsh-desktop']||requestedDshProfile))
+      throw new CliUsageError('Use cap setup qoder separately from other integration options');
+    const setup=setupCapsule({qoder:qoderSetup,antigravity:!!values.antigravity,skills:!!values.skills,pi:!!values.pi,piRoam:!!values['pi-roam'],
       dshProfile:values['dsh-desktop']?'desktop':requestedDshProfile});
     await printOutput(values.json?JSON.stringify(setup):setupText(setup,out));
-    if(interactive && integrationsCurrent(setup)){
+    if(!qoderSetup && interactive && integrationsCurrent(setup)){
       const result=await checkUpdate({automatic:true});
       if(result.updateAvailable){
         await printOutput(setupUpdateNotice);

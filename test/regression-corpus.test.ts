@@ -44,6 +44,34 @@ function fixtureGit(root:string){
   return {git,env,workspace};
 }
 
+if(process.platform==='linux'||appleSilicon)test('RC-009 Qoder chat share recipe omits captured local skills',async()=>{
+  const root=fresh();
+  try{
+    const workspace=join(root,'source'),skill=join(workspace,'.qoder','skills','sample');
+    mkdirSync(skill,{recursive:true});
+    writeFileSync(join(skill,'SKILL.md'),'---\nname: sample\ndescription: Synthetic fixture.\n---\nSynthetic local skill.\n');
+    const env={...gitEnvironment(root,'no-global-config'),QODER_CONFIG_DIR:join(root,'profile')};
+    const store=new Store(join(root,'source-store')),peer=new Store(join(root,'inspect-store'));
+    const source=save(store,{harness:'qoder',workspace,session:writeNativeFixture('qoder',root,workspace),workspaceMode:'all',
+      content:{chat:'full',skills:'local',paths:'keep'}}).image;
+    const recipe=readFileSync(resolve(import.meta.dir,'../skills/qoder/SKILL.md'),'utf8')
+      .match(/^\| `\/cap share IMAGE TURNS OUTPUT` \| `~\/\.capsule\/bin\/cap (.+) --json` \|$/m)?.[1];
+    expect(recipe).toBeDefined();
+    async function exportImage(args:string[],output:string){
+      success([...args,'--store',store.root],workspace,env);
+      return peer.image((await unbundle(peer,join(workspace,output))).image);
+    }
+    const control=await exportImage(['save','--from',source,'--turns','1','--share','-o','./control.capsule'],'control.capsule');
+    expect(control.resources).toBeDefined();
+    restoreTree(peer,control.resources!,join(root,'control-resources'));
+    expect(readFileSync(join(root,'control-resources','skills','sample','SKILL.md'),'utf8')).toContain('Synthetic local skill.');
+    const operands:Record<string,string>={IMAGE:source,TURNS:'1','./OUTPUT':'./share.capsule'};
+    const shared=await exportImage(recipe!.split(' ').map(part=>operands[part]??part),'share.capsule');
+    expect(shared.workspaceMode).toBe('none');expect(shared.resources).toBeUndefined();
+    expect(peer.json<TreeNode>(shared.workspace).entries).toEqual([]);
+  }finally{rmSync(root,{recursive:true,force:true});}
+});
+
 if(process.platform==='linux'||appleSilicon)test('RC-009 Qoder history-only saves and derives use history-only defaults',()=>{
   const root=fresh();
   try{
