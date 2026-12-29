@@ -148,7 +148,7 @@ Only for a requested lookup or collection, follow the installed Skill's `recall/
 
 - Check `cap history --status --json` for available records. Use existing history when sufficient. Check access before interpreting an unexpectedly empty scan.
 - Honor named sources directly. For this computer run `cap recall --local --json`. For SSH selection use `cap recall --list-hosts --json` and explain remote setup. Wait for the user's choice when scope is undecided.
-- On a desktop, use an approved shell that lets the browser receiver stay alive. Include any optional `browser.url` in the same reply with its five-minute lifetime. For local or SSH receipts, offer available ZIP imports from `webZipSources`, including DeepSeek Web. Continue without waiting for an optional import.
+- On a desktop, use an approved shell that lets the browser receiver stay alive. Include any optional `browser.url` in the same reply with its five-minute lifetime. Continue without waiting for an optional import.
 - For office apps or bulk web collection, check `cap recall --help --all` for `--harness` and the requested sources. On older releases, offer a supported file import or the [release with the requested feature](#1-choose-the-release-and-host).
 - For supported web sites, run `cap recall --harness chatgpt,gemini --json` with the Chromium extension or `cap recall --safari --harness chatgpt,gemini --json` on a Mac with `--safari` support. Narrow the site list as requested. Add `--web-range year` for the past 12 months when listed. A `waiting-for-browser` receipt is pending. Verify the import before answering from it.
 
