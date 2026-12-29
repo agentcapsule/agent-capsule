@@ -8,10 +8,15 @@ const digest=(value:unknown)=>createHash('sha256').update(JSON.stringify(value))
 const sessionPattern=/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/;
 type Request={version:1;image:string;instance:string;workspace:string;identity:string;lines:Line[]};
 export type Job=Request & {key:string};
-export type Receipt={status:'registered'|'queued'|'failed';instance:string;key:string;workspace:string;sessionId?:string;error?:string};
-export interface Bridge {
-  create(job:Job):Promise<string>;
+export type Receipt={status:'registered'|'queued'|'failed';instance:string;key:string;workspace:string;sessionId?:string;error?:string;stage?:'prepare'};
+// Preparing may wait for the device and owner. Only the returned operation
+// may allocate a workspace. Direct bridges reserve before calling create.
+export type Bridge=({create(job:Job):Promise<string>} | {prepareCreate(job:Job):Promise<()=>Promise<string>>}) & {
   commit(sessionId:string,job:Job):Promise<void>;
+};
+export const importTitle=(key:string)=>'Capsule '+key.slice(0,12);
+function uncertainCreation(key:string){
+  return new Error('Pi Roam session creation could not be confirmed. Automatic creation is blocked. Check this instance for "'+importTitle(key)+'" before choosing a new destination.');
 }
 
 function privateDir(path:string){
@@ -79,10 +84,12 @@ export function enqueue(queue:Inbox,image:string,workspace:string,rows:unknown){
   const job:Request={version:1,image,instance:queue.instance,workspace,identity:folderIdentity(workspace),lines:history(rows)};
   const next={...ticket(queue,digest(job)),workspace};
   const existing=read(next.receipt);
-  // A later explicit load can retry a failed worker call on its original
-  // session. Never discard an ambiguous creation or a success receipt.
-  if(existing?.status==='failed' && read(join(queue.bindings,next.key+'.json'))?.sessionId)
-    unlinkSync(next.receipt);
+  // Retry on the allocated session, or before allocation was ever attempted.
+  // A missing binding alone cannot prove that a creation was never sent.
+  if(existing?.status==='failed' && existing.key===next.key && existing.instance===queue.instance && existing.workspace===workspace){
+    const binding=read(join(queue.bindings,next.key+'.json'));
+    if(binding?.sessionId || (existing.stage==='prepare' && binding===undefined))unlinkSync(next.receipt);
+  }
   if(!read(next.receipt))publish(next.request,job);
   return next;
 }
@@ -132,19 +139,30 @@ async function consume(queue:Inbox,bridge:Bridge,signal?:AbortSignal){
     const {instance,receipt,request}=ticket(queue,key);
     const binding=join(queue.bindings,name);
     let workspace='';
+    let stage:'prepare'|'create'|undefined;
     try{
       if(read(receipt)){unlinkSync(request);continue;}
       const raw=read(request);
       if(!raw)continue;
       if(typeof raw.workspace==='string')workspace=raw.workspace;
       const job=validate(raw,key,instance);
-      let sessionId=read(binding)?.sessionId;
+      const previous=read(binding);
+      let sessionId=previous?.sessionId;
       if(!sessionId){
-        if(!publish(binding,{creating:true}))throw new Error('Interrupted Pi Roam session creation. Check the instance before retrying.');
-        sessionId=await bridge.create(job);
+        if(previous!==undefined)throw uncertainCreation(key);
+        stage='prepare';
+        const create='prepareCreate' in bridge?await bridge.prepareCreate(job):()=>bridge.create(job);
+        stage=undefined;
+        if(signal?.aborted)return;
+        validate(raw,key,instance);
+        if(!publish(binding,{creating:true}))throw uncertainCreation(key);
+        stage='create';
+        sessionId=await create();
         if(typeof sessionId!=='string'||!sessionPattern.test(sessionId))throw new Error('Invalid Pi Roam session ID');
         publish(binding,{sessionId},true);
+        stage=undefined;
       }
+      if(signal?.aborted)return;
       if(typeof sessionId!=='string'||!sessionPattern.test(sessionId))throw new Error('Invalid Pi Roam session binding');
       validate(raw,key,instance);
       try{await bridge.commit(sessionId,job);}
@@ -159,7 +177,9 @@ async function consume(queue:Inbox,bridge:Bridge,signal?:AbortSignal){
       unlinkSync(request);
     }catch(error){
       if(signal?.aborted)return;
-      publish(receipt,{status:'failed',instance,key,workspace,error:error instanceof Error?error.message:'Pi Roam import failed'});
+      const reason=stage==='create'?uncertainCreation(key):error;
+      publish(receipt,{status:'failed',instance,key,workspace,...(stage==='prepare'?{stage}:{}),
+        error:reason instanceof Error?reason.message:'Pi Roam import failed'});
     }
   }
 }
