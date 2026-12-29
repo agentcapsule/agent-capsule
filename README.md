@@ -27,7 +27,7 @@
 
 **Requirements** · npm and Node.js 22 or later.
 
-**Option 1 · Ask your agent**
+**Option 1 · Ask your agent** · Send this prompt to Codex, Claude Code, DeepSeek Harness (DSH), Pi or Antigravity.
 
 ```text
 Follow this guide to install or update to the latest stable release of Agent Capsule.
@@ -70,7 +70,7 @@ cap.cmd setup
 
 ### Move a session
 
-**In Agent** · Open the client where you want to continue and send this request.
+**Ask your agent** · Open the client where you want to continue and send this request.
 
 ```text
 Use cap to list my recent sessions so I can pick one to move here.
@@ -78,7 +78,7 @@ Use cap to list my recent sessions so I can pick one to move here.
 
 Choose a session, then follow the prompt to open it in your new client.
 
-**In a terminal** · List sessions in your project folder, then move one by number. This example sends session 1 to DeepSeek Harness (DSH).
+**In a terminal** · List sessions in your project folder, then move one by number. This example sends session 1 to DSH.
 
 <!-- quickstart:begin -->
 ```sh
@@ -92,11 +92,11 @@ cap move 1 --to dsh
 ### Collect chats
 
 ```text
-Bring the chat history from all my machines onto this computer.
+Use cap to bring the chat history from all my machines onto this computer.
 If there are too many, let me choose which ones to include.
 ```
 
-The first import can take a while if you have a lot of [web chats](docs/USAGE.md#import-web-chats).
+The first import can take a while if you have a lot of [web chats](docs/USAGE.md#import-web-chats). Then ask your agent to find the original conversation using a phrase you remember.
 
 ## More ways to use Capsule
 

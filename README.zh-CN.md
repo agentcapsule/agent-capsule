@@ -27,7 +27,7 @@
 
 **环境要求**　需要 npm 和 Node.js 22+。
 
-**Option 1 · 交给 Agent**
+**方式一 · 交给 Agent**　把下面的提示词发给 Codex、Claude Code、DeepSeek Harness（DSH）、Pi 或 Antigravity。
 
 ```text
 请按指南安装或更新 Agent Capsule 最新的正式版。
@@ -44,7 +44,7 @@ https://raw.githubusercontent.com/agentcapsule/agent-capsule/dev/INSTALL.md
 
 </details>
 
-**Option 2 · 在终端里**
+**方式二 · 在终端里**
 
 **安装**　默认安装正式版。安装预览版时，把 `@latest` 换成 `@next`。
 
@@ -78,7 +78,7 @@ cap.cmd setup
 
 选好后，按提示打开迁移过来的会话，就能接着聊。
 
-**在终端里**　在项目目录列出会话，再按编号迁移。下面将第 1 条会话转到 DeepSeek Harness（DSH）。
+**在终端里**　在项目目录列出会话，再按编号迁移。下面将第 1 条会话转到 DSH。
 
 <!-- quickstart:begin -->
 ```sh
@@ -92,10 +92,10 @@ cap move 1 --to dsh
 ### 聊天汇总
 
 ```text
-帮我汇总所有机器上的聊天记录到本机，如果机器太多就让我选择。
+用 cap 帮我汇总所有机器上的聊天记录到本机，如果机器太多就让我选择。
 ```
 
-[网页端的聊天记录](docs/USAGE.zh-CN.md#导入网页聊天)较多时，首次收集可能需要较长时间。
+[网页聊天](docs/USAGE.zh-CN.md#导入网页聊天)较多时，首次收集可能需要较长时间。汇总后，告诉 Agent 你记得的关键词，就能找回原对话。
 
 ## 更多应用场景
 

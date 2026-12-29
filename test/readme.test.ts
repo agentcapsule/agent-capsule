@@ -30,6 +30,10 @@ test('stable and preview installs use the shared guide and separate terminal com
     };
     const requests=textPrompts(main);
     checkInstall(requests);
+    const agent=main.split('```text')[0];
+    expect(agent).toContain(file==='README.md'?'Option 1 · Ask your agent':'方式一 · 交给 Agent');
+    expect(main).toContain(file==='README.md'?'Option 2 · In a terminal':'方式二 · 在终端里');
+    for(const client of ['Codex','Claude Code','DeepSeek Harness','DSH','Pi','Antigravity'])expect(agent).toContain(client);
     for(const prompt of requests)expect(prompt).toContain(file==='README.md'?'install or update to the latest':'安装或更新 Agent Capsule 最新的');
     expect(main).toContain('Node.js 22');
     expect(main).toContain('```sh\nnpm install -g agent-capsule@latest && cap setup && cap doctor\n```');
@@ -49,6 +53,7 @@ test('quick start offers one receiving-client prompt and one multi-machine colle
     const start=page.split(/^## (?:Quick start|快速上手)$/m)[1].split(/^## /m)[0];
     const [intro,move,collect]=start.split(/^### .+$/m);
     expect(textPrompts(intro)).toHaveLength(0);
+    expect(move).toContain(i===0?'**Ask your agent**':'**在 Agent 里**');
     expect(textPrompts(move)).toHaveLength(1);
     const [request]=textPrompts(move);
     expect(request).toContain(i===0?'list my recent sessions':'列出最近的会话');
@@ -56,9 +61,11 @@ test('quick start offers one receiving-client prompt and one multi-machine colle
     expect(quickstart(move)).toBe('cap sessions\ncap move 1 --to dsh');
     expect(textPrompts(collect)).toHaveLength(1);
     const [history]=textPrompts(collect);
+    expect(history).toStartWith(i===0?'Use cap to':'用 cap');
     expect(history).toContain(i===0?'all my machines onto this computer':'所有机器上的聊天记录到本机');
     expect(history).toContain(i===0?'too many, let me choose':'机器太多就让我选择');
     expect(collect).toContain(i===0?'first import can take a while':'首次收集可能需要较长时间');
+    expect(collect).toContain(i===0?'original conversation':'原对话');
     for(const prompt of [request,history])expect(prompt).not.toMatch(/https?:|\bnpm\b|\bcap (sessions|recall|history|move)\b|--[a-z]|SSH|ChatGPT|Gemini/);
   }
 });
@@ -87,8 +94,8 @@ test('both languages keep chat instructions separate from terminal examples',()=
     for(const name of ['Codex','Claude Code','DeepSeek Harness','Pi','Antigravity'])expect(chat).toContain(name);
     expect(chat).not.toMatch(/--[a-z]|`cap |`npm /);
     expect(text).not.toMatch(/\/cap\s|cap\.cmd setup --skills|cap\.cmd load --help/);
+    expect(text).toContain(i===0?'**In Agent**':'**在 Agent 里**');
     for(const page of [pages[i],text]){
-      expect(page).toContain(i===0?'**In Agent**':'**在 Agent 里**');
       expect(page).not.toMatch(/\*\*In chat\*\*|\*\*在聊天里\*\*/);
       expect(page).not.toMatch(/1\.3\.\d|source builds?|源码版|从当前分支构建|\.tgz/);
       expect(page).toContain('cap.cmd');
