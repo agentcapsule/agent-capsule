@@ -1,6 +1,6 @@
 import {harnessId} from '../harnesses/catalog.ts';
-import {acceptsWebFile,desktopReaders,historyReaders,isOfficeSelector,isProfileClient,isReader,isWebClient,webFileClients,
-  type OfficeSelector,type WebFileClient} from './clients.ts';
+import {isWebHistoryClient,desktopReaders,historyReaders,isOfficeSelector,isProfileClient,isReader,isWebClient,webHistoryClients,
+  type OfficeSelector,type WebHistoryClient} from './clients.ts';
 
 // Parse once for both collection and export. Keep the Doubao selector intact
 // until the file or index can tell which of the two formats is available.
@@ -11,12 +11,12 @@ export function harnessScope(input:string){
 const clientNames=(input:string)=>new Set(input.toLowerCase().split(',').map(value=>value.trim()));
 
 function resolveClients(names:Set<string>){
-  const native=new Set<typeof historyReaders[number]>(),web=new Set<WebFileClient>(),indexed=new Set<OfficeSelector>();
-  if(names.size===1 && names.has('all'))return {native:[...historyReaders],web:[...webFileClients],indexed:[...desktopReaders]};
+  const native=new Set<typeof historyReaders[number]>(),web=new Set<WebHistoryClient>(),indexed=new Set<OfficeSelector>();
+  if(names.size===1 && names.has('all'))return {native:[...historyReaders],web:[...webHistoryClients],indexed:[...desktopReaders]};
   for(const name of names){
     const id=harnessId(name)??name;
     if(isReader(id))native.add(id);
-    else if(acceptsWebFile(id))web.add(id);
+    else if(isWebHistoryClient(id))web.add(id);
     else if(isOfficeSelector(id))indexed.add(id);
     else throw new Error('Choose all or a comma-separated list of supported History clients.');
   }

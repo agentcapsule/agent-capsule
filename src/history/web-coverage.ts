@@ -1,15 +1,15 @@
 import type {DatabaseSync} from '../sqlite.ts';
-import {webClients,webFileClients,type WebFileClient} from './clients.ts';
+import {webClients,webFileClients,webHistoryClients,type WebFileClient,type WebHistoryClient} from './clients.ts';
 import {historyMessages} from './web-dates.ts';
 
 export const chineseUI=()=>/^zh(?:-|$)/i.test(Intl.DateTimeFormat().resolvedOptions().locale);
-export const webNames:Record<WebFileClient,string>={chatgpt:'ChatGPT',gemini:'Gemini',deepseek:'DeepSeek'};
+export const webNames:Record<WebHistoryClient,string>={chatgpt:'ChatGPT',gemini:'Gemini',deepseek:'DeepSeek'};
 export {webClients};
 export const webZipSources:Record<WebFileClient,string>={
   chatgpt:'https://chatgpt.com/#settings/DataControls',gemini:'https://takeout.google.com/',deepseek:'https://chat.deepseek.com/',
 };
-export const webSource=(site:WebFileClient,chinese=chineseUI())=>webNames[site]+(chinese?'（网页端）':' (Web)');
-export type WebCoverage=Partial<Record<WebFileClient,{
+export const webSource=(site:WebHistoryClient,chinese=chineseUI())=>webNames[site]+(chinese?'（网页端）':' (Web)');
+export type WebCoverage=Partial<Record<WebHistoryClient,{
   sessions:number;messages:number;dated:number;undated:number;partial:number;promptOnly:number;singleTurn:number;
   first:string|null;last:string|null;
 }>>;
@@ -25,19 +25,19 @@ export function webCoverage(db:DatabaseSync){
     FROM (
       SELECT s.harness,s.gaps,count(*) total,count(*)-count(m.at) undated,min(m.at) first,max(m.at) last
       FROM sessions s JOIN ${historyMessages(db)} m ON m.sid=s.id
-      WHERE s.harness IN (${webFileClients.map(()=>'?').join(',')}) AND s.agent=0 AND m.side=0
+      WHERE s.harness IN (${webHistoryClients.map(()=>'?').join(',')}) AND s.agent=0 AND m.side=0
       GROUP BY s.id
-    ) GROUP BY harness`).all(...webFileClients);
+    ) GROUP BY harness`).all(...webHistoryClients);
   for(const row of rows){
     const iso=(ms:unknown)=>typeof ms==='number' && ms>0 && ms<=8640000000000000?new Date(ms).toISOString():null;
-    web[row.harness as WebFileClient]={sessions:Number(row.sessions),messages:Number(row.messages),
+    web[row.harness as WebHistoryClient]={sessions:Number(row.sessions),messages:Number(row.messages),
       dated:Number(row.messages)-Number(row.undated),undated:Number(row.undated),partial:Number(row.partial),promptOnly:Number(row.prompts),singleTurn:Number(row.turns),
       first:iso(row.first),last:iso(row.last)};
   }
   return web;
 }
 
-export function webLabel(client:WebFileClient,web:WebCoverage){
+export function webLabel(client:WebHistoryClient,web:WebCoverage){
   const data=web[client];
   if(!data)return webNames[client];
   const first=data.first?.slice(0,10),last=data.last?.slice(0,10);
@@ -55,7 +55,7 @@ export function webLabel(client:WebFileClient,web:WebCoverage){
 }
 
 export function webLines(web:WebCoverage){
-  return webFileClients.filter(client=>web[client]).map(client=>webLabel(client,web));
+  return webHistoryClients.filter(client=>web[client]).map(client=>webLabel(client,web));
 }
 
 export function webDateHelp(command:string,web:WebCoverage){

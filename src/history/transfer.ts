@@ -23,7 +23,7 @@ import {browserChats,previewLimit} from './browser.ts';
 import {readWebFiles,type WebClient} from './web.ts';
 import {officeSource} from './office/local.ts';
 import {officeArchive} from './office/archive.ts';
-import {type WebFileClient,acceptsWebFile,webClients,historyReaders,isOfficeClient,isProfileClient,officeName,isOfficeSelector,isWebClient} from './clients.ts';
+import {type WebFileClient,acceptsWebFile,isWebHistoryClient,webClients,historyReaders,isOfficeClient,isProfileClient,officeName,isOfficeSelector,isWebClient} from './clients.ts';
 import {officeFile} from './office/file.ts';
 
 const suffix='.hcapsule';
@@ -167,7 +167,7 @@ export async function importSessions(home:string,keepBoth:boolean,read:(add:(sou
     try{
       const ignored=await read((source,result)=>{
         sources.add(source);
-        if(acceptsWebFile(result.harness))hasWeb=true;
+        if(isWebHistoryClient(result.harness))hasWeb=true;
         if('reason' in result){skipped++;return;}
         const piMain=result.harness==='pi' && !result.messages[0]?.sidechain;
         if(result.harness==='pi' && result.linkedParent){

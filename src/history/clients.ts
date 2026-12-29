@@ -26,6 +26,7 @@ const ids=Object.keys(clients) as Client[];
 export type HistoryClient=Harness|Client;
 export type WebFileClient=Matching<{file:'web'}>;
 export type WebClient=Matching<{browser:true}>;
+export type WebHistoryClient=WebClient|WebFileClient;
 export type OfficeClient=Matching<{file:'transcript'}>;
 export type ProfileClient=Matching<{local:'profile'}>;
 type Reader=Matching<{local:'default'}>;
@@ -49,6 +50,10 @@ export function isProfileClient(id:unknown):id is ProfileClient{
 export function isWebClient(id:unknown):id is WebClient{
   return capabilities(id)?.browser===true;
 }
+// A stored web session can come from either acquisition method.
+export function isWebHistoryClient(id:unknown):id is WebHistoryClient{
+  return isWebClient(id) || acceptsWebFile(id);
+}
 export function isReader(id:unknown):id is Reader{
   return capabilities(id)?.local==='default';
 }
@@ -60,6 +65,7 @@ export const desktopReaders=ids.filter(isProfileClient);
 export const localReaders=[...historyReaders,...desktopReaders];
 export const webClients=ids.filter(isWebClient);
 export const webFileClients=ids.filter(acceptsWebFile);
+export const webHistoryClients=ids.filter(isWebHistoryClient);
 
 export function officeName(id:ProfileClient,chinese:boolean){
   return {workbuddy:'WorkBuddy',qwenwork:chinese?'千问办公':'QwenWork',dumate:chinese?'百度搭子':'DuMate'}[id];
