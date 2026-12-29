@@ -67,7 +67,8 @@ export function rememberCliRecent(rows:DiscoveredSession[],cwd=process.cwd()) {
 // Watch mode follows new generations of this exact session. One-shot
 // selection also checks the frozen source generation and its ancestors.
 export async function refreshCliSelection(row:Pick<Selection,'workspace'|'harness'|'id'|'session'>) {
-  const ready=(await discoverSessions(row.harness==='pi-roam'?undefined:row.workspace,{harness:row.harness})).find(
+  const indexedIdPrefixes=row.harness==='qwenwork'?new Set([row.id]):undefined;
+  const ready=(await discoverSessions(row.harness==='pi-roam'||row.harness==='qwenwork'?undefined:row.workspace,{harness:row.harness,indexedIdPrefixes})).find(
     candidate=>candidate.session===row.session && candidate.id===row.id && candidate.workspace===row.workspace);
   if(!ready)throw new Error('This conversation is no longer available. Run cap sessions again.');
   return ready;
@@ -90,11 +91,13 @@ export async function cliRecentSelections(numbers:Iterable<number>,cwd=process.c
     return row;
   });
   const selectedPaths=new Set(requested.map(row=>row.session));
+  const qwenIds=new Set(requested.filter(row=>row.harness==='qwenwork').map(row=>row.id));
   for(const row of requested){
     const key=JSON.stringify([row.workspace,row.harness]);
     let batch=batches.get(key);
     if(!batch){
-      batch=await discoverSessions(row.harness==='pi-roam'?undefined:row.workspace,{harness:row.harness,selectedPaths});
+      batch=await discoverSessions(row.harness==='pi-roam'||row.harness==='qwenwork'?undefined:row.workspace,
+        {harness:row.harness,selectedPaths,indexedIdPrefixes:row.harness==='qwenwork'?qwenIds:undefined});
       batches.set(key,batch);
     }
     const ready=batch.find(candidate=>candidate.session===row.session && candidate.id===row.id && candidate.workspace===row.workspace);

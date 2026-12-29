@@ -1,4 +1,5 @@
 import {getHarnessAdapter} from './harnesses/registry.ts';
+import type {SessionFileSelection,SessionRecord} from './harnesses/types.ts';
 import type {CallerCapture} from './caller-checkpoint.ts';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,9 +9,11 @@ import type { CaptureSpool } from './session-spool.ts';
 import { assertStamp, rowsFromFile } from './session-io.ts';
 import {inheritRestoredHistory} from './restore-history.ts';
 
-export function captureSessionSpool(harness: Harness, runtime: string | undefined, session: string, leafId?: string,caller?:CallerCapture,record?:import('./harnesses/types.ts').SessionRecord): CaptureSpool {
+export function captureSessionSpool(harness:Harness,runtime:string|undefined,session:string,leafId?:string,
+  caller?:CallerCapture,record?:SessionRecord,fileSelection?:SessionFileSelection):CaptureSpool {
   const adapter=getHarnessAdapter(harness);
   if(caller && !adapter.caller)throw new Error('Unsupported active caller in '+adapter.id);
+  if(fileSelection && !adapter.supportsFileSelection)throw new Error('Explicit session file selection is not supported by '+adapter.id);
   const directory=mkdtempSync(join(tmpdir(),'agent-go-capture-'));
   try {
     const original=resolve(session);
@@ -22,7 +25,7 @@ export function captureSessionSpool(harness: Harness, runtime: string | undefine
     const checkpoint=typeof input==='string'?undefined:input;
     const selected=typeof input==='string'?input:input.path;
     if(checkpoint)assertStamp(original,checkpoint.sourceStamp);
-    const spool=adapter.parse({session:selected,directory,original,leafId,runtime,checkpoint,record});
+    const spool=adapter.parse({session:selected,directory,original,leafId,runtime,checkpoint,record,fileSelection});
     inheritRestoredHistory(spool,original);
     for(const source of spool.sourceDependencies??[])assertStamp(source.path,source.stamp);
     if(checkpoint)assertStamp(original,checkpoint.sourceStamp);

@@ -15,6 +15,9 @@ import type {Harness,Image,RecordValue} from './types.ts';
 export function restoreSource(store:Store,image:Image,sourceHead:RecordValue,harness:Harness,
   mappings:[string,string][],inherited:boolean){
   const crossHarness=harness!==image.harness;
+  // QwenWork's admitted view is authored text, not a desktop packet stream.
+  // Its synthetic workspace is not a relocation root for literal chat text.
+  const exactText=image.harness==='qwenwork';
   const hiddenRows=new Set(crossHarness ? image.view.hiddenUserRows : []);
   const summaries=new Set(crossHarness || harness==='pi-roam' ? image.view.summaryRows : []);
   function* storedMessages(){
@@ -24,7 +27,7 @@ export function restoreSource(store:Store,image:Image,sourceHead:RecordValue,har
         if(message.role!=='user')throw new Error('Hidden view position is not a user message');
         continue;
       }
-      const relocated=relocate(message,mappings) as RecordValue;
+      const relocated=exactText?message:relocate(message,mappings) as RecordValue;
       if(summaries.has(index)){
         if(message.role!=='user')throw new Error('Summary view position is not a user message');
         relocated.capsuleCompactionContext=true;
@@ -47,7 +50,7 @@ export function restoreSource(store:Store,image:Image,sourceHead:RecordValue,har
     const rows=jsonLines(nativeBytes(store,image),codex?undefined:Infinity);
     const environment=sourceHead.agentGoEnvironment as RecordValue|undefined;
     const source=codex?codexSourceRows(rows,image.cwd,inherited,!crossHarness,environment?.relatedDesktopRoots):rows;
-    for(const row of source)yield relocate(row,mappings) as RecordValue;
+    for(const row of source)yield exactText?row:relocate(row,mappings) as RecordValue;
   };
   // Read the complete immutable source before adding receiver context. A stale
   // seal cannot authorize an unfinished source tail or replace a real later turn.
@@ -55,7 +58,7 @@ export function restoreSource(store:Store,image:Image,sourceHead:RecordValue,har
   const claudeDisplay=crossHarness && image.harness==='claude' ? claudeVisibility(nativeRows,storedMessages,sourceHead) : undefined;
   const messages=()=>{
     const rows=storedMessages();
-    if(!crossHarness)return rows;
+    if(!crossHarness || exactText)return rows;
     return desktopMessages(claudeDisplay?claudeDisplay(rows):rows);
   };
   function migrationState(){

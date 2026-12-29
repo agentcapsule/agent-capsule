@@ -56,6 +56,7 @@ export async function querySessions(options:{
     }
     candidates=[...threads.values()].sort((a,b)=>(b.updatedAtMs??b.completedAtMs)-(a.updatedAtMs??a.completedAtMs));
   }
+  if(harnessFilter==='qwenwork')candidates.sort((a,b)=>Number(!!a.skipped)-Number(!!b.skipped));
   const includeInternal=!!options.includeInternal;
   const rows=filterSessions(candidates,{grep:options.grep},includeInternal);
   const shown=rows.slice(0,limit);

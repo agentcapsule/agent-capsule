@@ -48,6 +48,12 @@
       "1.11.0": "Text preview for Chord 4 and Durable at d9f5a45. Synthetic fixtures cover idle main conversations, local and remote locations, and handoff to Pi, Codex, Claude Code and DSH. An isolated Linux Roam server and workers on Node 26.15.1 verified online registration, offline startup consumption, restart, duplicate suppression and idle recapture. All five palette actions passed the official page harness. Model continuation was not tested."
     }
   },
+  "qwenwork": {
+    "baseline": "2.7.1",
+    "checks": {
+      "2.7.1": "macOS arm64 indexed text and optional explicitly selected workspace files and cached attachments. Direct move and fresh .capsule import preserved a real desktop conversation, a selected text file and a pasted PNG. Pi 1.5.2 reopened and read both files during a live continuation. No QwenWork receiver, skills or tool activity."
+    }
+  },
   "antigravity": {
     "baseline": "1.6.1",
     "checks": {

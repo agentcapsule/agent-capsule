@@ -4,7 +4,8 @@ import type {CallerCapture} from '../caller-checkpoint.ts';
 import type {ConversionOptions} from '../dialect-stream.ts';
 import type {CaptureSpool} from '../session-spool.ts';
 import type {DiscoveredSession} from '../session-discovery.ts';
-import type {RecordValue} from '../types.ts';
+import type {Image,RecordValue} from '../types.ts';
+import type {Store} from '../store.ts';
 import type {Harness,ReceiverHarness} from './catalog.ts';
 
 export interface ProjectionInput {
@@ -37,6 +38,8 @@ export interface NativeReceiver {
   // A projection-only receiver also uses the View for same-host transfers.
   replay:((input:NativeReplay)=>Iterable<RecordValue>)|null;
   project(input:ProjectionInput):Iterable<RecordValue>;
+  /** Optional receiver-facing guidance for imported local copies. */
+  artifactNotice?(paths:readonly string[]):string;
   sessionPath(location:ReceiverLocation):string;
   desktop:{kind:'plugin'}|{kind:'pi-roam'}|{kind:'file';path(location:ReceiverLocation & {timestamp:string}):string};
   newId():string;
@@ -53,8 +56,15 @@ export interface SessionRecord {
 }
 export interface IndexedSession {session:string;record:SessionRecord;modified:number}
 
+/** Explicit source-relative workspace paths and attachment names. Never an implicit scan. */
+export interface SessionFileSelection {
+  workspace:readonly string[];
+  attachments:readonly string[];
+}
+
 export interface ParseInput {
   record?:SessionRecord;
+  fileSelection?:SessionFileSelection;
   checkpoint?:NativePrefix;
   session:string;
   directory:string;
@@ -84,6 +94,10 @@ export interface HarnessAdapter<H extends Harness=Harness> extends NativeAdmissi
   files(home:string,includeSkipped:boolean,context?:{env:NodeJS.ProcessEnv;userHome:string;workspace:string;explicit?:boolean;historyError?:(error:unknown)=>void}):Iterable<string|IndexedSession>;
   discover(session:string,workspace:string|undefined,roots:Set<string>,includeSkipped:boolean,indexed?:IndexedSession):Promise<DiscoveredSession|undefined>;
   assertRecord?(session:string,record:SessionRecord):void;
+  /** Hosts opt into resolving explicit file selections in parse(). */
+  supportsFileSelection?:true;
+  /** Validated paths relative to the published artifact directory, for continuation. */
+  continuationArtifacts?(store:Pick<Store,'json'>,image:Image):readonly string[];
   parse(input:ParseInput):CaptureSpool;
   // A host can move a session to another backend without changing the old file.
   assertSourceCurrent?(session:string,id?:string):void;

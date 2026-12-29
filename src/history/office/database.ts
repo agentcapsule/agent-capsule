@@ -1,4 +1,4 @@
-import {projectLabel,Transcript} from '../messages.ts';
+import {digest,projectLabel,Transcript} from '../messages.ts';
 import type {SourceResult} from '../read.ts';
 import {addText,hidden,invalid,nativeId,result,snapshot} from './common.ts';
 
@@ -27,7 +27,13 @@ function duMatePrompt(parts:Record<string,any>[]){
 
 // One read-only transaction per partition. Do not fall back to a writable
 // driver, or to legacy files when an unfamiliar database is present.
-export function* officeDatabase(harness:'qwenwork'|'dumate',file:string,profile:string):Generator<SourceResult>{
+export interface OfficeAssetSelection {
+  id:string;
+  directory?:string;
+  files:{message:string;name:unknown;path:unknown}[];
+}
+
+export function* officeDatabase(harness:'qwenwork'|'dumate',file:string,profile:string,selection?:OfficeAssetSelection):Generator<SourceResult>{
   const db=snapshot(file);
   try{
     const tables=new Set(db.prepare("SELECT name FROM pragma_table_list WHERE schema='main' AND type='table'").all().map(t=>t.name));
@@ -44,12 +50,16 @@ export function* officeDatabase(harness:'qwenwork'|'dumate',file:string,profile:
     const messages=db.prepare("SELECT id,data,time_created,"+(v2?'type':"''")+' AS role FROM '+message+
       ' WHERE session_id=?'+active(message)+' ORDER BY '+(v2?'seq,id':'time_created,id'));
     const scoped=columns(part).has('session_id');
+    const identity=selection && !scoped?db.prepare('SELECT count(*) AS count FROM (SELECT 1 FROM '+message+' WHERE id=? LIMIT 2)'):undefined;
     const parts=db.prepare('SELECT '+(harness==='dumate'?'id,':'')+'data FROM '+part+' WHERE message_id=?'+(scoped?' AND session_id=?':'')+
       active(part)+' ORDER BY '+(v2?'ordinal':'id'));
     for(const chat of chats.iterate()){
       try{
         const out=new Transcript();
         out.id=nativeId(chat.id);
+        const scopedId=digest(profile,out.id);
+        if(selection && scopedId!==selection.id)continue;
+        if(selection && typeof chat.directory==='string')selection.directory=chat.directory;
         out.project=projectLabel(chat.directory);
         let bytes=0;
         const parse=(value:unknown)=>{
@@ -76,8 +86,16 @@ export function* officeDatabase(harness:'qwenwork'|'dumate',file:string,profile:
           // a message-level preview when the visible part list is empty.
           const blocks=content.length || harness==='dumate'?content:body.content??body.text;
           addText(out,id,role,blocks,body.timestamp??body.time?.created??row.time_created,harness);
+          if(selection && role==='user')for(const block of content){
+            if(block.type==='file' && !hidden(block)){
+              if(identity && identity.get(id)?.count!==1)invalid();
+              selection.files.push({message:digest(scopedId,digest(id)),name:block.filename,
+                path:block.source?.type==='file'?block.source.path:undefined});
+            }
+          }
         }
         yield result(harness,profile,out);
+        if(selection)return;
       }catch{yield {harness,reason:'unreadable-session'};}
     }
   }catch{yield {harness,reason:'unsupported-database'};}

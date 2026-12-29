@@ -40,12 +40,14 @@ export async function selectCliSession(options:Selection) {
   if(selector!==undefined && /^[1-9]\d*$/.test(selector)){
     const selected=await cliRecentSelection(Number(selector));
     if(harness && selected.harness!==harness)throw new Error('Selected session does not match --harness');
-    if(options.constrainWorkspace && !worktreeRoots(workspace).has(selected.workspace))
+    if(options.constrainWorkspace && selected.harness!=='qwenwork' && !worktreeRoots(workspace).has(selected.workspace))
       throw new Error('Selected session does not belong to the requested project');
     return selected;
   }
   const globalRoam=!options.constrainWorkspace && (harness==='pi-roam' || !harness && selector && /@[^@]+:[1-9]\d*$/.test(selector));
-  const rows=await discoverSessions(globalRoam?undefined:workspace,{harness:globalRoam?'pi-roam':harness,includeSkipped:true});
+  const indexedIdPrefixes=harness==='qwenwork' && selector!==undefined?new Set([selector]):undefined;
+  const rows=await discoverSessions(globalRoam||harness==='qwenwork'?undefined:workspace,
+    {harness:globalRoam?'pi-roam':harness,includeSkipped:true,indexedIdPrefixes});
   // Explicit IDs can also select diagnostic rows shown by --include-internal.
   if(selector!==undefined)return pickDiscovered(rows,selector);
   const main=rows.filter(isMainSession).sort((a,b)=>(b.updatedAtMs??b.completedAtMs)-(a.updatedAtMs??a.completedAtMs));
@@ -87,6 +89,7 @@ const harnessAliases:Record<Harness,readonly string[]>={
   claude:['claude','claude-code'],
   t3code:['t3code'],
   antigravity:['antigravity','ag'],
+  qwenwork:['qwenwork','千问办公'],
 };
 
 export function pickerOptions(rows:DiscoveredSession[],columns:number){
@@ -144,6 +147,7 @@ export async function filterByHarnessPrompt(rows:DiscoveredSession[],view?:Displ
 }
 
 export async function chooseReceiver(origin:Harness,interactive:boolean,rich=false){
+  if(origin==='qwenwork')return 'pi';
   const installed=restorableHarnesses.filter(name=>hostLocation(name).detected);
   const options=installed.map(value=>({value,label:harnessCatalog[value].displayName}));
   const same=installed.find(id=>id===origin);
@@ -169,7 +173,7 @@ export async function selectMany(options:Selection,limit?:number,recent?:number)
       throw new Error('Selected rows do not match the requested project or harness');
     return rows;
   }
-  let main=(await discoverSessions(options.workspace,{harness:options.harness,includeSkipped:true}))
+  let main=(await discoverSessions(options.harness==='qwenwork'?undefined:options.workspace,{harness:options.harness,includeSkipped:true}))
     .filter(isMainSession).sort((a,b)=>(recent?b.completedAtMs-a.completedAtMs:0) ||
       (b.updatedAtMs??b.completedAtMs)-(a.updatedAtMs??a.completedAtMs));
   if(options.prompt){
@@ -229,7 +233,7 @@ export async function customizeCapture(options:SaveOptions, sessions:SaveOptions
       options:modes.map(value=>({value,label:value,disabled:value==='git'&&defaultWorkspaceMode(options.workspace)!=='git'})),
     })) as Promise<T>;
   const content=options.content!;
-  const textOnly=sessions.some(item=>item.harness==='pi-roam'||(item.harness==='t3code'&&!item.record?.bridge));
+  const textOnly=sessions.some(item=>item.harness==='pi-roam'||item.harness==='qwenwork'||(item.harness==='t3code'&&!item.record?.bridge));
   const historyOnly=options.workspaceMissing || sessions.some(item=>item.record?.historyOnly);
   content.chat=textOnly?'text':await choose('Chat depth',chatModes,content.chat);
   options.workspaceMode=historyOnly?'none':await choose('Workspace mode',fileModes,options.workspaceMode as typeof fileModes[number]);

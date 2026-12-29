@@ -1,5 +1,6 @@
 import {missingWorkspaceNote,previousTurnNote,questionsOnlyNote,unansweredNote} from './save-boundary.ts';
 import {selectRoamText} from './harnesses/pi-roam/archive.ts';
+import {selectQwenText} from './harnesses/qwenwork/format.ts';
 import type {SaveContent} from './save-options.ts';
 import {codexLineageDescriptor} from './codex-lineage.ts';
 import {desktopMessages} from './desktop-text.ts';
@@ -132,6 +133,7 @@ export function* authoredMessages(store:Store,image:SessionSnapshot,db:DatabaseS
     case 'pi': yield* piBranch(store,image,db,leaf); return;
     case 'dsh': for(const {message} of dshAuthoredView(store,image,db))yield message; return;
     case 't3code':
+    case 'qwenwork':
     case 'pi-roam': yield* visibleMessages(store,image); return;
     case 'antigravity':
       // The mirror reader emits only USER_EXPLICIT inputs and model/tool output.
@@ -436,6 +438,7 @@ export function projectChat(store:Store,source:string,image:Image,content:SaveCo
     if(!content.turns&&!leaf&&!share)return {...image,parent:undefined};
   }
   if(image.harness==='pi-roam')return selectRoamText(store,image,turnSelection(content.turns),protectText);
+  if(image.harness==='qwenwork')return selectQwenText(store,image,turnSelection(content.turns),protectText);
   if(content.chat==='full'&&content.turns===undefined&&!leaf)return image;
   const selected=withTrajectory(db=>selectedChat(store,source,image,{content,turns:content.turns,leaf,share,protectText},db));
   const notices=[missingWorkspaceNote,previousTurnNote,questionsOnlyNote];

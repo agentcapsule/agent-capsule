@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {archiveDirectory} from './migration-paths.ts';
+import {qwenFilesNotice,qwenFormat,qwenNotice} from './harnesses/qwenwork/format.ts';
 import {rewriteClaudeArchive} from './claude-transcript.ts';
 import {defaultSaveRef} from './capsule-paths.ts';
 import {rewriteCodexLineage,validateCodexLineageArchive} from './codex-lineage.ts';
@@ -141,6 +142,12 @@ export function saveFromImage(store:Store,selector:string,options:FromOptions){
     const root=store.resolve(selector),collection=store.collection(root);
     const sources=collection?.members.map(member=>member.image)??[root];
     const first=store.image(sources[0]);
+    const qwenFilesOff=options.workspaceMode==='none' || options.share || options.content.turns || options.content.paths!=='keep';
+    if(first.harness==='qwenwork'){
+      if(options.leaf || options.include?.length || options.workspaceMode && options.workspaceMode!=='none' || !options.implicitChat && options.content.chat!=='text')
+        throw new Error('QwenWork images can only be saved as text without files or a selected leaf');
+      options={...options,workspaceMode:'none',content:{...options.content,chat:'text',skills:'none'}};
+    }
     if(first.harness==='pi-roam'){
       if(options.leaf)throw new Error('Pi Roam: leaf selection is unavailable');
       const header=store.json<RecordValue>(first.view.header).capsulePiRoam as RecordValue;
@@ -188,8 +195,11 @@ export function saveFromImage(store:Store,selector:string,options:FromOptions){
       :{git:undefined,gitState:undefined};
     const members=sources.map((source,index)=>{
       const original=store.image(source);
+      const stripQwenFiles=original.harness==='qwenwork' && !!original.artifacts && qwenFilesOff;
       const input:Image={
         ...original,workspace,workspaceMode:mode,resources,resourceRoot:resources?resourceRoot:undefined,
+        ...(stripQwenFiles?{artifacts:undefined,harnessVersion:qwenFormat,
+          notes:original.notes.filter(note=>note!==qwenFilesNotice).concat(qwenNotice)}:{}),
         globalSkills:globalSkills?.length?globalSkills:undefined,derivedFrom:source,
         content:original.harness==='t3code'&&options.implicitChat?{...options.content,chat:'text'}:options.content,
         ...git,

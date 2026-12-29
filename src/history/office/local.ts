@@ -6,10 +6,10 @@ import {digest} from '../messages.ts';
 import type {ProfileClient} from '../clients.ts';
 import type {SourceResult} from '../read.ts';
 import {invalid,nativeId,result,snapshot} from './common.ts';
-import {officeDatabase} from './database.ts';
+import {officeDatabase,type OfficeAssetSelection} from './database.ts';
 import {readLog} from './log.ts';
 
-type Candidate={profile:string;read:()=>Iterable<SourceResult>};
+type Candidate={profile:string;read:(selection?:OfficeAssetSelection)=>Iterable<SourceResult>};
 
 function* logs(root:string,depth:number):Generator<string>{
   if(!lstatSync(root).isDirectory() || realpathSync(root)!==root)invalid();
@@ -71,7 +71,7 @@ function partitions(harness:'qwenwork'|'dumate',root:string,...relative:string[]
     const file=join(root,entry.name,...relative);
     if(!lstatSync(file,{throwIfNoEntry:false}))continue;
     const profile=digest(harness,'partition',entry.name);
-    choices.push({profile,read:()=>officeDatabase(harness,file,profile)});
+    choices.push({profile,read:selection=>officeDatabase(harness,file,profile,selection)});
   }
   return choices;
 }
@@ -101,6 +101,14 @@ function qwenWork(home:string):Candidate[]{
       }catch{yield {harness,reason:'unreadable-session'};}
     }
   }}];
+}
+
+export function localQwenAssets(home:string,profile:string,selection:OfficeAssetSelection){
+  const root=join(home,'.qwenworkcn');
+  const source=partitions('qwenwork',join(root,'.harness'),'qwenwork','qwenwork.db').find(candidate=>candidate.profile===profile);
+  if(!source)throw new Error('QwenWork files require the original local desktop database and account.');
+  for(const session of source.read(selection))return {root,session};
+  return {root,session:undefined};
 }
 
 export type OfficeSelection={clients:ProfileClient[];profile?:string};

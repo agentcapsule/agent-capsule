@@ -13,6 +13,7 @@ import type {Image} from './types.ts';
 // it in a restore receipt. The JSON result remains the original object.
 type Receipt=Partial<NonNullable<TransferResult['restored']>> & {
   directory?:string;
+  artifacts?:string;
   source?:{harness:Harness};
 };
 type Transfer=Pick<TransferResult,'transferredBytes'|'transferredObjects'>;
@@ -138,6 +139,7 @@ export function resultText(command:string,result:Result,context:Context){
     if(receipt.workspace)detail('Project',receipt.workspace);
     const mode=receipt.workspaceMode??(image && (image.workspaceMode??'full'));
     detail('Workspace',workspaceSummary(receipt,context)+(mode?' · image scope '+mode:''));
+    if(receipt.artifacts && receipt.source?.harness==='qwenwork')detail('Imported files',displayText(receipt.artifacts));
     transfer('Transferred',result);
     if(receipt.t3code){
       const t3=receipt.t3code;

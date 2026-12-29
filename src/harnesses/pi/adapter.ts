@@ -57,6 +57,8 @@ export const piAdapter:HarnessAdapter<'pi'>={
         timestamp:'2000-01-01T00:00:00.000Z',customType:'agenti/selected-leaf',data:{leafId}};
     },
     newId:randomUUID,useId:id=>id,project:projectPi,
+    artifactNotice:paths=>'[Capsule imported files] Local copies selected from the source conversation. '+
+      'Use the Pi read tool for these files if relevant. Paths (JSON): '+JSON.stringify(paths),
     sessionPath:({sessionId})=>join('state',encodeId(sessionId)+'.jsonl'),
     desktop:{kind:'file',path:({cwd,sessionId,timestamp})=>join('sessions','--'+cwd.replace(/^[/\\]/,'').replace(/[/\\:]/g,'-')+'--',timestamp.replace(/[:.]/g,'-')+'_'+sessionId+'.jsonl')},
   },

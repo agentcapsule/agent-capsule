@@ -4,6 +4,8 @@
 
 **在终端里**，用 `cap recall --local` 汇总，`cap history` 检索。默认收录本机五个编程客户端和下表前三个办公客户端。未安装的应用会自动跳过。SSH 只读取远端编程客户端。
 
+千问办公另支持[将对话和选定文件迁出到 Pi](#把千问办公对话迁到-pi)。
+
 ## 选来源
 
 | 产品 | 命令 | 能读取的范围 |
@@ -67,3 +69,36 @@ cap recall import office.hcapsule
 第一条在源设备上运行，默认打包本机编程和办公记录，以及已入库的网页、豆包和百度搭子企业版记录。`--index` 同时刷新本机索引，可省略。历史索引和历史包都未加密，请私下传输后在另一台电脑运行第二条。
 
 只想打包已收录的办公记录时，用 `cap recall export --harness workbuddy,doubao -o selected.hcapsule`。`doubao` 包含已有的豆包工作和 CLI 记录。只选一个桌面账号时，可指定一个产品并加 `--profile ID`。
+
+## 把千问办公对话迁到 Pi
+
+用包含 `qwenwork` 迁移适配器的 Capsule，在希望 Pi 继续工作的目录运行：
+
+```sh
+cap recall --local --harness qwenwork
+cap sessions --harness qwenwork
+cap move 1 --harness qwenwork --to pi --here
+```
+
+把 `1` 换成刚列出的会话编号或 ID，再执行回执中的 `pi --session` 命令。也可以用 `--into 新目录` 寄放会话，或先保存文件再装载：
+
+```sh
+cap save 1 --harness qwenwork -t qwen-notes -o qwen-notes.capsule
+cap load qwen-notes.capsule --to pi --here
+```
+
+迁移使用本机 `recall` 索引中的快照；不会迁移单文件或历史包导入的副本。默认只保留从首个问题到最后一个可见回答之间的文字问答。已知有缺口或没有可见问答的会话不能迁移。保存、迁移和打开会话不调用模型；在 Pi 中发送新消息才会调用其配置的模型。迁移方向仅为千问办公 → Pi，不写回千问办公。
+
+### 显式选择文件和附件
+
+先检查所选会话关联的源工作区和可选的附件名，再挑选具体文件。以下命令在 Pi 的接收目录运行：
+
+```sh
+cap inspect SESSION_ID --harness qwenwork
+cap move SESSION_ID --harness qwenwork --to pi --here \
+  -I 'docs/进度.md' --attachment '截图.png'
+```
+
+`SESSION_ID` 用 `cap sessions --harness qwenwork` 显示的会话 ID；用行号时，需要在接收目录重新列出会话。`-I` 是相对于千问办公**源工作区**的单个文件路径，`--attachment` 使用 `inspect` 显示的确切附件名。两者都可以重复，也可以用于 `cap save` 随 `.capsule` 打包。粘贴的图片可能显示为缓存文件名。只接收已完成问答中、仍存于本机上传缓存且名称唯一的附件；不下载云附件，不扫描整个工作区。命令会拒绝目录、符号链接及保护路径。单文件最多 50 MiB，每次最多 64 个文件、合计 128 MiB。
+
+回执的 `artifacts` 是导入文件目录，工作区文件放在 `workspace/`，附件放在 `attachments/`。两者都**不覆盖**接收项目中的原文件。Pi 续聊可用 `read` 工具读取这些副本；不会把它们伪装成 Pi 历史消息的原生附件。文件随未加密的私有 `.capsule` 交付；`cap save --from <name> --share` 不包含这些文件。无论是否选择文件，都不迁移工具记录或技能。

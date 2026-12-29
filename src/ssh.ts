@@ -1,5 +1,5 @@
 import {t3Provider,type T3Receipt} from './harnesses/t3code/target.ts';
-import {harnessCatalog,harnessHome,requireReceiver} from './harnesses/catalog.ts';
+import {harnessCatalog,harnessHome,requireMigrationRoute,requireReceiver} from './harnesses/catalog.ts';
 import {progress} from './progress.ts';
 import {remoteTransport} from './ssh-remote.ts';
 import {capsuleHome,storePath} from './capsule-paths.ts';
@@ -14,7 +14,7 @@ import {DatabaseSync} from './sqlite.ts';
 import {writeAtomic} from './integration-files.ts';
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {chmodSync,existsSync,lstatSync,mkdirSync,readFileSync,readdirSync} from 'node:fs';
+import {chmodSync,existsSync,lstatSync,mkdirSync,readFileSync,readdirSync,statSync} from 'node:fs';
 import {isIP} from 'node:net';
 import {homedir} from 'node:os';
 import {basename,dirname,isAbsolute,join,resolve} from 'node:path';
@@ -23,6 +23,7 @@ import {countField, FrameReader, hashField, readObject, type WriteBytes, writeFr
 import {assertDistributionRef, hasVerified, hasVerifiedGraph, incomingStore, publishIncoming, verifiedGraph, type VerifiedGraph} from './distribution.ts';
 import {load, type LoadOptions} from './image.ts';
 import {Store} from './store.ts';
+import {MAX_SESSION_RECORD_BYTES} from './session-io.ts';
 import type {Harness} from './types.ts';
 import {dshProfile,importReceipt,type DshDestination,type DshReceipt,type DshProfile} from './dsh-inbox.ts';
 import {indexCodexSession,type CodexIndexReceipt} from './codex-index.ts';
@@ -318,6 +319,15 @@ async function sendGraphActive(source: Store, graph: VerifiedGraph, reader: Fram
 
 type HandoffSource='live'|'image';
 
+type TransferRoot={kind?:unknown;harness?:unknown}|null;
+// A pure push only moves objects and must not require a receiver. When
+// restoring, check the source manifest rather than trusting the peer's target.
+function checkRestoreRoute(options:SSHOptions,readRoot:()=>TransferRoot){
+  if(!options.into || options.target==='pi')return;
+  const root=readRoot();
+  if(root?.kind==='image' && root.harness==='qwenwork')requireMigrationRoute('qwenwork',options.target);
+}
+
 async function receiveGraph(target: Store, options: SSHOptions, reader: FrameReader, write: WriteBytes, handoff?:HandoffSource): Promise<TransferResult> {
   const destination=options.native?nativeProject(target,options):undefined;
   return withStoreActivity(target.root,()=> receiveGraphActive(target,options,reader,write,destination,handoff));
@@ -339,6 +349,7 @@ async function receiveGraphActive(target: Store, options: SSHOptions, reader: Fr
   const stage = incomingStore(target, image);
   const offered = new Set<string>();
   let transferredObjects = 0, transferredBytes = 0;
+  let checkedRoute=false;
   if (!count) throw new Error('SSH image inventory must include its root');
   const delta = imageFrame.delta === 1;
   let confirmedBase: string | undefined;
@@ -371,6 +382,14 @@ async function receiveGraphActive(target: Store, options: SSHOptions, reader: Fr
       transferredBytes += size;
       transferredObjects++;
       progress('receive',transferredObjects,transferredBytes);
+    }
+    if(!checkedRoute && offered.has(image)){
+      checkRestoreRoute(options,()=>{
+        const path=(hasVerified(target,image)?target:stage).verifiedPath(image);
+        if(statSync(path).size>MAX_SESSION_RECORD_BYTES)throw new Error('SSH image manifest exceeds 64 MiB');
+        return JSON.parse(readFileSync(path,'utf8'));
+      });
+      checkedRoute=true;
     }
     await writeFrame(write, {op:'received'});
     if (first) {
@@ -477,7 +496,9 @@ async function transferSSH(request:SSHRequest, store: Store, uri: string, option
       if(typeof existing!=='boolean')throw new Error('Invalid SSH destination receipt');
       result=await withStoreActivity(store.root,async()=>{
         const image=typeof selector==='string'?selector:await selector(existing);
-        return sendGraphActive(store,outgoingGraph(store,image),reader,write);
+        const root=store.resolve(image);
+        if(typeof selector!=='string')checkRestoreRoute(options,()=>store.json<TransferRoot>(root));
+        return sendGraphActive(store,outgoingGraph(store,root),reader,write);
       });
     }else if(direction==='push'){
       await writeFrame(write,{...hello,options});
@@ -514,12 +535,19 @@ async function transferSSH(request:SSHRequest, store: Store, uri: string, option
 export function handoffSSH(source:Store,host:string,selector:HandoffSelector,options:SSHOptions) {
   if(!host.startsWith('ssh://') && /[\\/?#]/.test(host))throw new Error('Choose an SSH host or ssh:// endpoint');
   const uri=host.startsWith('ssh://')?host:'ssh://'+host;
+  if(typeof selector==='string'){
+    const root=source.resolve(selector);
+    checkRestoreRoute(options,()=>source.json<TransferRoot>(root));
+    selector=root;
+  }
   return transferSSH({direction:'handoff',selector},source,uri,{...options,native:true});
 }
 
 export function syncSSH(source: Store, uri: string, imageOrRef: string, options: SSHOptions = {}, installRemote=false) {
   return withStoreActivity(source.root,()=>{
-    const graph=outgoingGraph(source,imageOrRef);
+    const root=source.resolve(imageOrRef);
+    checkRestoreRoute(options,()=>source.json<TransferRoot>(root));
+    const graph=outgoingGraph(source,root);
     return transferSSH({direction:'push',selector:graph},source,uri,options,installRemote);
   });
 }

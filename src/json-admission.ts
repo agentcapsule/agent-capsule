@@ -2,6 +2,7 @@ import {isHarness,type Harness} from './harnesses/catalog.ts';
 import type {NativeAdmission} from './harnesses/types.ts';
 import {validateT3Stream} from './harnesses/t3code/format.ts';
 import {validateRoam} from './harnesses/pi-roam/archive.ts';
+import {validateQwen} from './harnesses/qwenwork/format.ts';
 import {validateVersionedLog} from './harnesses/native-json.ts';
 import {validateAntigravitySteps} from './harnesses/antigravity/steps.ts';
 import {inspectCodexReceiverCheckpoint} from './codex-rollout.ts';
@@ -30,6 +31,7 @@ const formats:Record<Harness,NativeAdmission>={
   },
   t3code:{admission:'stream',validateSegment:bytes=>validateT3Stream(bytes)},
   'pi-roam':{admission:'stream',validateSegment:validateRoam},
+  qwenwork:{admission:'stream',validateSegment:validateQwen},
   antigravity:{admission:'stream',validateSegment:bytes=>validateAntigravitySteps(jsonLines(bytes))},
 };
 

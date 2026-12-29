@@ -25,7 +25,8 @@ test('RC-002 Antigravity CLI preserves quoted tags and trailing user prose',()=>
   }
 });
 
-for (const source of hosts) for (const target of hosts) {
+// QwenWork is fed by a local History index and has a separate one-way test.
+for (const source of hosts.filter(host=>host!=='qwenwork')) for (const target of hosts) {
   const native=target==='t3code'?(source==='claude'?'claude':'codex'):target;
   test(`RC-002 ${source} → ${target} ${harnessCatalog[target].canReceive ? (source===native ? "native round trip" : "clean chat projection") : "unverified receiver rejection"}`,async()=>{
     const dir=realpathSync(mkdtempSync(join(tmpdir(),'capsule-chat-matrix-')));

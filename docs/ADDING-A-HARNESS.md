@@ -37,6 +37,8 @@ A chat Skill installation and a successful native resume are independent observa
 
 Tool mapping is deterministic. Validate the complete shape and path bindings of a historical invocation; retain the actual output and error status. If a source operation restricts an edit to a line window, binds a terminal ID, or changes artifact metadata, preserve its native record and report any unavailable receiver semantics. A model never executes during capture, projection or import.
 
+For explicitly selected session files, opt into `SessionFileSelection` and resolve the paths and attachment names in the source adapter. Return validated relative artifact paths from `continuationArtifacts` if the receiver should expose them. The restore engine resolves those paths against the published artifact directory; the receiver owns the wording of any `artifactNotice`.
+
 ## Run the contract and release gates
 
 Add the synthetic source fixture and a native surface reader for each new writable target. The route suite takes the Cartesian product of `registeredHarnesses`. It checks a projected conversation for every writable receiver and a side-effect-free refusal for every unavailable one. A refusal is a separate test outcome, never a successful migration in the capability matrix.

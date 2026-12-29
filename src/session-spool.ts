@@ -27,7 +27,8 @@ export interface CaptureSpool {
     payload: 'bounded-records';
     recordLimitBytes: number;
     index: 'disk-backed' | 'bounded-linear';
-    metadata: 'surface positions, validator coordinates and v1 object identifiers' | 'bounded Pi ancestry identifiers';
+    metadata: 'surface positions, validator coordinates and v1 object identifiers' | 'bounded Pi ancestry identifiers' |
+      'one indexed office transcript and v1 object identifiers';
   };
 }
 

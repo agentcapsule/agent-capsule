@@ -52,7 +52,7 @@ for(const target of restorableHarnesses.filter(host=>host!=='codex')){
 
 // Each newly registered reader must handle the same project without inspecting
 // business files. Poisoned Git metadata also detects accidental Git traversal.
-for(const host of registeredHarnesses){
+for(const host of registeredHarnesses.filter(host=>host!=='qwenwork')){
   test('RC-001/007 '+host+' in-place move leaves unreadable workspace and unavailable Git untouched',()=>{
     const root=fresh(),project=join(root,'project'),blocked=join(project,'business');
     try{

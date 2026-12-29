@@ -48,6 +48,10 @@ export function doctorText(report:ReturnType<typeof doctor>,view:Display){
       else if(installed)unavailable++;
       return [harnessCatalog[name].displayName,'—',compatibility,installed?'receive via Claude or Codex':'· not detected'];
     }
+    if(name==='qwenwork'){
+      if(installed)ready++;
+      return [harnessCatalog[name].displayName,'—',compatibility,installed?'text source for Pi':'· not detected'];
+    }
     const configured=name==='dsh'?integrations.dshPlugin:integrations[hostIntegrations[name].healthField];
     if(installed){
       if(configured)ready++;

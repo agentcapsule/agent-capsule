@@ -17,8 +17,8 @@ import {t3Input} from './t3code-fixture.ts';
 import {writeAntigravityFixture} from './antigravity-fixture.ts';
 
 // These examples require lossless native JSONL. The Chord example and
-// text-only archive have a separate round trip in pi-roam.test.ts.
-const logs=registeredHarnesses.filter(host=>host!=='pi-roam');
+// text-only archives have separate round trips in pi-roam and qwenwork tests.
+const logs=registeredHarnesses.filter(host=>host!=='pi-roam' && host!=='qwenwork');
 type LogHost=typeof logs[number];
 const pages = {pi:'pi', codex:'codex', claude:'claude-code', dsh:'deepseek-harness', antigravity:'antigravity',t3code:'t3code'} satisfies Record<LogHost,string>;
 

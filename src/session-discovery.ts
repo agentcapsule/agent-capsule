@@ -45,6 +45,7 @@ interface DiscoveryOptions {
   home?: string;
   includeSkipped?: boolean;
   selectedPaths?: ReadonlySet<string>;
+  indexedIdPrefixes?: ReadonlySet<string>;
   onUnattributed?: (harness:Harness)=>void;
 }
 // Selected rows can cross separately bundled copies of the discovery module.
@@ -154,12 +155,14 @@ export async function discoverSessions(workspace: string|undefined, options: Dis
   const root = workspace===undefined?undefined:sessionSearchRoot(workspace);
   const related=root?worktreeRoots(root):new Set<string>();
   const result: DiscoveredSession[] = [];
+  const indexedIdPrefixes=options.indexedIdPrefixes&&[...options.indexedIdPrefixes];
   const harnesses = options.harness ? [options.harness] : registeredHarnesses;
   for (const harness of harnesses) {
     for (const path of nativeSessionSources(harness, env, home,!!options.includeSkipped,root??process.cwd(),!!options.harness)) {
       // Resolve list numbers only among files the host still enumerates.
       // Mirrored stores need the usual cross-profile duplicate check.
       if(options.selectedPaths && !usesMultipleStateDirs(harness) && !options.selectedPaths.has(typeof path==='string'?path:path.session))continue;
+      if(indexedIdPrefixes && (typeof path==='string' || !indexedIdPrefixes.some(prefix=>path.record.id.startsWith(prefix))))continue;
       try {
         const candidate = await discoverSession(harness, path, root, related, !!options.includeSkipped);
         if (candidate) result.push(candidate);
