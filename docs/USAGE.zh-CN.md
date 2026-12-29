@@ -155,6 +155,10 @@ Pi Roam 需要在本机显式选择。只收集 Roam 时运行 `cap recall --loc
 
 **在 Agent 里**，点开本机汇总结果里的链接，也可以说「用 cap 收集 ChatGPT 和 Gemini 的网页聊天」。只在 Mac 的 Safari 登录时，可以说「用 Safari，只收 Gemini 网页端近一年的聊天」。已有官方 ZIP 的话，直接告诉 Agent 文件位置，请它导入，无需解压。
 
+**DeepSeek 网页版**　打开 [DeepSeek](https://chat.deepseek.com/)，申请导出聊天数据，下载 ZIP。回到当前对话，告诉 Agent「请导入这个 DeepSeek 网页 ZIP，接着做回顾」，附上本机文件路径，也可以直接附上 ZIP。记录私密时优先用本机路径。可以先用已收集的记录继续，稍后再补。
+
+在终端运行 `cap recall import "deepseek.zip" --harness deepseek`，文件名换成实际路径。也可以直接导入 `conversations.json`。用 `cap history --harness deepseek` 查看网页记录，`dsh` 对应本机 DeepSeek Harness。
+
 **在终端里**，用 `cap recall --harness chatgpt,gemini` 主动打开浏览器，或运行 `cap recall` 选择网站和时间范围。已有 ZIP 时，在下载目录运行 `cap recall import "export.zip"`，把文件名换成自己的。
 
 ### 从浏览器收集

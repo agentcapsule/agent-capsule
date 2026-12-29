@@ -155,6 +155,10 @@ Default scans, `--harness all`, SSH and History exports skip Roam. Native handof
 
 **In Agent**, open the link in your local collection result or ask “Use cap to collect my ChatGPT and Gemini web chats.” Signed in only through Safari on your Mac? Try “Use Safari to collect just my Gemini chats from the past year.” Already have an official ZIP? Give your agent the file location and ask it to import the archive directly.
 
+**DeepSeek Web** · Request a chat data export on [DeepSeek](https://chat.deepseek.com/) and download the ZIP. Return to this conversation and ask “Import my DeepSeek web ZIP and continue the review.” Give the agent the local path or attach the ZIP. Prefer a local path for private data. You can continue with the collected chats and add the ZIP later.
+
+In a terminal, run `cap recall import "deepseek.zip" --harness deepseek` with your file path. You can also import `conversations.json` directly. Search with `cap history --harness deepseek` for web chats or `--harness dsh` for the local DeepSeek Harness.
+
 **In a terminal**, run `cap recall --harness chatgpt,gemini` to open the browser or `cap recall` to pick sites and a date range. For a ZIP, run `cap recall import "export.zip"` in your downloads folder using the actual filename. Leave it zipped.
 
 ### Collect from your browser
