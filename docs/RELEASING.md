@@ -46,7 +46,7 @@ python3 scripts/release-golden/verify.py "$CANDIDATE"
 
 Each upgrade runs in its own temporary home and npm prefix. The test substitutes the unpublished version response and tarball path for `cap update`. npm performs the installation. Checks cover consent, version drift, repeat setup, protected DSH profiles, launcher versions, browser files and a saved image restored to Pi.
 
-On a fresh install, the candidate CLI passes two synthetic conversations through Codex → Claude Code → DSH → Pi → Pi Roam → T3 Code → Codex. Each step appends a fixture turn before saving again. The test reads the restored records, checks tool history up to the text-only boundary and verifies that a text share omits project files. It runs the packaged Roam inbox with a simulated host and uses an isolated Codex session and a synthetic T3 database. Live app registration, model requests and real account data are outside this test.
+On a fresh install, the candidate CLI passes two synthetic conversations through Codex → Claude Code → DSH → Pi → Pi Roam → T3 Code → Codex. Each step appends a fixture turn before saving again. The test reads the restored records, checks tool history up to the text-only boundary and verifies that a text share omits project files. It runs the packaged Roam inbox with a simulated host and uses an isolated Codex session and a synthetic T3 database. Live app registration, model requests and real account data are outside this test. Neither this relay nor the Apple Silicon observer check verifies Qoder CLI.
 
 ## Update the version on `main` through a PR
 
@@ -74,6 +74,8 @@ Install a preview with `npm install -g agent-capsule@next`. To return to the sta
 Before preparing a draft, check each client's latest release. Use the npm `latest` tag for Pi, DeepSeek Harness, Codex and Claude Code, and the official CLI release manifest for Antigravity. Record the exact version and what you tested under that client's `checks` in [compatibility.json](../compatibility.json). Identify the platform, native client or fixture, and any limits on the result.
 
 Set `baseline` to that version and keep the previous entries in `checks`. The [release notes](../.github/release-notes.ts) list the other versions newest first and include the scope of each check below the table. The draft uses the release commit's data, so the same commit always renders the same versions. The Antigravity SDK version comes from its recorded probe. The runtime readers and `cap doctor` keep their own version references.
+
+Qoder CLI uses a fixed verified version. Check official releases separately and keep the [Qoder runtime pin](../src/harness-compatibility.ts) and recorded baseline until a new version passes the format and native checks in the [Qoder CLI specification](session-formats/qodercli.md#9-verification). Updating `compatibility.json` alone does not change the runtime pin.
 
 ## Repository setup
 

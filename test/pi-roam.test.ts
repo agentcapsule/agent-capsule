@@ -52,7 +52,7 @@ test('explicit profile, XDG and macOS defaults separate same-ID instances, pin m
   expect(()=>assertSessionUnchanged(rows[1])).not.toThrow();
 });
 
-test('Roam CLI captures a local main, exports and restores a text-only archive to every receiver',()=>{
+test('Roam CLI captures a local main and restores a text-only export to supported receivers',()=>{
   const {project,root,pis,run,invoke,store,worker,server,addSession}=setup();
   const other=addSession('sibling');
   writeFileSync(join(project,'read.txt'),'selected file');
@@ -73,7 +73,18 @@ test('Roam CLI captures a local main, exports and restores a text-only archive t
   worker.close();server.close();other.close();
   renameSync(pis,join(root,'unmounted'));
   for(const host of restorableHarnesses){
-    const restored=run('load',file,'--store',join(root,'store-'+host),'--to',host,'--isolated-state','--into',join(root,'receive-'+host));
+    const receiverStore=join(root,'store-'+host),into=join(root,'receive-'+host);
+    const args=['load',file,'--store',receiverStore,'--to',host,'--isolated-state','--into',into];
+    if(host==='qoder'&&process.platform!=='linux'&&(process.platform!=='darwin'||process.arch!=='arm64')){
+      const rejected=invoke(...args);
+      expect(rejected.status).toBe(1);
+      expect(rejected.stderr).toContain('resume is supported only on Linux or Apple Silicon macOS');
+      expect(existsSync(into)).toBe(false);
+      expect(existsSync(join(receiverStore,'objects'))).toBe(false);
+      expect(existsSync(join(receiverStore,'refs'))).toBe(false);
+      continue;
+    }
+    const restored=run(...args);
     const native=host==='t3code'?'codex':host;
     expect(restored.harness).toBe(native);
     if(host==='t3code')expect(restored.t3code).toMatchObject({status:'isolated',provider:'codex'});

@@ -32,9 +32,18 @@ export function receivingProject(path:string,store:string):{project:string;exist
       throw error;
     }
   }
+  assertReceivingProjectLocation(project,store,existing);
+  try{accessSync(existing?project:dirname(project),constants.R_OK|constants.W_OK|constants.X_OK);}
+  catch(error){
+    if(['EACCES','EPERM'].includes((error as NodeJS.ErrnoException).code??''))throw new Error('Receiving project is not writable. Choose a writable project directory or parent.');
+    throw error;
+  }
+  return {project,existing};
+}
+
+export function assertReceivingProjectLocation(project:string,store:string,existing:boolean):void {
   const home=process.env.HOME??homedir();
-  // T3 creates linked checkouts inside its profile. Only an existing checkout
-  // listed by Git is a project. Keep userdata, the container and other profiles protected.
+  // T3 creates linked checkouts inside its profile. Only an existing checkout listed by Git is a project.
   const profiles=registeredHarnesses.flatMap(host=>harnessHomes(host,process.env,home).filter(path=>{
     if(host!=='t3code'||!existing)return true;
     const parent=join(physicalPath(path),'worktrees');
@@ -44,12 +53,6 @@ export function receivingProject(path:string,store:string):{project:string;exist
   const protectedRoots=[store,capsuleHome(),join(home,'.gemini'),...profiles].map(physicalPath);
   if(protectedRoots.some(root=>inside(root,project)||inside(project,root)))
     throw new Error('Choose a destination project separate from receiving profiles and the Capsule store');
-  try{accessSync(existing?project:dirname(project),constants.R_OK|constants.W_OK|constants.X_OK);}
-  catch(error){
-    if(['EACCES','EPERM'].includes((error as NodeJS.ErrnoException).code??''))throw new Error('Receiving project is not writable. Choose a writable project directory or parent.');
-    throw error;
-  }
-  return {project,existing};
 }
 
 export interface ReceivingProjectProof {readonly project:string;readonly dev:string;readonly ino:string}

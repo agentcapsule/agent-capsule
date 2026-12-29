@@ -52,8 +52,9 @@ export function workspaceReference(workspace: string): string {
   return portableName(workspace) + '-latest';
 }
 
-export function restoreDestination(ref: string): string {
+export function restoreDestination(ref: string,target?:string): string {
   const parent = join(capsuleHome(), 'restores');
   // Only load creates the private parent, after destination preflight.
-  return join(parent, portableName(ref) + '-' + randomUUID());
+  const stem=portableName(ref);
+  return join(parent,(target==='qoder'?stem.slice(0,16):stem)+'-'+randomUUID());
 }

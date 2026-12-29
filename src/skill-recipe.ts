@@ -15,6 +15,7 @@ function renderSkill(relativePath:string, command:string){
 
 export const codexSkill=(command:string)=>renderSkill('../skills/codex/SKILL.md',command);
 export const claudeSkill=(command:string)=>renderSkill('../skills/claude/SKILL.md',command);
+export const qoderSkill=(command:string)=>renderSkill('../skills/qoder/SKILL.md',command);
 export const antigravitySkill=(command:string)=>renderSkill('../skills/antigravity/SKILL.md',command);
 
 export function withRecall(root:string,dir:string[],skill:string,host:'codex'|'claude'|'antigravity',launcher:string):[SkillFile,SkillFile]{

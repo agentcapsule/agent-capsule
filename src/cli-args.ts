@@ -26,9 +26,9 @@ const flags:Record<string,string[]>={
   sessions:['all','limit','harness','dir','grep','include-internal','pick'],
   images:['store'],
   image:['store','force'],
-  save:[...capture,...archive,'from','share','chat','skills','paths','turns','force','limit','recent'],
-  load:[...restore,...transfer,'pick','dir','attach','on-conflict','from'],
-  move:[...capture,...restore,'parent','host','from','image','expected'],
+  save:[...capture,...archive,'from','share','chat','skills','paths','turns','force','limit','recent','observe-workspace'],
+  load:[...restore,...transfer,'pick','dir','attach','on-conflict','from','activate-resources','fetch-git-base','qoder-profile'],
+  move:[...capture,...restore,'parent','host','from','image','expected','activate-resources','fetch-git-base','qoder-profile','supersede-source','observe-workspace','skills'],
   export:[...archive,'store','force'],
   rm:['store'],
   import:['input',...transfer,'force'],
@@ -82,7 +82,7 @@ export function cliVerb(args:string[]){
 
 function cliOptions(){
   const options: NonNullable<NonNullable<Parameters<typeof parseArgs>[0]>['options']> = { help: { type: 'boolean',short:'h' }, watch: { type: 'boolean' }, sandbox: {type:'boolean'}, 'force-unknown':{type:'boolean'}, 'estimate-cas':{type:'boolean'}, 'no-tool-rewrite':{type:'boolean'}, all:{type:'boolean',short:'a'} };
-  for(const key of ['report','log','latest','next','check','skills','dsh-desktop','pi','pi-roam','antigravity','include-ephemeral','strict-symlinks','prune-incoming','dry-run','here','in-place','isolated-state','pick','strict-single','verify-all','no-stat-cache','allow-active-caller-turn'])options[key]={type:'boolean'};
+  for(const key of ['report','log','latest','next','check','skills','dsh-desktop','pi','pi-roam','antigravity','include-ephemeral','strict-symlinks','prune-incoming','dry-run','here','in-place','isolated-state','pick','strict-single','verify-all','no-stat-cache','allow-active-caller-turn','activate-resources','fetch-git-base','observe-workspace','supersede-source'])options[key]={type:'boolean'};
   options.profile={type:'string'};
   options.local={type:'boolean'};
   options['list-hosts']={type:'boolean'};
@@ -106,7 +106,7 @@ function cliOptions(){
   options['web-range']={type:'string'};
   // sessions may inspect several directories; every other command accepts one.
   options.dir = {type:'string',multiple:true};
-  for (const key of ['out','image','attach','on-conflict','deny-terms','bindings','host','port','from','expected','base','harness', 'runtime', 'session', 'store', 'resources', 'ref', 'parent', 'view', 'leaf', 'into', 'target', 'to', 'interval', 'large-file-bytes', 'recovery', 'target-tools','caller-id','grep','dsh-profile','t3-provider','t3-import-project']) {
+  for (const key of ['out','image','attach','on-conflict','deny-terms','bindings','host','port','from','expected','base','harness', 'runtime', 'session', 'store', 'resources', 'ref', 'parent', 'view', 'leaf', 'into', 'target', 'to', 'interval', 'large-file-bytes', 'recovery', 'target-tools','caller-id','grep','dsh-profile','t3-provider','t3-import-project','qoder-profile']) {
     options[key] = { type: 'string' };
   }
   options.version={type:'boolean',short:'v'};

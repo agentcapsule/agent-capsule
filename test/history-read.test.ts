@@ -14,6 +14,7 @@ import {exportHistory,importHistory} from '../src/history/transfer.ts';
 import {readSummary} from '../src/harnesses/antigravity/index-db.ts';
 import {fixture as roamFixture} from './pi-roam-fixture.ts';
 import {t3Fixture} from './t3code-fixture.ts';
+import {qoderFixtureId,sourceNative,question,followup,qoderCompactedFixture} from './regression-corpus/RC-002-codex-ambient-xml-and-file-mentions/fixture.ts';
 
 let home:string;
 beforeEach(()=>{home=mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'history-fixture-'));});
@@ -77,6 +78,45 @@ test('all profiles return only visible authored text with source time and no arc
     expect(messages[0].time).toBe(harness==='pi'?123:harness==='dsh'?3:time);
     expect(session.gaps).toEqual([]);
   }
+});
+
+test('Qoder recall indexes only visible main-chain text, not tool data or sidecars',async()=>{
+  const cwd=join(home,'private-parent','demo-project');
+  const rows=sourceNative('qoder',cwd).slice(0,-1);
+  const user=rows[0],assistant=rows[3];
+  const authored='<environment_context>Synthetic authored XML prompt.</environment_context>';
+  (user.humanInput as {text:string}).text=authored;
+  (user.message as {content:unknown}).content=[text('HOST-FIXTURE')];
+  (rows[2].message as {content:unknown}).content=[{type:'tool_result',tool_use_id:'call_console',content:'TOOL-FIXTURE'}];
+  (assistant.message as {content:unknown}).content=[text('qoder-recall-fixture'),{type:'thinking',thinking:'THINKING-FIXTURE'}];
+  const metaId=randomUUID();
+  rows[1].parentUuid=metaId;
+  rows.splice(1,0,{...assistant,type:'user',isMeta:true,parentUuid:user.uuid,uuid:metaId,
+    message:{role:'user',content:[text('META-FIXTURE')],stop_reason:null}},
+    {...assistant,uuid:randomUUID(),isSidechain:true,message:{role:'assistant',content:[text('SIDE-FIXTURE')],stop_reason:'end_turn'}});
+  const bucket=join('.qoder','projects','other-key');
+  file(join(bucket,qoderFixtureId+'.jsonl'),rows);
+  file(join(bucket,qoderFixtureId,'state.json'),[{token:'SIDECAR-FIXTURE'}]);
+  const result=scan();
+  expect(result).toMatchObject([{harness:'qoder',project:'demo-project',gaps:['incomplete-log']}]);
+  const session=result[0] as Session;
+  expect(session.messages.map(m=>m.text)).toEqual([authored,'qoder-recall-fixture',followup]);
+  expect(JSON.stringify(result)).not.toMatch(/HOST-FIXTURE|META-FIXTURE|SIDE-FIXTURE|THINKING-FIXTURE|TOOL-FIXTURE|SIDECAR-FIXTURE|private-parent|console\.txt/);
+  expect(session.id).toMatch(/^[a-f0-9]{64}$/);
+  const receipt=await collectHistory([],home,{name:'local',read:scan});
+  expect(receipt).toMatchObject({partial:1});
+  expect(searchHistory(['qoder-recall-fixture'],{harness:'qoder'},home).items[0]).toMatchObject({project:'demo-project',harness:'qoder',gaps:['incomplete-log']});
+  expect(searchHistory(['TOOL-FIXTURE'],{},home).items).toEqual([]);
+});
+
+test('Qoder recall keeps old authored messages after compaction without indexing the summary',()=>{
+  const cwd=join(home,'project');
+  const fixture=qoderCompactedFixture(cwd,true);
+  file(join('.qoder','projects','project',qoderFixtureId+'.jsonl'),fixture.after);
+  const result=scan();
+  expect(result).toMatchObject([{harness:'qoder',project:'project',gaps:[]}]);
+  expect((result[0] as Session).messages.filter(m=>m.role==='user').map(m=>m.text)).toEqual([question,followup]);
+  expect(JSON.stringify(result)).not.toContain('compact fixture internal summary');
 });
 
 test('workspace-free Antigravity chats and linked prefixes remain readable without relaxing native capture',async()=>{

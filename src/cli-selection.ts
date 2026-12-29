@@ -12,6 +12,7 @@ import {assertSessionUnchanged,discoverSessions,pickDiscovered,selectDiscovered,
 import {worktreeRoots} from './worktree-roots.ts';
 import {harnessCatalog,harnessId,restorableHarnesses,type Harness} from './harnesses/catalog.ts';
 import {hostLocation} from './host-locations.ts';
+import {qoderHostSupported} from './harness-compatibility.ts';
 import type {DiscoveredSession} from './session-discovery.ts';
 import type {Collection} from './types.ts';
 import type {SaveOptions} from './image.ts';
@@ -87,6 +88,7 @@ const harnessAliases:Record<Harness,readonly string[]>={
   claude:['claude','claude-code'],
   t3code:['t3code'],
   antigravity:['antigravity','ag'],
+  qoder:['qoder','qodercli'],
 };
 
 export function pickerOptions(rows:DiscoveredSession[],columns:number){
@@ -144,7 +146,7 @@ export async function filterByHarnessPrompt(rows:DiscoveredSession[],view?:Displ
 }
 
 export async function chooseReceiver(origin:Harness,interactive:boolean,rich=false){
-  const installed=restorableHarnesses.filter(name=>hostLocation(name).detected);
+  const installed=restorableHarnesses.filter(name=>(name!=='qoder'||qoderHostSupported())&&hostLocation(name).detected);
   const options=installed.map(value=>({value,label:harnessCatalog[value].displayName}));
   const same=installed.find(id=>id===origin);
   if(same)return same;
@@ -214,7 +216,7 @@ export function previewUsedPaths(sessions:SaveOptions[]){
     try{
       for(const path of usedWorkspacePaths(options.workspace,spool.workspaceReferences
         ?referenceMessages(spool.workspaceReferences,options.content?.turns)
-        :selectedMessages(rowsFromFile(spool.messagesPath),options.content?.turns),options.workspaceAlias))paths.add(path);
+        :selectedMessages(rowsFromFile(spool.messagesPath),options.content?.turns,bridge?.harness??options.harness),options.workspaceAlias))paths.add(path);
     }finally{rmSync(spool.directory,{force:true,recursive:true});}
     options.verifySelection?.();
   }

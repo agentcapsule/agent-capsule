@@ -1,11 +1,13 @@
 import {expect,test} from 'bun:test';
 import {antigravityCallerFixture,confirmed,business} from './regression-corpus/RC-006-active-caller-multi-step-probe-and-retry/antigravity.ts';
 import {createHash,randomUUID} from 'node:crypto';
-import {spawnSync} from 'node:child_process';
-import {appendFileSync,existsSync,linkSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {appendFileSync,existsSync,linkSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {Store,canonical} from '../src/store.ts';
+import {validateDistributionGraph} from '../src/distribution.ts';
+import {saveFromImage} from '../src/save-content.ts';
 import {claudeProjectDirectory} from '../src/claude-transcript.ts';
 import {codexRecord} from '../src/codex-rollout.ts';
 import type {Json,RecordValue} from '../src/types.ts';
@@ -13,11 +15,270 @@ import {load} from '../src/image.ts';
 import {callerEffects} from '../src/caller-tools.ts';
 import {callerTranscriptBytes,inspectCallerTail,writeCallerPrefix} from '../src/caller-checkpoint.ts';
 import {registeredHarnesses,getHarnessAdapter} from '../src/harnesses/registry.ts';
+import {qoderFixtureId,sourceNative,question,finalAnswer} from './regression-corpus/RC-002-codex-ambient-xml-and-file-mentions/fixture.ts';
 const end='Completed business reply';
 const meta='Capture this session with Capsule';
 const cli=resolve(import.meta.dir,'../src/cli.ts');
 
 for(const source of registeredHarnesses.filter(id=>getHarnessAdapter(id).caller))test('RC-006 '+source+' skill captures only the verified previous native turn',async()=>{
+  if(source==='qoder'){
+    if(process.platform!=='linux'&&(process.platform!=='darwin'||process.arch!=='arm64'))return;
+    const root=realpathSync(mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'caller-qoder-')));
+    try{
+      const workspace=join(root,'workspace'),home=join(root,'home'),profile=join(root,'qoder-profile');
+      const capsule=join(home,'.capsule'),pool=join(profile,'projects','fixture');
+      mkdirSync(workspace);mkdirSync(pool,{recursive:true});
+      writeFileSync(join(workspace,'current-only.txt'),'not a snapshot of the previous turn');
+      const session=join(pool,qoderFixtureId+'.jsonl'),template=join(profile,'skills','cap','SKILL.md');
+      const closed=sourceNative('qoder',workspace);
+      const head={cwd:workspace,version:'1.2.5',entrypoint:'cli',isSidechain:false,sessionId:qoderFixtureId};
+      const args=['save','-t','current','--harness','qoder','--allow-active-caller-turn','--caller-id',qoderFixtureId,'-w','none','-s','none','--json'];
+      const env={...process.env,HOME:home,CAPSULE_HOME:capsule,QODER_CONFIG_DIR:profile};
+      const run=(a:string[]=args,cwd=workspace)=>spawnSync(process.execPath,[cli,...a],{cwd,encoding:'utf8',env});
+      function request(text:string,parent:Json,time=new Date().toISOString()):[RecordValue,RecordValue]{
+        const uuid=randomUUID(),promptId=randomUUID();
+        return [{...head,type:'user',uuid,parentUuid:parent,promptId,requestSetId:randomUUID(),timestamp:time,
+          humanInput:{text,mode:'prompt'},origin:{kind:'human'},
+          message:{role:'user',content:'<command-message>cap</command-message>\n<command-name>/cap</command-name>\n'}},
+        {...head,type:'user',uuid:randomUUID(),parentUuid:uuid,promptId,timestamp:time,isMeta:true,origin:{kind:'human'},
+          invokedSkill:{name:'cap',path:template},message:{role:'user',content:[
+            ' -w none -s none --json',
+            ' --observe-workspace -w MODE -s SKILLS --json',
+            ' --observe-workspace -w MODE -s SKILLS --to TARGET --into ../NEW-DIR --isolated-state --json',
+            ' -w none -s none --to TARGET --into ../NEW-DIR --isolated-state --json',
+          ].map(command=>'fixture-only host body --caller-id '+qoderFixtureId+command).join('\n')}}];
+      }
+      function finish(parent:Json):RecordValue{
+        return {...head,type:'assistant',uuid:randomUUID(),parentUuid:parent,timestamp:new Date().toISOString(),
+          message:{role:'assistant',stop_reason:'end_turn',content:[{type:'text',text:'trailing admin response'}]}};
+      }
+      const admin=request('/cap images',closed.at(-1)!.uuid),adminReply=finish(admin.at(-1)!.uuid);
+      const preceding=[...closed,...admin,adminReply];
+      const active=request('/cap save',adminReply.uuid);
+      const put=(rows:RecordValue[])=>{
+        const contents=rows.map(row=>JSON.stringify(row)+'\n').join('');writeFileSync(session,contents);return contents;
+      };
+      const thinking:RecordValue={...finish(active[1].uuid),message:{role:'assistant',stop_reason:null,content:[{type:'thinking',thinking:'pending reasoning'}]}};
+      put([...preceding,...active,thinking]);
+      const withoutDispatch=run();
+      expect(withoutDispatch.status).toBe(1);
+      expect(withoutDispatch.stderr).toContain('dispatch');
+      expect(existsSync(join(capsule,'store','refs','current'))).toBe(false);
+      expect(existsSync(join(capsule,'store','objects'))).toBe(false);
+      function dispatch(parent:Json,commandArgs:string[]):RecordValue{
+        const command=JSON.stringify(join(capsule,'bin','cap'))+' '+commandArgs.join(' ');
+        return {...finish(parent),message:{role:'assistant',stop_reason:'tool_use',
+          content:[{type:'tool_use',id:'own_bash',name:'Bash',input:{command}}]}};
+      }
+      const pending=dispatch(thinking.uuid,args),dispatchLine=JSON.stringify(pending)+'\n';
+      const original=put([...preceding,...active,thinking])+dispatchLine;
+      const writer=Bun.spawn([process.execPath,'-e',
+        "await Bun.sleep(65); require('node:fs').appendFileSync(process.argv[1],process.argv[2])",session,dispatchLine],
+        {cwd:workspace,env,stdout:'ignore',stderr:'pipe'});
+      const success=run();
+      expect(await writer.exited).toBe(0);
+      expect(success.status,success.stderr).toBe(0);
+      const receipt=JSON.parse(success.stdout),store=new Store(join(capsule,'store')),image=store.image(receipt.image);
+      expect(receipt.source).toMatchObject({session,workspace});
+      expect(image.workspaceMode).toBe('none');
+      expect(image.resources).toBeUndefined();
+      expect(store.json(image.workspace)).toEqual({kind:'tree',entries:[]});
+      expect(store.json(image.view.header)).toMatchObject({capsuleQoder:{boundary:'completed-prefix'}});
+      const native=image.native.flatMap(object=>readFileSync(store.objectPath(object),'utf8').trimEnd().split('\n').map(line=>JSON.parse(line)));
+      expect(native.map(row=>row.uuid)).toEqual(closed.map(row=>row.uuid));
+      expect(JSON.stringify(native)).toContain(finalAnswer);
+      const view=image.view.messages.map(object=>store.json(object));
+      expect(JSON.stringify(view)).not.toMatch(/\/cap|fixture-only host body|trailing admin response|current-only\.txt/);
+      expect(readFileSync(session,'utf8')).toBe(original);
+      const currentRef=store.readRef('current');
+      function fail(result:ReturnType<typeof run>,reason:RegExp){
+        expect(result.status).toBe(1);expect(result.stderr).toMatch(reason);
+        expect(store.readRef('current')).toBe(currentRef);
+      }
+      const without=args.filter(a=>a!=='--caller-id'&&a!==qoderFixtureId);
+      fail(run(without),/session UUID/);
+      fail(run(args.map(a=>a===qoderFixtureId?'${QODER_SESSION_ID}':a)),/session UUID/);
+      fail(run(args.map(a=>a===qoderFixtureId?randomUUID():a)),/locate the caller/);
+      fail(run(args,root),/current workspace/);
+      const withFiles=[...args];withFiles[withFiles.indexOf('-w')+1]='all';
+      fail(run(withFiles),/local save -w none -s none/);
+      fail(run(['move','--to','pi','--harness','qoder','--allow-active-caller-turn','--caller-id',qoderFixtureId,'--json']),/fresh isolated sibling directory/);
+      const duplicate=join(profile,'projects','duplicate');mkdirSync(duplicate);
+      writeFileSync(join(duplicate,qoderFixtureId+'.jsonl'),original);
+      fail(run(),/multiple candidates/);
+      rmSync(duplicate,{recursive:true});
+      for(const [rows,reason] of [
+        [[...preceding,...request('/cap sessions',adminReply.uuid)],/no open native/],
+        [[...preceding,active[0]],/not yet recorded/],
+        [[...preceding,active[0],{...active[1],promptId:randomUUID()}],/ambiguous host-injected/],
+        [[...preceding,active[0],{...active[1],invokedSkill:{name:'cap',path:join(root,'unbound','SKILL.md')}}],/stale, ambiguous/],
+        [[...preceding,...request('/cap save',adminReply.uuid,'2000-01-01T00:00:00Z')],/stale, ambiguous/],
+        [[...preceding,...active,finish(active[1].uuid)],/no open native/],
+        [[...preceding,...active,thinking,{...pending,message:{...(pending.message as RecordValue),content:[{type:'tool_use',
+          id:'own_bash',name:'Bash',input:{command:JSON.stringify(join(capsule,'bin','cap'))+' '+args.join(' '),cwd:[]}}]}}],/dispatch is stale, ambiguous/],
+        [[...preceding,...active,{...finish(active[1].uuid),message:{role:'assistant',stop_reason:'tool_use',
+          content:[{type:'tool_use',id:'recorded_old_call',name:'Bash',input:{command:'cap save'}}]}}],/stale, ambiguous/],
+        [[...preceding,...active,thinking,pending,{...head,type:'user',uuid:randomUUID(),parentUuid:pending.uuid,
+          timestamp:new Date().toISOString(),message:{role:'user',content:[{type:'tool_result',tool_use_id:'own_bash',content:'already finished'}]}}],/stale, ambiguous/],
+        [request('/cap save',null),/preceding completed business turn/],
+      ] as [RecordValue[],RegExp][]){
+        put(rows);fail(run(),reason);
+      }
+      put([...preceding,...active,finish(active[1].uuid)]);
+      const standalone=run(['save','-t','external','--harness','qoder','--session',session,'-w','none','-s','none','--json']);
+      expect(standalone.status,standalone.stderr).toBe(0);
+      expect(readFileSync(join(workspace,'current-only.txt'),'utf8')).toBe('not a snapshot of the previous turn');
+      const observe=['save','--harness','qoder','--allow-active-caller-turn','--caller-id',qoderFixtureId,'--observe-workspace','-w','all','-s','local','--json'];
+      writeFileSync(join(workspace,'console.txt'),'referenced working file');
+      const localSkill=join(workspace,'.qoder','skills','example');mkdirSync(localSkill,{recursive:true});
+      writeFileSync(join(localSkill,'SKILL.md'),'---\nname: example\ndescription: Fixture.\n---\nLocal skill\n');
+      const initialRefs=readdirSync(join(store.root,'refs')).sort();
+      put([...preceding,...active]);
+      fail(run(observe),/explicit \/cap save observed/);
+      expect(readdirSync(join(store.root,'refs')).sort()).toEqual(initialRefs);
+      const observedRows=request('/cap save observed',adminReply.uuid);
+      const observedPrefix=put([...preceding,...observedRows]);
+      const delayedDispatch=JSON.stringify(dispatch(observedRows[1].uuid,observe))+'\n';
+      const openObserved=observedPrefix+delayedDispatch;
+      const observeAtDispatch=`
+        import {appendFileSync,writeFileSync} from 'node:fs';
+        import {join} from 'node:path';
+        import {save} from ${JSON.stringify(resolve(import.meta.dir,'../src/image.ts'))};
+        import {Store} from ${JSON.stringify(resolve(import.meta.dir,'../src/store.ts'))};
+        import {progressChannel} from ${JSON.stringify(resolve(import.meta.dir,'../src/progress.ts'))};
+        const {workspace,session,dir,callerId,args,delayedDispatch,drift}=JSON.parse(process.env.CAPSULE_TEST_OBSERVATION);
+        const wait=Atomics.wait;
+        let appended=false;
+        // Append at the real dispatch wait rather than racing a timer.
+        Atomics.wait=(...args)=>{
+          if(args[3]!==20)return wait(...args);
+          Atomics.wait=wait;
+          appendFileSync(session,delayedDispatch);appended=true;
+          return 'timed-out';
+        };
+        progressChannel.subscribe(event=>{
+          if(event?.stage==='verify' && drift==='workspace')writeFileSync(join(workspace,'current-only.txt'),'changed while reading');
+          if(event?.stage==='verify' && drift==='session')appendFileSync(session,'\\n');
+        });
+        try{
+          const captured=save(new Store(dir),{harness:'qoder',session,workspace,workspaceMode:'all',observeWorkspace:true,
+            activeCaller:{id:callerId,nativeCwd:workspace,workspace,args},newRef:true,ref:'observed-checkpoint',
+            content:{chat:'full',skills:'local',paths:'keep'}});
+          if(!appended)throw new Error('The caller did not wait for the dispatch');
+          console.log(JSON.stringify(captured));
+        }catch(error){console.error(error.message);process.exitCode=1;}
+      `;
+      const deferredObservation=(drift?:'workspace'|'session')=>{
+        writeFileSync(session,observedPrefix);
+        return spawnSync(process.execPath,['-e',observeAtDispatch],{cwd:workspace,encoding:'utf8',env:{...env,
+          CAPSULE_TEST_OBSERVATION:JSON.stringify({workspace,session,dir:store.root,callerId:qoderFixtureId,args:observe,delayedDispatch,drift})}});
+      };
+      fail(deferredObservation('workspace'),/Workspace changed during Qoder observation/);
+      writeFileSync(join(workspace,'current-only.txt'),'not a snapshot of the previous turn');
+      fail(deferredObservation('session'),/Session changed during capture/);
+      expect(readdirSync(join(store.root,'refs')).sort()).toEqual(initialRefs);
+      const captured=deferredObservation();expect(captured.status,captured.stderr).toBe(0);
+      const observation=JSON.parse(captured.stdout),observedImage=store.image(observation.image);
+      expect(observedImage.workspaceMode).toBe('all');
+      expect(store.json(observedImage.view.header)).toMatchObject({capsuleQoder:{boundary:'observed-workspace'}});
+      expect(observedImage.notes.some(note=>note.includes('not a same-turn snapshot'))).toBe(true);
+      expect(observedImage.native).toEqual(image.native);
+      expect(observedImage.resources).toBeDefined();
+      expect(validateDistributionGraph(store,observation.image).has(observation.image)).toBe(true);
+      const storedBeforeFork=readdirSync(join(store.root,'objects'),{recursive:true}).sort();
+      fail(run(['fork',observation.image,'--ref','current','--json']),/Cannot fork an observed Qoder archive/);
+      expect(readdirSync(join(store.root,'objects'),{recursive:true}).sort()).toEqual(storedBeforeFork);
+      const restored=load(store,observation.image,join(root,'observed-restore'),'qoder');
+      expect(readFileSync(join(restored.workspace,'current-only.txt'),'utf8')).toBe('not a snapshot of the previous turn');
+      expect(readFileSync(join(restored.resources!,'skills','example','SKILL.md'),'utf8')).toContain('Local skill');
+      expect(readFileSync(session,'utf8')).toBe(openObserved);
+      const used=['save',...observe.slice(1,-5),'-w','used','-s','none','--json'];
+      const putInvocation=(text:string,commandArgs:string[],responseGroup?:string)=>{
+        const requestRows=request(text,adminReply.uuid);
+        const parent=requestRows[1].uuid;
+        if(responseGroup===undefined){put([...preceding,...requestRows,dispatch(parent,commandArgs)]);return;}
+        const narration:RecordValue={...finish(parent),responseGroupId:'fixture_response',message:{id:'msg_fixture',role:'assistant',
+          stop_reason:null,content:[{type:'text',text:'I will move the completed conversation.'}]}};
+        const call=dispatch(narration.uuid,commandArgs);
+        put([...preceding,...requestRows,narration,{...call,responseGroupId:responseGroup,message:{...(call.message as RecordValue),id:'msg_fixture'}}]);
+      };
+      putInvocation('/cap save observed used none',used);
+      const savedUsed=run(used);expect(savedUsed.status,savedUsed.stderr).toBe(0);
+      const selected=store.image(JSON.parse(savedUsed.stdout).image);
+      expect(selected.workspaceMode).toBe('used');expect(selected.resources).toBeUndefined();
+      expect(store.json(selected.workspace)).toMatchObject({entries:[{name:'console.txt'}]});
+      const skillsOnly=[...used.slice(0,-5),'-w','none','-s','local','--json'];
+      putInvocation('/cap save observed none local',skillsOnly);
+      const onlySkills=run(skillsOnly);expect(onlySkills.status,onlySkills.stderr).toBe(0);
+      const skillsImage=store.image(JSON.parse(onlySkills.stdout).image);
+      expect(store.json(skillsImage.workspace)).toEqual({kind:'tree',entries:[]});expect(skillsImage.resources).toBeDefined();
+
+      const move=(destination:string,scope:string,skills:string)=>['move',...observe.slice(1,-6),
+        ...(scope==='none'&&skills==='none'?[]:['--observe-workspace']),'-w',scope,'-s',skills,'--to','qoder','--into','../'+destination,'--isolated-state','--json'];
+      putInvocation('/cap move-current qoder direct used none',move('direct','used','none'));
+      fail(run(move('unauthorized','used','none')),/matching the command/);
+      expect(existsSync(join(root,'unauthorized'))).toBe(false);
+      const moved=run(move('direct','used','none'));expect(moved.status,moved.stderr).toBe(0);
+      const direct=JSON.parse(moved.stdout).restored;
+      expect(readFileSync(join(direct.workspace,'console.txt'),'utf8')).toBe('referenced working file');
+      expect(existsSync(join(direct.workspace,'current-only.txt'))).toBe(false);
+      expect(direct.qoderHome).not.toBe(profile);
+      putInvocation('/cap move-current qoder history none',move('history','none','none'));
+      const history=run(move('history','none','none'));expect(history.status,history.stderr).toBe(0);
+      expect(readdirSync(JSON.parse(history.stdout).restored.workspace)).toEqual([]);
+
+      const git=(cwd:string,...a:string[])=>execFileSync('git',a,{cwd,encoding:'utf8',env:{...env,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1',
+        GIT_AUTHOR_NAME:'Fixture',GIT_AUTHOR_EMAIL:'fixture@example.invalid',GIT_COMMITTER_NAME:'Fixture',GIT_COMMITTER_EMAIL:'fixture@example.invalid'}});
+      git(workspace,'init','-q','--template=','-b','main');git(workspace,'add','console.txt');git(workspace,'commit','-qm','Base');
+      writeFileSync(join(workspace,'console.txt'),'staged');git(workspace,'add','console.txt');writeFileSync(join(workspace,'console.txt'),'unstaged');
+      const gitArgs=move('git-direct','git','none');
+      putInvocation('/cap move-current qoder git-direct git none',gitArgs,'fixture_response');
+      const movedGit=run(gitArgs);expect(movedGit.status,movedGit.stderr).toBe(0);
+      const gitRestored=JSON.parse(movedGit.stdout).restored,gitWork=gitRestored.workspace;
+      expect(readFileSync(gitRestored.session,'utf8')).not.toContain('I will move the completed conversation.');
+      expect(git(gitWork,'show',':console.txt')).toBe('staged');
+      expect(readFileSync(join(gitWork,'console.txt'),'utf8')).toBe('unstaged');
+      expect(readFileSync(join(gitWork,'current-only.txt'),'utf8')).toBe('not a snapshot of the previous turn');
+      expect(readFileSync(join(workspace,'console.txt'),'utf8')).toBe('unstaged');
+      const beforeMismatch=readdirSync(join(store.root,'objects'),{recursive:true}).sort();
+      const badGitArgs=move('git-unbound','git','none');
+      putInvocation('/cap move-current qoder git-unbound git none',badGitArgs,'unrelated_response');
+      fail(run(badGitArgs),/invalid assistant response fragment/);
+      expect(existsSync(join(root,'git-unbound'))).toBe(false);
+      expect(readdirSync(join(store.root,'objects'),{recursive:true}).sort()).toEqual(beforeMismatch);
+
+      renameSync(workspace,join(root,'offline-source'));
+      const derived=saveFromImage(store,observation.image,{content:{chat:'calls',skills:'local',paths:'keep',turns:'1'},workspaceMode:'used'});
+      const excerpt=store.image(derived.image);
+      expect(store.json(excerpt.view.header)).toMatchObject({capsuleQoder:{boundary:'observed-workspace'}});
+      expect(excerpt.notes).toContain(observedImage.notes.find(note=>note.includes('not a same-turn snapshot'))!);
+      expect(store.json(excerpt.workspace)).toMatchObject({entries:[{name:'console.txt'}]});
+      expect(validateDistributionGraph(store,derived.image).has(observation.image)).toBe(false);
+      const falselyPure=store.putJson({...excerpt,view:{...excerpt.view,header:store.putJson({
+        ...store.json<RecordValue>(excerpt.view.header),capsuleQoder:{...store.json<RecordValue>(excerpt.view.header).capsuleQoder as RecordValue,boundary:'completed-prefix'},
+      })}});
+      expect(()=>validateDistributionGraph(store,falselyPure)).toThrow('without workspace or resources');
+      const shared=run(['save','--from',observation.image,'--turns','2','--share','--json'],root);
+      expect(shared.status,shared.stderr).toBe(0);
+      const share=store.image(JSON.parse(shared.stdout).image);
+      expect(share.workspaceMode).toBe('none');expect(share.resources).toBeUndefined();
+      expect(store.json(share.view.header)).toMatchObject({capsuleQoder:{boundary:'completed-prefix'}});
+      const sharedText=JSON.stringify(share.view.messages.map(id=>store.json(id)));
+      expect(sharedText).toContain(finalAnswer);expect(sharedText).not.toContain(question);
+      expect(validateDistributionGraph(store,JSON.parse(shared.stdout).image).has(observation.image)).toBe(false);
+      const sharedFiles=run(['save','--from',observation.image,'--turns','1','--share','-w','used','-s','none','--json'],root);
+      expect(sharedFiles.status,sharedFiles.stderr).toBe(0);
+      const portable=store.image(JSON.parse(sharedFiles.stdout).image);
+      expect(store.json(portable.view.header)).toMatchObject({capsuleQoder:{boundary:'observed-workspace'}});
+      expect(portable.notes).toContain(observedImage.notes.find(note=>note.includes('not a same-turn snapshot'))!);
+      expect(store.json(portable.workspace)).toMatchObject({entries:[{name:'console.txt'}]});
+      expect(portable.resources).toBeUndefined();
+      expect(portable.cwd).not.toBe(workspace);
+      const tampered=store.putJson({...observedImage,notes:[]});
+      expect(()=>validateDistributionGraph(store,tampered)).toThrow('invalid observed workspace archive');
+    }finally{rmSync(root,{recursive:true,force:true});}
+    return;
+  }
   if(source==='antigravity'){
     for(const scenario of ['safe','write','wrong-id','unbound','unowned-artifact'] as const){
       const root=realpathSync(mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'caller-agy-'))),project=join(root,'paper');
@@ -243,6 +504,108 @@ for(const source of registeredHarnesses.filter(id=>getHarnessAdapter(id).caller)
     const noFallback=run();expect(noFallback.status).toBe(1);expect(noFallback.stderr).toContain('locate the caller');
   }finally{rmSync(root,{recursive:true,force:true});}
 },50000);
+
+if(process.platform==='linux'||process.platform==='darwin'&&process.arch==='arm64')test('Qoder interactive save skips failed model attempts and binds a split Bash dispatch',()=>{
+  const root=realpathSync(mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'qoder-interactive-')));
+  try{
+    const cwd=join(root,'project'),profile=join(root,'profile'),capsule=join(root,'capsule');
+    const id=randomUUID(),pool=join(profile,'projects','bucket'),session=join(pool,id+'.jsonl');
+    const skillPath=join(profile,'skills','cap','SKILL.md');
+    mkdirSync(cwd);mkdirSync(pool,{recursive:true});
+    const args=['save','-t','interactive','--harness','qoder','--allow-active-caller-turn','--caller-id',id,'-w','none','-s','none','--json'];
+    const command=JSON.stringify(join(capsule,'bin','cap'))+' '+args.join(' ');
+    const row=(type:string,parentUuid:Json,more:RecordValue):RecordValue=>({type,cwd,version:'1.2.5',entrypoint:'cli',isSidechain:false,
+      sessionId:id,uuid:randomUUID(),parentUuid,timestamp:new Date().toISOString(),...more});
+    const user=(parent:Json,text:string,more:RecordValue={})=>row('user',parent,{uuid:'user:'+randomUUID(),humanInput:{text,mode:'prompt'},
+      origin:{kind:'human'},promptId:randomUUID(),requestSetId:randomUUID(),message:{role:'user',content:text},...more});
+    const turn=(parent:Json,text:string)=>row('assistant',parent,{message:{role:'assistant',stop_reason:'end_turn',content:[{type:'text',text}]}});
+    const info=(parent:Json,content:string)=>row('system',parent,{subtype:'informational',level:'info',content});
+    const caveat=(parent:Json)=>row('user',parent,{isMeta:true,message:{role:'user',content:'<local-command-caveat>Interactive host only</local-command-caveat>'}});
+    const local=(parent:Json,name:string,args:string)=>row('user',parent,{message:{role:'user',content:`<command-message>${name}</command-message>\n<command-name>/${name}</command-name>\n<command-args>${args}</command-args>`}});
+    const leaf=(node:RecordValue)=>({type:'active-leaf',sessionId:id,leafUuid:node.uuid,explicit:false});
+    const first=user(null,'Original input'), firstAnswer=turn(first.uuid,'Original reply');
+    const resume=info(firstAnswer.uuid,'Resumed interactive session'), failed=user(resume.uuid,'Dropped request after catalog failure');
+    const roster=row('attachment',failed.uuid,{attachment:{type:'agent_listing_delta',addedLines:[]}});
+    const rejected=row('system',roster.uuid,{subtype:'error',level:'error',content:'The selected model is unavailable (10404). Run /model to choose another model.'});
+    const modelCaveat=caveat(rejected.uuid), model=local(modelCaveat.uuid,'model','fixture-model');
+    const selected=row('user',model.uuid,{isMeta:true,message:{role:'user',content:'<local-command-stdout>Private model details</local-command-stdout>'}});
+    const answered=user(selected.uuid,'New business question'), completed=turn(answered.uuid,'New complete business answer');
+    const capCaveat=caveat(completed.uuid), cap=local(capCaveat.uuid,'cap','save'), activated=info(cap.uuid,'Native skill announcement');
+    const skill=user(activated.uuid,'/cap save',{isMeta:true,invokedSkill:{name:'cap',path:skillPath},
+      message:{role:'user',content:'Fixture skill --caller-id '+id+' -w none -s none --json'}});
+    const attachment=row('attachment',skill.uuid,{attachment:{type:'skill_listing',content:'Private skill inventory'}});
+    const fragment=(parent:Json,content:RecordValue[],stop:Json=null)=>row('assistant',parent,{responseGroupId:'fixture_response',
+      message:{id:'msg_fixture',role:'assistant',content,stop_reason:stop}});
+    const narration=fragment(attachment.uuid,[{type:'text',text:'Save narration before dispatch'}]);
+    const dispatch=fragment(narration.uuid,[{type:'tool_use',id:'call_Bash',name:'Bash',input:{command}}]);
+    const trailer=fragment(dispatch.uuid,[{type:'redacted_thinking',data:'hidden'}],'tool_use');
+    const result=row('user',dispatch.uuid,{promptId:skill.promptId,sourceToolAssistantUUID:dispatch.uuid,
+      message:{role:'user',content:[{type:'tool_result',tool_use_id:'call_Bash',content:'Synthetic result'}]}});
+    const prefix=[first,firstAnswer,{type:'worktree-state',sessionId:id,worktreeSession:null},resume,leaf(resume),failed,roster,
+      rejected,leaf(rejected),modelCaveat,model,leaf(model),selected,answered,completed];
+    const caller=[capCaveat,cap,leaf(cap),activated,skill,leaf(skill),attachment,narration];
+    const store=new Store(join(capsule,'store'));
+    const run=(rows:RecordValue[],options=args)=>{
+      const original=rows.map(r=>JSON.stringify(r)+'\n').join('');writeFileSync(session,original);
+      const proc=spawnSync(process.execPath,[cli,...options],{cwd,encoding:'utf8',env:{...process.env,CAPSULE_HOME:capsule,QODER_CONFIG_DIR:profile,
+        HOME:join(root,'home')}});
+      expect(readFileSync(session,'utf8')).toBe(original);
+      return proc;
+    };
+    {
+      const proc=run([...prefix,...caller,dispatch,trailer,leaf(trailer)]);expect(proc.status,proc.stderr).toBe(0);
+      const image=store.image(JSON.parse(proc.stdout).image),native=image.native.flatMap(hash=>readFileSync(store.objectPath(hash),'utf8')
+        .trimEnd().split('\n').map(line=>JSON.parse(line)));
+      expect(native.map(r=>r.uuid)).toEqual([String(first.uuid).slice(5),firstAnswer.uuid,String(answered.uuid).slice(5),completed.uuid]);
+      expect(native[2].parentUuid).toBe(firstAnswer.uuid);
+      expect(image.workspaceMode).toBe('none');expect(image.resources).toBeUndefined();
+      expect(JSON.stringify(image.view.messages.map(message=>store.json(message)))).not.toMatch(/catalog failure|skill inventory|Save narration|model details/);
+    }
+    const saved=store.readRef('interactive');
+    const invalid:[RecordValue[],RegExp][]=[
+      [[...prefix,...caller],/dispatch.*not yet recorded/],
+      [[...prefix,...caller.map(r=>r===cap?{...r,message:local(null,'cap','images').message}:r)],/ambiguous host-injected/],
+      [[...prefix,...caller,{...dispatch,message:{...(dispatch.message as RecordValue),content:[{type:'tool_use',id:'call_Bash',name:'Bash',input:{command:'pwd'}}]}}],/stale, ambiguous/],
+      [[...prefix,...caller,dispatch,{...trailer,responseGroupId:'another_response'}],/invalid assistant response fragment/],
+      [[...prefix,...caller,dispatch,trailer,{...result,sourceToolAssistantUUID:trailer.uuid}],/unsupported or incomplete transcript ancestry/],
+      [[...prefix,...caller,dispatch],/stale, ambiguous/],
+      [[...prefix,...caller,dispatch,result],/invalid interactive tool result link/],
+      [[...prefix,...caller,dispatch,trailer,result],/stale, ambiguous/],
+    ];
+    for(const [variant,error] of invalid){
+      const proc=run(variant);expect(proc.status,proc.stderr).toBe(1);expect(proc.stderr).toMatch(error);
+      expect(store.readRef('interactive')).toBe(saved);
+    }
+    const finished=turn(result.uuid,'Finished local save');
+    const closed=[...prefix,...caller,dispatch,trailer,leaf(trailer),result,finished];
+    const off=run(closed,['save','-t','finished','--harness','qoder','--session',session,'-w','none','-s','none','--json']);
+    expect(off.status,off.stderr).toBe(0);
+    const offlineId=JSON.parse(off.stdout).image,offline=store.image(offlineId);
+    expect(validateDistributionGraph(store,offlineId).has(offlineId)).toBe(true);
+    expect(JSON.stringify(offline.view.messages.map(hash=>store.json(hash)))).toContain('Save narration before dispatch');
+    const retryCaveat=caveat(finished.uuid),retrySlash=local(retryCaveat.uuid,'cap','save');
+    const retryInfo=info(retrySlash.uuid,'Native skill announcement');
+    const retry=user(retryInfo.uuid,'/cap save',{isMeta:true,message:{role:'user',
+      content:'Skill /cap is already loaded above; instructions unchanged. Arguments: save'}});
+    const replay=[retryCaveat,retrySlash,leaf(retrySlash),retryInfo,retry];
+    const retryDispatch=fragment(retry.uuid,[{type:'tool_use',id:'call_second',name:'Bash',input:{command}}]);
+    const retryTrailer=fragment(retryDispatch.uuid,[{type:'redacted_thinking',data:'hidden'}],'tool_use');
+    {
+      const proc=run([...closed,...replay,retryDispatch,retryTrailer,leaf(retryTrailer)]);expect(proc.status,proc.stderr).toBe(0);
+      const again=store.image(JSON.parse(proc.stdout).image);
+      expect(again.native).toEqual(store.image(saved!).native);
+      expect(again.workspaceMode).toBe('none');expect(again.resources).toBeUndefined();
+    }
+    for(const variant of [
+      [...closed,...replay.slice(0,-1),{...retry,message:{role:'user',content:'Skill /cap is already loaded above; instructions unchanged. Arguments: images'}}],
+      [...prefix,{...retryCaveat,parentUuid:completed.uuid},...replay.slice(1)],
+    ]){
+      const proc=run(variant);expect(proc.status,proc.stderr).toBe(1);expect(proc.stderr).toMatch(/ambiguous host-injected/);
+    }
+    const noSkip=run([...prefix.map(r=>r===rejected?{...r,content:'Unrecognized failure'}:r),...caller]);
+    expect(noSkip.stderr).toMatch(/unsupported transcript diagnostic/);
+  }finally{rmSync(root,{recursive:true,force:true});}
+},20_000);
 
 test('handoff aliases only identify the exact pending caller',()=>{
   for(const verb of ['move','mv','migrate']){

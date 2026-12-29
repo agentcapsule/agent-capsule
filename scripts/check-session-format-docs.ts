@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {registeredHarnesses, type Harness} from '../src/harnesses/catalog.ts';
+import {harnessCatalog, registeredHarnesses, type Harness} from '../src/harnesses/catalog.ts';
 import {getHarnessAdapter} from '../src/harnesses/registry.ts';
 import {harnessDialects} from '../src/harnesses/tool-catalog.ts';
 import {antigravityMirrorVersion} from '../src/harnesses/antigravity/source.ts';
@@ -16,7 +16,7 @@ import cli from '../benchmark/capabilities/antigravity-cli-caller.json';
 
 const root = resolve(import.meta.dir, '..');
 const filenames = {
-  t3code:'t3code',dsh:'deepseek-harness', pi:'pi', claude:'claude-code', codex:'codex', antigravity:'antigravity','pi-roam':'pi-roam',
+  t3code:'t3code',dsh:'deepseek-harness', pi:'pi', claude:'claude-code', codex:'codex', antigravity:'antigravity','pi-roam':'pi-roam', qoder:'qodercli',
 } satisfies Record<Harness, string>;
 
 const pins: Partial<Record<Harness, {revision:string}>> = projectionSources;
@@ -99,6 +99,12 @@ if (import.meta.main) {
     if (!Object.hasOwn(filenames,host)) throw new Error('Missing specification for projection source '+host);
   }
   checkAmbient(index, read('src/desktop-text.ts'));
+  const comparison = /^## Compare the [^\n]+ readers\n\n((?:\|[^\n]+\|\n)+)/m.exec(index)?.[1];
+  const rows = comparison?.trimEnd().split('\n').map(row=>row.split('|').slice(1,-1).map(cell=>cell.trim()));
+  const labels = registeredHarnesses.filter(host=>harnessDialects[host].names.length)
+    .map(host=>host==='dsh'?'DSH':harnessCatalog[host].displayName).sort();
+  if (!rows || rows[0][0]!=='Dimension' || rows[0].slice(1).sort().join(',')!==labels.join(',') ||
+      rows.some(row=>row.length!==labels.length+1)) throw new Error('Reader comparison does not match the native tool dialects');
   for (const host of registeredHarnesses) {
     const filename = filenames[host]+'.md';
     const linked=index.includes(']('+filename+')')||guide.includes('](session-formats/'+filename+')');

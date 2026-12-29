@@ -6,6 +6,7 @@ Pinned reference versions in this specification:
 - **Pi `1.5.2`** (`90ed3e3b14b58c48193a467e4d5af035570ce56d`)
 - **DeepSeek Harness `0.2.2-rc.3`** (`39163dd30f703a79079e2d2446545cff3c453738`)
 - **Codex CLI `0.135.0`** (`4daceea869704f9f35e0a3949fc34711ef978a4e`) & **Claude Code `2.1.332`**
+- **Qoder CLI `1.2.5`** — [tool shapes and historical results](session-formats/qodercli.md#5-tool-calls-and-results). A Qoder archive retains admitted, sanitized records, not a byte-for-byte copy of the original transcript.
 
 ### Antigravity source dialects
 

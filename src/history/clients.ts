@@ -13,7 +13,7 @@ const machine = {local:'default',ssh:true} as const;
 const desktop = {local:'profile',file:'transcript'} as const;
 const browser = {browser:true,file:'web'} as const;
 const clients = {
-  pi:machine, dsh:machine, codex:machine, claude:machine, antigravity:machine,
+  pi:machine, dsh:machine, codex:machine, claude:machine, antigravity:machine, qoder:machine,
   chatgpt:browser, gemini:browser,
   workbuddy:desktop, qwenwork:desktop, dumate:desktop,
   'doubao-work':{file:'transcript'}, 'doubao-cli':{file:'transcript'},

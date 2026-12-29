@@ -10,6 +10,8 @@ import {roamOptions} from './harnesses/pi-roam/adapter.ts';
 import {portableWorkspace} from './portable-paths.ts';
 import {attachAntigravityWorkspace} from './harnesses/antigravity/attach.ts';
 import {validProjectId} from './harnesses/t3code/claim.ts';
+import {admitQoderRestore,assertQoderDestination,assertQoderDestinationUnused,assertQoderResumeScope,qoderTransferAdmission} from './harnesses/qoder/receive.ts';
+import {planQoderCollection} from './desktop-restore.ts';
 import {cliVerb,parseCliArgs,validateFlags,CliUsageError} from './cli-args.ts';
 import { join, resolve } from 'node:path';
 import {homedir} from 'node:os';
@@ -50,11 +52,12 @@ import {welcome,welcomeText} from './cli-welcome.ts';
 import { doctor, doctorReport } from './doctor.ts';
 import {startCliLog,type CommandLog} from './run-log.ts';
 import { setTimeout } from 'node:timers/promises';
-import {localHandoff,remoteHandoff} from './operations/handoff.ts';
+import {localHandoff,remoteHandoff,withStagedQoderCapture} from './operations/handoff.ts';
+import {validateTargetToolNames} from './dialect-stream.ts';
 import { existsSync } from 'node:fs';
 import { assertDistributionRef } from './distribution.ts';
 import {buildHub,pullHub} from './static-hub.ts';
-import { createBundle, unbundle } from './bundle.ts';
+import { createBundle, unbundle, type BundleAdmission } from './bundle.ts';
 import {exportSaved,SavedExportError} from './operations/export.ts';
 import {listRemotes,resolveTarget,updateRemote} from './remotes.ts';
 import {transferImage,transferRef} from './image-transfer.ts';
@@ -63,7 +66,7 @@ import { serveSSHStdio, syncSSH, pullSSH } from './ssh.ts';
 import {assertHash} from './object-format.ts';
 import {Store,sync} from './store.ts';
 import { sessionSaveOptions, save, load, fork, type SaveOptions } from './image.ts';
-import type { Harness } from './types.ts';
+import type { Collection, CollectionMember, Harness } from './types.ts';
 import {callerError,errorDetail,errorText,setupError,usageErrorText,type ArchiveAttempt} from './cli-error.ts';
 import {collectStore} from './gc.ts';
 import {defaultAttachDestination,type ConflictAction} from './attach.ts';
@@ -142,6 +145,7 @@ try {
     if (Array.isArray(value) && typeof value.at(-1) === 'string') return value.at(-1) as string;
     return undefined;
   };
+  const targetTools=optional('target-tools');
   const harness = (name: string): Harness | undefined => {
     const value = optional(name);
     if (value !== undefined && !isHarness(value)) throw new CliUsageError(`Invalid --${name}`);
@@ -260,8 +264,21 @@ try {
   // saving a new ref, touching a workspace or submitting a desktop job.
   const workspaceHandoff=command==='load' && !!optional('attach') &&
     (optional('to') ?? optional('target'))==='antigravity';
-  if(workspaceHandoff && (values['isolated-state'] || values['no-tool-rewrite'] || values['target-tools'] || optional('on-conflict')==='skip-workspace'))
+  if(workspaceHandoff && (values['isolated-state'] || values['no-tool-rewrite'] || targetTools!==undefined || optional('on-conflict')==='skip-workspace'))
     throw new CliUsageError('Antigravity workspace handoff installs skills and rules. Use --on-conflict fail or backup.');
+  const qoderRoute=['load','move','migrate'].includes(command) && (optional('to')??optional('target'))==='qoder';
+  const qoderLoad=qoderRoute && command==='load';
+  if(values['supersede-source'] && (command!=='move'||!qoderRoute||!values.image||!values['qoder-profile']||!(values.here||values['in-place'])))
+    throw new CliUsageError('--supersede-source requires a saved Qoder image, --here and --qoder-profile.');
+  if(values['qoder-profile']!==undefined && (!qoderRoute||!optional('qoder-profile')||values.from||values.host||
+    argument?.includes('://')||values['isolated-state']))
+    throw new CliUsageError('--qoder-profile requires a trusted local image. Use current or a separate profile directory; do not combine it with --isolated-state.');
+  if(values['fetch-git-base'] && (!qoderRoute||values.attach||values.here||values['in-place']||values.host||values.from||argument?.includes('://')))
+    throw new CliUsageError('--fetch-git-base requires a trusted local image and a new Qoder workspace.');
+  if(values['activate-resources'] && (!qoderRoute||values.from||values.host||argument?.includes('://')))
+    throw new CliUsageError('--activate-resources requires a trusted local Qoder restore.');
+  if(qoderRoute && (values.attach&&(values.here||values['in-place']) || values.host))
+    throw new CliUsageError('Choose one Qoder workspace binding. Native SSH registration is not supported.');
   if(!workspaceHandoff && ['load','grab','clone','migrate','move'].includes(command)){
     const target=optional('target');
     if(target)requireReceiver(target);
@@ -329,11 +346,14 @@ try {
     }
     if(values['dsh-desktop']&&requestedDshProfile)
       throw new CliUsageError('Choose either --dsh-desktop or --dsh-profile '+requestedDshProfile+'.');
-    if(argument)throw new CliUsageError('Usage: cap setup');
-    const setup=setupCapsule({antigravity:!!values.antigravity,skills:!!values.skills,pi:!!values.pi,piRoam:!!values['pi-roam'],
+    const qoderSetup=argument==='qoder';
+    if(argument && (!qoderSetup || positionals.length!==2))throw new CliUsageError('Usage: cap setup [qoder]');
+    if(qoderSetup && (values.skills||values.pi||values['pi-roam']||values.antigravity||values['dsh-desktop']||requestedDshProfile))
+      throw new CliUsageError('Use cap setup qoder separately from other integration options');
+    const setup=setupCapsule({qoder:qoderSetup,antigravity:!!values.antigravity,skills:!!values.skills,pi:!!values.pi,piRoam:!!values['pi-roam'],
       dshProfile:values['dsh-desktop']?'desktop':requestedDshProfile});
     await printOutput(values.json?JSON.stringify(setup):setupText(setup,out));
-    if(interactive && integrationsCurrent(setup)){
+    if(!qoderSetup && interactive && integrationsCurrent(setup)){
       const result=await checkUpdate({automatic:true});
       if(result.updateAvailable){
         await printOutput(setupUpdateNotice);
@@ -375,12 +395,12 @@ try {
       process.exit(0);
     }
     if(values.json)await printOutput(JSON.stringify({workspace:all?undefined:targets.length===1?targets[0]:targets,workspaces:targets,all,limit,includeInternal,total,truncated,scanLimited,
-      sessions:shown.map((row,index)=>({...row,index:index+1,status:row.skipped?'skipped':'ready'}))},null,2));
+      sessions:shown.map((row,index)=>({...row,index:index+1,status:row.skipped?'skipped':row.superseded?'superseded':'ready'}))},null,2));
     else await printOutput(sessionsText(shown,{all:multiProject,candidates,total,truncated,scanLimited},out));
     process.exit(0);
   }
   const image = () => { if (!argument) throw new CliUsageError('Image or ref is required'); return argument; };
-  if ((values['no-tool-rewrite'] || optional('target-tools')) && !['load','move','migrate','clone'].includes(command)) {
+  if ((values['no-tool-rewrite'] || targetTools!==undefined) && !['load','move','migrate','clone'].includes(command)) {
     throw new CliUsageError('--no-tool-rewrite and --target-tools apply to load, move, migrate and clone');
   }
   const forceScan = values['verify-all'] || values['no-stat-cache'];
@@ -395,12 +415,27 @@ try {
   const mode=settings.workspaceMode;
   const exclude=values.exclude as string[]|undefined;
   const include=values.include as string[]|undefined;
+  const observeWorkspace=!!values['observe-workspace'];
+  const qoderCallerMove=!!selfCapture && values.harness==='qoder' && command==='move';
+  if(qoderCallerMove && (!values.into||!values['isolated-state']||values.image||values.here||values['in-place']||values.host||values['qoder-profile']||
+    values['fetch-git-base']||values['activate-resources']||values['supersede-source']||targetTools!==undefined||values['no-tool-rewrite']||
+    values.ref||values.parent||values.expected||values.dir))
+    throw new CliUsageError('Use Qoder /cap move-current with a fresh isolated sibling directory.');
+  if(observeWorkspace && (!['save','move'].includes(command)||values.harness!=='qoder'||!selfCapture||!mode||!['none','used','all','git'].includes(mode)||
+    mode==='none'&&settings.content.skills==='none'||
+    !['none','local'].includes(settings.content.skills)||settings.content.chat!=='full'||settings.content.paths!=='keep'||settings.content.turns||
+    settings.share||values.from||values.parent||values.resources||include?.length||exclude?.length||values['include-ephemeral']||values.base||values.ref))
+    throw new CliUsageError('Use an explicit Qoder /cap save observed or /cap move-current with selected working files or local skills.');
   const conflict=optional('on-conflict') as ConflictAction|undefined;
   if(conflict&&!['fail','backup','skip-workspace'].includes(conflict))throw new CliUsageError('Invalid attach conflict action');
   if((conflict||values.attach)&&(!['load','clone'].includes(command)||!values.attach))throw new CliUsageError('Overlay options require load or clone --attach');
   const loadOptions:DesktopOptions = {t3ImportProject,t3Provider:provider,attach:optional('attach'),onConflict:conflict,rewriteBuiltins:!values['no-tool-rewrite'],
+    ...(values['activate-resources']?{activateResources:true}:{}),
+    ...(values['fetch-git-base']?{fetchGitBase:true}:{}),
+    ...(optional('qoder-profile')?{qoderProfile:optional('qoder-profile')}:{}),
+    ...(values['supersede-source']?{supersedeSource:true}:{}),
     ...(requestedDshProfile?{dshProfile:requestedDshProfile}:{}),
-    ...(optional('target-tools')?{availableTargetTools:optional('target-tools')!.split(',').map(name=>name.trim())}:{})};
+    ...(targetTools!==undefined?{availableTargetTools:validateTargetToolNames(targetTools.split(',').map(name=>name.trim()))}:{})};
   if(command==='rebuild') {
     if(!values.sandbox)throw new CliUsageError('Explicit --sandbox is required to execute rebuild declarations');
     console.log(JSON.stringify(await rebuildFromRecovery(required('recovery'),{sandbox:true}),null,2));
@@ -490,9 +525,12 @@ try {
     progress('select');
     if(positionalSelector!==undefined && (values.pick || values['strict-single'] || values.session!==undefined || selfCapture))
       throw new CliUsageError('Choose a single session selector');
-    const requestedWorkspace=project();
-    let workspace=requestedWorkspace;
     let selectedHarness=harness('harness');
+    const qoderSelf=!!selfCapture && selectedHarness==='qoder';
+    if(qoderSelf && !observeWorkspace && (command!=='save'&&!qoderCallerMove||mode!=='none'||settings.content.skills!=='none'||include?.length||values.resources||settings.share))
+      throw new CliUsageError('Use Qoder /cap self-capture only with local save -w none -s none');
+    const requestedWorkspace=qoderSelf&&!values.dir?process.cwd():project();
+    let workspace=requestedWorkspace;
     let session=optional('session');
     let workspaceAlias:string|undefined;
     let verifySelection:(()=>void)|undefined;
@@ -521,8 +559,8 @@ try {
       record={harness:'pi-roam',id:source.id,revision:source.revision,historyOnly:!source.workspace};
     }
     if(positionalRef && optional('ref') && positionalRef!==optional('ref'))throw new CliUsageError('Conflicting save reference names');
-    const newRef=command==='save' && positionalRef===undefined && !optional('ref');
-    const ref=newRef?defaultSaveRef(store,workspace):
+    const newRef=(command==='save'||qoderCallerMove) && positionalRef===undefined && !optional('ref');
+    const ref=qoderCallerMove?undefined:newRef?defaultSaveRef(store,workspace):
       positionalRef??optional('ref')??(command==='move'?undefined:workspaceReference(values.pick?workspace:requestedWorkspace));
     if(ref!==undefined)assertDistributionRef(ref);
     const missing=selection?.workspaceMissing || command==='save' && !record?.historyOnly && workspaceMissing(workspace);
@@ -532,14 +570,16 @@ try {
     const logical=selectedHarness==='t3code'&&!record?.bridge;
     const historyOnly=!!record?.historyOnly;
     if(roam && historyOnly && mode && mode!=='none')throw new CliUsageError('Pi Roam history-only requires -w none');
-    const workspaceMode=historyOnly?'none':mode??(command==='save' && !missing?defaultWorkspaceMode(workspace):undefined);
+    const qoderSave=command==='save'&&selectedHarness==='qoder';
+    const workspaceMode=historyOnly?'none':mode??(command==='save' && !missing && !qoderSave?defaultWorkspaceMode(workspace):undefined);
     const content={...settings.content};
     if((logical||roam)&&!values.chat)content.chat='text';
     if(historyOnly&&(!roam||!values.skills))content.skills='none';
     if(workspaceMode==='git' && !workspaceGit(workspace))throw new CliUsageError('Git mode needs a repository. Use -w used or -w all.');
     const options:SaveOptions={
-      ...capturePolicy,share:settings.share,protectText:settings.protectText,content:command==='save'||roam?content:undefined,harness:selectedHarness,verifySelection,workspaceAlias,activeCaller,statCache,workspaceMode,
+      ...capturePolicy,share:settings.share,protectText:settings.protectText,content:command==='save'||roam||observeWorkspace||values.skills!==undefined?content:undefined,harness:selectedHarness,verifySelection,workspaceAlias,activeCaller,statCache:observeWorkspace?false:statCache,observeWorkspace,workspaceMode,
       include:historyOnly&&!roam?undefined:include,exclude,newRef,
+      defaultSkills:command==='save'&&values.skills===undefined,
       runtime:optional('runtime'),session:resolve(session),record,workspace,resources:historyOnly&&!roam?undefined:optional('resources'),ref,
       parent:optional('parent'),view:optional('view'),leaf:optional('leaf'),
     };
@@ -547,7 +587,9 @@ try {
     return missing?sessionSaveOptions({...captureOptions,workspaceMissing:true}):captureOptions;
   };
   const here=!!(values.here||values['in-place']);
-  if(here && (values.into||values.attach||values['isolated-state']))throw new CliUsageError('--here needs a live in-place restore');
+  const hereWithDestination=here&&(values.into||values.attach||values['isolated-state']);
+  if(hereWithDestination&&!qoderRoute&&(command!=='load'||optional('to')||optional('target')))
+    throw new CliUsageError('--here needs a live in-place restore');
   if((here||values['isolated-state'])&&!['load','move','migrate'].includes(command))throw new CliUsageError('Desktop restore options apply to load, move and migrate');
   let result: unknown;
   let rendered:string|undefined;
@@ -642,8 +684,9 @@ try {
       if (into && existsSync(into)) throw new Error('Destination already exists');
       const isStatic = /^https?:\/\//.test(image());
       if (isStatic && values.from) throw new Error('The archive URL already specifies the origin');
-      const received = isStatic ? await pullHub(store,image(),optional('ref'),expected)
-        : await pullRegistry(store,image(),required('from'),distributionRef(),{token,expected});
+      const admit=qoderTransferAdmission(store.root,into,target,loadOptions);
+      const received = isStatic ? await pullHub(store,image(),optional('ref'),expected,admit)
+        : await pullRegistry(store,image(),required('from'),distributionRef(),{token,expected,admit});
       const restored = load(store,received.image,into,target,loadOptions);
       result = withHandoffResume({...received,restored},store.root);
       break;
@@ -713,7 +756,7 @@ try {
             if(!values.skills)settings.content.skills='none';
           }
         }
-        const saved=await deriveWithReview(store,root,{...settings,ref:optional('ref'),include,exclude,leaf:optional('leaf')},review());
+        const saved=await deriveWithReview(store,root,{...settings,defaultSkills:values.skills===undefined,ref:optional('ref'),include,exclude,leaf:optional('leaf')},review());
         const archive=output?resolve(output):undefined;
         const bundle=archive?await exportSaved(store,saved,{output:archive,base,force:!!values.force}):undefined;
         result={...saved,name:saved.ref,savedPath:join(store.root,'refs',saved.ref),archive,bundle,
@@ -781,44 +824,81 @@ try {
       const memberSelector=selector;
       if (values.to && values.target && values.to !== values.target) throw new CliUsageError('Conflicting --to and --target harness names');
       const requestedTarget = harness('to') ?? harness('target');
+      const chooseTarget=async(source:Harness)=>{
+        const target=requestedTarget??await prompt(()=>chooseReceiver(source,!!interactive,err.rich));
+        if(hereWithDestination&&target!=='qoder')throw new CliUsageError('--here needs a live in-place restore');
+        return target;
+      };
+      const qoderOptions=()=>here?{...loadOptions,qoderHere:project()}:loadOptions;
+      let admittedImage:{target:Harness;destination?:string}|undefined;
       const input = argument ?? workspaceReference(project());
       const into=optional('into')??(values.attach?defaultAttachDestination(required('attach')):undefined);
-      // Git archives can target a clean clone. Validate it against the
-      // admitted image before creating the desktop restore directory.
-      const clone=into && !values['isolated-state'] && !values.attach && existsSync(join(into,'.git'));
-      // A prior native T3 publication can already own --into. Consult the
-      // delivery receipt after admission, before creating another session.
+      if(qoderLoad && into)assertQoderDestinationUnused(into);
+      if(qoderLoad)assertQoderResumeScope();
+      const clone=into && !qoderLoad && !values['isolated-state'] && !values.attach && existsSync(join(into,'.git'));
+      const occupied=()=>!requestedTarget&&into&&!clone&&existsSync(into);
+      const selectTargets=async(collection:Collection)=>{
+        const members=values.pick?await prompt(()=>selectMembers(collection,memberSelector,err)):collection.members;
+        const targets:{member:CollectionMember;target:Harness}[]=[];
+        for(const member of members)targets.push({member,target:await chooseTarget(member.harness)});
+        return targets;
+      };
+      type Targets=Awaited<ReturnType<typeof selectTargets>>;
+      const collectionSettings=(targets:Targets)=>{
+        const isolated=targets.every(({target})=>target==='qoder')||!!values['isolated-state'];
+        const current=project();
+        return {project:current,into,here,isolated,
+          loadOptions:isolated&&here&&targets[0]?.target==='qoder'?{...loadOptions,qoderHere:current}:loadOptions};
+      };
+      let admittedTargets:Targets|undefined;
+      let admittedSettings:ReturnType<typeof collectionSettings>|undefined;
+      let admittedPaths:ReturnType<typeof planQoderCollection>;
+      const admit:BundleAdmission|undefined=qoderLoad||!requestedTarget?async(view,id)=>{
+        const collection=view.collection(id);
+        if(collection){
+          const targets=await selectTargets(collection);
+          if(targets.some(({target})=>target==='qoder')){
+            admittedSettings=collectionSettings(targets);
+            admittedPaths=planQoderCollection(store.root,view,id,collection.workspace,targets,admittedSettings);
+          }else if(occupied())throw new Error('Destination already exists');
+          admittedTargets=targets;
+        }else{
+          if(occupied())throw new Error('Destination already exists');
+          if(values.pick)throw new CliUsageError('Member selection requires a collection');
+          const image=view.image(id),target=await chooseTarget(image.harness);
+          const destination=target==='qoder'?into??restoreDestination(id,target):undefined;
+          if(destination)admitQoderRestore(view,store.root,image,destination,qoderOptions());
+          admittedImage={target,destination};
+        }
+      }:undefined;
+      // Inferred collection targets must be selected before deciding whether a T3 receipt can reuse --into.
       const retryT3=requestedTarget==='t3code'&&!values['isolated-state'];
-      const prepared=await prepareLoad(store,input,{cwd:process.cwd(),destination:clone||retryT3?undefined:into,ref:optional('ref'),expected,from:optional('from')});
+      const prepared=await prepareLoad(store,input,{cwd:process.cwd(),destination:!requestedTarget||clone||retryT3?undefined:into,ref:optional('ref'),expected,from:optional('from'),admit});
       if(prepared.kind==='collection'){
         if(workspaceHandoff)throw new CliUsageError('Antigravity workspace handoff requires a single image');
         if(t3ImportProject)throw new CliUsageError('--t3-import-project requires a single image. Review collection imports in T3 Code.');
-        const {collection}=prepared;
-        const members=values.pick?await prompt(()=>selectMembers(collection,memberSelector,err)):collection.members;
-        const targets=[];
-        for(const member of members){
-          const target=requestedTarget??await prompt(()=>chooseReceiver(member.harness,!!interactive,err.rich));
-          targets.push({member,target});
-        }
-        const isolated=!!values['isolated-state'];
-        const loaded=await prepared.restore(targets,{project:project(),into,here,isolated,loadOptions});
+        const targets=admittedTargets??await selectTargets(prepared.collection);
+        const settings=admittedSettings??collectionSettings(targets);
+        const loaded=await prepared.restore(targets,settings,admittedPaths);
         const receipt={...loaded,restored:loaded.restored.map(row=>withResume(row,store.root))};
         rendered=report(receipt,({restored},view)=>restored.map((row,index)=>
           (index+1)+'/'+restored.length+'  '+displayText(row.member.title)+'\n'+
-          resultText('load',row,{...view,elapsed:row.elapsed,image:store.image(row.image),isolated,
+          resultText('load',row,{...view,elapsed:row.elapsed,image:store.image(row.image),isolated:settings.isolated||row.harness==='qoder',
             workspaceHandoff:false,into:index===0?into:undefined})).join('\n\n'));
         break;
       }
       if(values.pick)throw new CliUsageError('Member selection requires a collection');
       const {root,received}=prepared;
-      const destination=into??restoreDestination(received?.ref??received?.image??input);
+      const destinationRef=received?.ref??received?.image??input;
       let opened;
       if(workspaceHandoff){
-        opened=attachAntigravityWorkspace(store,root,required('attach'),destination,conflict);
+        opened=attachAntigravityWorkspace(store,root,required('attach'),into??restoreDestination(destinationRef),conflict);
       }else{
-        const target=requestedTarget??await prompt(()=>chooseReceiver(store.image(root).harness,!!interactive,err.rich));
-        const restored=await prepared.restore(target,values['isolated-state']
-          ?{isolated:true,destination,loadOptions}
+        const target=admittedImage?.target??await chooseTarget(store.image(root).harness);
+        const qoder=target==='qoder';
+        const restored=await prepared.restore(target,qoder||values['isolated-state']
+          ?{isolated:true,destination:admittedImage?.destination??into??restoreDestination(qoder?root:destinationRef,target),
+            loadOptions:qoder?qoderOptions():loadOptions}
           :{isolated:false,project:project(),into:optional('into'),here,loadOptions});
         opened=withResume(restored,store.root);
       }
@@ -887,7 +967,7 @@ try {
       const host=values.host===undefined?undefined:required('host');
       const to=optional('to');
       const target=isHarness(to)?to:harness('target');
-      const native=!values['isolated-state'];
+      const native=target!=='qoder'&&!values['isolated-state'];
       const ref=optional('ref');
       if(move && !target)throw new CliUsageError('Usage: cap move [1|id] --to <id>');
       if(host && (from || !native))throw new CliUsageError('--host requires a native push to one SSH destination');
@@ -906,6 +986,7 @@ try {
         loadOptions:{rewriteBuiltins:loadOptions.rewriteBuiltins,availableTargetTools:loadOptions.availableTargetTools}};
       if(from){
         if(!savedImage || !move && to)throw new CliUsageError('--from restores a remote SSH image locally');
+        if(here)throw new CliUsageError('An SSH pull uses --into, not --here.');
         result=await pullSSH(store,from,savedImage,{...opts,into:resolve(into)});
         break;
       }
@@ -913,22 +994,43 @@ try {
       const ssh=!!host || endpoint.startsWith('ssh://');
       if(!ssh && endpoint.includes('://'))throw new Error('Use clone or load to restore from an HTTP endpoint');
       if(!ssh && expected!==undefined)throw new Error('--expected requires a distribution transport');
-      const source=savedImage??await capture(undefined,move?argument:undefined);
+      const selected=savedImage??await capture(undefined,move?argument:undefined);
+      const liveQoder=typeof selected!=='string'&&(!ssh||!native)&&(target??selected.harness)==='qoder';
+      const source:SaveOptions|string=liveQoder&&!selected.workspaceMode?{...selected,workspaceMode:'all'}:selected;
       if(ssh && native && typeof source!=='string'){
+        if((target??source.harness)==='qoder')throw new CliUsageError('Qoder SSH restores use isolated state.');
         result=await remoteHandoff(store,endpoint,source,opts,{
           confirm:confirm && (async(capture,project,existing)=>{
             await confirm(capture,{destination:{target:target??source.harness,project,host:endpoint,existing}});
           }),
         });
       }else{
-        if(typeof source!=='string')await confirm?.(source,{destination:{target:target??source.harness,project:into,host:endpoint,isolated:true}});
-        const id=typeof source==='string'?source:save(store,source).image;
-        if(host)result=await remoteHandoff(store,host,id,opts);
-        else if(ssh)result=await syncSSH(store,endpoint,id,opts);
-        else{
-          const peer=new Store(endpoint);
-          const transfer=sync(store,peer,id,ref);
-          result={...transfer,restored:load(peer,transfer.image,into,target,loadOptions)};
+        if(typeof source!=='string'){
+          if(!ssh && (target??source.harness)==='qoder'){
+            assertQoderResumeScope();
+            assertQoderDestination(resolve(endpoint),source.workspace,into,loadOptions);
+          }
+          await confirm?.(source,{destination:{target:target??source.harness,project:into,host:endpoint,isolated:true}});
+        }
+        const deliverLocal=(captureStore:Store,id:string,publish?:()=>void)=>{
+          const peer=new Store(endpoint),root=captureStore.resolve(id);
+          qoderTransferAdmission(peer.root,into,target,loadOptions)?.(captureStore,root);
+          publish?.();
+          const transfer=sync(captureStore,peer,root,ref);
+          return {...transfer,restored:load(peer,transfer.image,into,target,loadOptions)};
+        };
+        if(liveQoder&&typeof source!=='string'){
+          result=await withStagedQoderCapture(store,source,async(staged,id,publish)=>{
+            if(!ssh)return deliverLocal(staged,id,publish);
+            const transfer=await syncSSH(staged,endpoint,id,opts);
+            publish();
+            return transfer;
+          });
+        }else{
+          const id=typeof source==='string'?source:save(store,source).image;
+          if(host)result=await remoteHandoff(store,host,id,opts);
+          else if(ssh)result=await syncSSH(store,endpoint,id,opts);
+          else result=deliverLocal(store,id);
         }
       }
       break;
@@ -955,7 +1057,7 @@ try {
     try{metadata=store.image(output.image);}catch{/* The receiver receipt still describes the result. */}
     await printOutput(resultText(command,output,{...out,elapsed:feedback.elapsed,image:metadata,
       store:optional('store')?store.root:undefined,workspaceHandoff,
-      isolated:!!values['isolated-state'],into:optional('into'),attach:optional('attach')}));
+      isolated:qoderRoute||output.harness==='qoder'||output.restored?.harness==='qoder'||!!values['isolated-state'],into:optional('into'),attach:optional('attach')}));
   }else await printOutput(rendered??JSON.stringify(result,null,2));
 } catch (error) {
   if(error instanceof SavedExportError){

@@ -7,6 +7,9 @@ export interface RestoredSession {
   sessionId:string;
   codexHome?:string;
   claudeHome?:string;
+  qoderHome?:string;
+  qoderBinary?:string;
+  qoderLaunch?:import('./cli-paths.ts').QoderLaunch;
   piHome?:string;
   registration?:{status:string;error?:string;profile?:string;notice?:string};
   registrationReceipt?:string;
@@ -28,6 +31,10 @@ export function resumeTarget(session:RestoredSession){
   if(harness==='claude'){
     if(!session.claudeHome)throw new Error('Missing isolated Claude configuration in recovery');
     return {kind:harness,home:session.claudeHome} as const;
+  }
+  if(harness==='qoder'){
+    if(!session.qoderHome)throw new Error('Missing Qoder configuration in recovery');
+    return {kind:harness,home:session.qoderHome} as const;
   }
   if(harness==='codex'){
     if(!session.codexHome)throw new Error('Missing isolated CODEX_HOME in recovery');

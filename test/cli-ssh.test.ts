@@ -1,9 +1,10 @@
 import {afterEach,expect,test} from 'bun:test';
-import {spawnSync} from 'node:child_process';
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {Store} from '../src/store.ts';
+import {writeNativeFixture} from './regression-corpus/RC-002-codex-ambient-xml-and-file-mentions/fixture.ts';
 import {nativeSessionFiles} from '../src/session-discovery.ts';
 
 const shell=Bun.which('sh')!,python=Bun.which('python3')!;
@@ -48,6 +49,129 @@ function fixture(withSkills=false){
   const image=JSON.parse(saved.stdout).image,endpoint='ssh://peer'+encodeURI(join(peer.env.CAPSULE_HOME,'store'));
   return {root,local,peer,run,image,endpoint,session,native:(host:typeof local,harness:'pi'|'claude')=>[...nativeSessionFiles(harness,host.env,host.home)]};
 }
+
+if(process.platform==='linux'||process.platform==='darwin'&&process.arch==='arm64')test('Qoder inferred native SSH refuses before publishing while transfer-only succeeds',()=>{
+  const f=fixture(),peer=new Store(join(f.peer.env.CAPSULE_HOME,'store'));
+  const session=writeNativeFixture('qoder',f.root,f.local.workspace);
+  const made=f.run(['save','--harness','qoder','--session',session,'--dir',f.local.workspace,'-w','none','-s','none']);
+  expect(made.status,made.stderr).toBe(0);
+  const image=JSON.parse(made.stdout).image;
+  const seeded=f.run(['push',f.image,'--to',f.endpoint,'--ref','work']);expect(seeded.status,seeded.stderr).toBe(0);
+  const objects=()=>readdirSync(join(peer.root,'objects'),{recursive:true}).sort();
+  const before=objects();
+  const rejected=f.run(['migrate',image,'--to',f.endpoint,'--into',f.peer.workspace,'--ref','work']);
+  expect(rejected.status).toBe(1);
+  expect(rejected.stderr).toContain('Qoder SSH restores use isolated state');
+  expect(peer.readRef('work')).toBe(f.image);
+  expect(objects()).toEqual(before);
+  expect(existsSync(join(f.peer.home,'.qoder'))).toBe(false);
+  const copied=f.run(['push',image,'--to',f.endpoint,'--ref','transport-only']);
+  expect(copied.status,copied.stderr).toBe(0);
+  expect(peer.readRef('transport-only')).toBe(image);
+  const into=join(f.root,'invalid-binding');
+  const pulled=f.run(['migrate',image,'--from',f.endpoint,'--target','qoder','--into',into,'--here']);
+  expect(pulled.status).toBe(1);
+  expect(pulled.stderr).toContain('uses --into, not --here');
+  expect(existsSync(into)).toBe(false);
+},30000);
+
+if(process.platform==='linux'||process.platform==='darwin'&&process.arch==='arm64')test('Qoder SSH migration receives isolated sessions without touching either profile',()=>{
+  const f=fixture(),into=join(f.root,'qoder-peer');
+  const pushed=f.run(['migrate',f.image,'--to',f.endpoint,'--target','qoder','--into',into]);
+  expect(pushed.status,pushed.stderr).toBe(0);
+  const result=JSON.parse(pushed.stdout).restored;
+  expect(result).toMatchObject({harness:'qoder',workspace:join(into,'workspace')});
+  expect(result.native).toBeUndefined();
+  expect(result.sshResume).toContain('ssh -t -- peer ');
+  expect(result.session.startsWith(join(into,'state','qoder','projects')+'/')).toBe(true);
+  expect(readFileSync(result.session,'utf8')).toContain('The synthetic history is available.');
+  expect(existsSync(join(f.peer.home,'.qoder'))).toBe(false);
+  expect(existsSync(join(f.local.home,'.qoder'))).toBe(false);
+},30000);
+
+if(process.platform==='linux'||process.platform==='darwin'&&process.arch==='arm64')test('Qoder isolated SSH restore refuses a foreign image before updating objects or refs',()=>{
+  const f=fixture(),local=new Store(join(f.local.env.CAPSULE_HOME,'store')),peer=new Store(join(f.peer.env.CAPSULE_HOME,'store'));
+  const foreign=local.putJson({...local.image(f.image),platform:{os:process.platform==='darwin'?'linux':'darwin',arch:'arm64'}});
+  const seed=f.run(['push',f.image,'--to',f.endpoint,'--ref','work']);expect(seed.status,seed.stderr).toBe(0);
+  const objects=()=>readdirSync(join(peer.root,'objects'),{recursive:true}).sort();
+  const before=objects(),into=join(f.root,'rejected');
+  const rejected=f.run(['migrate',foreign,'--to',f.endpoint,'--target','qoder','--into',into,'--ref','work']);
+  expect(rejected.status).toBe(1);expect(rejected.stderr).toContain('requires an admitted');
+  expect(peer.readRef('work')).toBe(f.image);expect(objects()).toEqual(before);
+  expect(existsSync(into)).toBe(false);
+  const mirrored=f.run(['push',foreign,'--to',f.endpoint,'--ref','transport-only']);
+  expect(mirrored.status,mirrored.stderr).toBe(0);expect(peer.readRef('transport-only')).toBe(foreign);
+  const pulled=f.run(['migrate',foreign,'--from',f.endpoint,'--target','qoder','--into',into,'--ref','source']);
+  expect(pulled.status).toBe(1);expect(pulled.stderr).toContain('requires an admitted');
+  expect(local.readRef('source')).toBe(f.image);expect(existsSync(into)).toBe(false);
+},30000);
+
+if(process.platform==='linux'||process.platform==='darwin'&&process.arch==='arm64')test('Qoder SSH checks offline Git bases but allows pure transfer and default live migration',()=>{
+  const f=fixture(),session=writeNativeFixture('qoder',f.root,f.local.workspace);
+  const git=(...args:string[])=>execFileSync('git',args,{cwd:f.local.workspace,env:{...f.local.env,
+    GIT_AUTHOR_NAME:'Fixture',GIT_AUTHOR_EMAIL:'fixture@example.invalid',GIT_COMMITTER_NAME:'Fixture',GIT_COMMITTER_EMAIL:'fixture@example.invalid'}});
+  git('init','-q','--template=','-b','main');git('add','--','business.txt');git('commit','-qm','Synthetic baseline');
+  const made=f.run(['save','--harness','qoder','--session',session,'-w','git','-s','none']);expect(made.status,made.stderr).toBe(0);
+  const delta=JSON.parse(made.stdout).image,peer=new Store(join(f.peer.env.CAPSULE_HOME,'store'));
+  const seed=f.run(['push',f.image,'--to',f.endpoint,'--ref','work']);expect(seed.status,seed.stderr).toBe(0);
+  const objects=()=>readdirSync(join(peer.root,'objects'),{recursive:true}).sort(),before=objects();
+  const into=join(f.root,'target'),route=['--to',f.endpoint,'--target','qoder','--into',into,'--ref','work'];
+  const denied=f.run(['migrate',delta,...route]);
+  expect(denied.status).toBe(1);expect(denied.stderr).toContain('Missing Git base');
+  expect(peer.readRef('work')).toBe(f.image);expect(objects()).toEqual(before);expect(existsSync(into)).toBe(false);
+  const local=new Store(join(f.local.env.CAPSULE_HOME,'store'));
+  local.publish('work',f.image,null);
+  const localObjects=()=>readdirSync(join(local.root,'objects'),{recursive:true}).sort(),beforeLocal=localObjects();
+  writeFileSync(join(f.local.workspace,'business.txt'),'Synthetic local edit.\n');
+  const liveArgs=['migrate',...route,'--harness','qoder','--session',session];
+  const liveDenied=f.run([...liveArgs,'-w','git']);
+  expect(liveDenied.status).toBe(1);expect(liveDenied.stderr).toContain('Missing Git base');
+  expect(local.readRef('work')).toBe(f.image);expect(localObjects()).toEqual(beforeLocal);
+  expect(peer.readRef('work')).toBe(f.image);expect(objects()).toEqual(before);expect(existsSync(into)).toBe(false);
+  const copied=f.run(['push',delta,'--to',f.endpoint,'--ref','transport-only']);
+  expect(copied.status,copied.stderr).toBe(0);expect(peer.readRef('transport-only')).toBe(delta);
+  const live=f.run(liveArgs);
+  expect(live.status,live.stderr).toBe(0);
+  const {image,restored}=JSON.parse(live.stdout);
+  expect(local.readRef('work')).toBe(image);expect(peer.readRef('work')).toBe(image);
+  expect(peer.image(image).workspaceMode).toBe('all');expect(peer.image(image).git).toBeUndefined();
+  expect(readFileSync(join(restored.workspace,'business.txt'),'utf8')).toBe('Synthetic local edit.\n');
+},30000);
+
+if(process.platform==='linux'||process.platform==='darwin'&&process.arch==='arm64')test('Qoder live SSH migration can publish through the same store',()=>{
+  const f=fixture(),store=new Store(join(f.local.env.CAPSULE_HOME,'store'));
+  const session=writeNativeFixture('qoder',f.root,f.local.workspace),into=join(f.root,'loopback');
+  store.publish('work',f.image,null);
+  const received=f.run(['migrate','--to','ssh://peer'+encodeURI(store.root),'--target','qoder','--into',into,'--ref','work',
+    '--harness','qoder','--session',session]);
+  expect(received.status,received.stderr).toBe(0);
+  const {image,restored}=JSON.parse(received.stdout);
+  expect(image).not.toBe(f.image);expect(store.readRef('work')).toBe(image);
+  expect(store.image(image).harness).toBe('qoder');expect(existsSync(restored.session)).toBe(true);
+  expect(readFileSync(join(restored.workspace,'business.txt'),'utf8')).toBe('local business file\n');
+},30000);
+
+if(process.platform==='linux'||process.platform==='darwin'&&process.arch==='arm64')test('Qoder isolated SSH restore checks the physical project path before publishing',()=>{
+  const f=fixture(),peer=new Store(join(f.peer.env.CAPSULE_HOME,'store'));
+  const session=writeNativeFixture('qoder',f.root,f.local.workspace);
+  const made=f.run(['save','--harness','qoder','--session',session,'--dir',f.local.workspace,'-w','none','-s','none']);
+  expect(made.status,made.stderr).toBe(0);
+  const image=JSON.parse(made.stdout).image;
+  const seed=f.run(['push',f.image,'--to',f.endpoint,'--ref','work']);expect(seed.status,seed.stderr).toBe(0);
+  const objects=()=>readdirSync(join(peer.root,'objects'),{recursive:true}).sort();
+  const before=objects(),alias=join(f.root,'alias');
+  const parent=join(f.root,'x'.repeat(180-join(f.root,'out','workspace').length-1));
+  mkdirSync(parent);symlinkSync(parent,alias);
+  const migrate=(into:string)=>f.run(['migrate',image,'--to',f.endpoint,'--isolated-state','--into',into,'--ref','work']);
+  const rejected=migrate(join(alias,'long'));
+  expect(rejected.status).toBe(1);expect(rejected.stderr).toContain('requires a short absolute project path');
+  expect(peer.readRef('work')).toBe(f.image);expect(objects()).toEqual(before);
+  expect(existsSync(join(parent,'long'))).toBe(false);
+  const accepted=migrate(join(alias,'out'));
+  expect(accepted.status,accepted.stderr).toBe(0);
+  expect(JSON.parse(accepted.stdout).restored.workspace).toBe(join(parent,'out','workspace'));
+  expect(peer.readRef('work')).toBe(image);
+},30000);
 
 test('packaged migrate CLI publishes over SSH, deduplicates retry, and pulls into the local native profile',()=>{
   const f=fixture(),args=['migrate',f.image,'--to',f.endpoint,'--target','pi','--into',f.peer.workspace];

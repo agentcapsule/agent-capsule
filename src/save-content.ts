@@ -4,6 +4,9 @@ import {rewriteClaudeArchive} from './claude-transcript.ts';
 import {defaultSaveRef} from './capsule-paths.ts';
 import {rewriteCodexLineage,validateCodexLineageArchive} from './codex-lineage.ts';
 import {assertDistributionRef} from './distribution.ts';
+import {qoderArchiveView} from './harnesses/qoder/adapter.ts';
+import {qoderHistoryBoundary,validateQoderArchive} from './harnesses/qoder/format.ts';
+import {observedWorkspaceNote,previousTurnNote} from './save-boundary.ts';
 import {automaticTextShare,projectChat,withEvidence} from './save-chat.ts';
 import {portableWorkspace,resourceRoot} from './portable-paths.ts';
 import {successfulReads} from './save-skills.ts';
@@ -72,7 +75,12 @@ function relocateSession(store:Store,image:Image,transform:ReturnType<typeof pat
     artifacts=store.putJson(root);
   }
   const rewrite=(id:string)=>store.put(Buffer.from(JSON.stringify(map(store.json(id)))));
-  const view={...image.view,header:store.put(Buffer.from(JSON.stringify(header))),model:rewrite(image.view.model),messages:image.view.messages.map(rewrite)};
+  const env=header.agentGoEnvironment as RecordValue|undefined;
+  const view=image.harness==='qoder'?qoderArchiveView(store,native,{
+    version:1,home:typeof env?.home==='string' && archiveDirectory(env.home)?env.home:'/agent-go/user',
+    ...(typeof env?.workspaceAlias==='string' && archiveDirectory(env.workspaceAlias)?{workspaceAlias:env.workspaceAlias}:{}),
+  },qoderHistoryBoundary(header)):
+    {...image.view,header:store.put(Buffer.from(JSON.stringify(header))),model:rewrite(image.view.model),messages:image.view.messages.map(rewrite)};
   return {native,view,artifacts};
 }
 
@@ -89,6 +97,13 @@ function shareText(store:Store,image:Image){
   return {text,get count(){return count;}};
 }
 
+function verifyQoderContent(store:Store,image:Image){
+  if(image.harness==='qoder'){
+    validateQoderArchive(nativeBytes(store,image),image,id=>store.json<RecordValue>(id));
+  }
+  return image;
+}
+
 // Every filter runs before the ref CAS. No parent edge may pull private planes
 // back into a projected archive. A provenance digest is deliberately detached.
 export function finishContent(store:Store,input:Image,options:{source?:string;leaf?:string;share?:boolean;protectText?:boolean}={}){
@@ -98,7 +113,7 @@ export function finishContent(store:Store,input:Image,options:{source?:string;le
   const digest=source??createHash('sha256').update(canonical(input)).digest('hex');
   const protect=options.protectText&&content.chat==='text'&&content.paths==='remap'?shareText(store,input):undefined;
   const selected=projectChat(store,digest,input,content,leaf,options.share,protect?.text);
-  if(content.paths==='keep')return selected;
+  if(content.paths==='keep')return verifyQoderContent(store,selected);
   const transform=pathTransform(store,input,content.paths);
   const {tree,text}=transform;
   const result:Image={
@@ -112,7 +127,7 @@ export function finishContent(store:Store,input:Image,options:{source?:string;le
       skippedExternalSymlinks:selected.redactions.skippedExternalSymlinks?.map(text)},
   };
   validateCodexLineageArchive(store,result);
-  return result;
+  return verifyQoderContent(store,result);
 }
 
 export function savedTitle(store:Store,image:Image,title:string,selected:Image=image,protectText=false){
@@ -125,6 +140,7 @@ export function savedTitle(store:Store,image:Image,title:string,selected:Image=i
 
 interface FromOptions {
   expectedRef?:string|null;
+  defaultSkills?:boolean;
   protectText?:boolean;
   share?:boolean;
   content:SaveContent;
@@ -140,7 +156,21 @@ export function saveFromImage(store:Store,selector:string,options:FromOptions){
   return withStoreActivity(store.root,()=>{
     const root=store.resolve(selector),collection=store.collection(root);
     const sources=collection?.members.map(member=>member.image)??[root];
-    const first=store.image(sources[0]);
+    const originals=sources.map(id=>store.image(id)),first=originals[0];
+    const boundaries=originals.map(image=>image.harness==='qoder'?qoderHistoryBoundary(store.json<RecordValue>(image.view.header)):undefined);
+    const observations=boundaries.map(boundary=>boundary==='observed-workspace');
+    const observedSource=observations.some(Boolean);
+    if(boundaries.includes('completed-prefix')||boundaries.includes('question-only')){
+      if(options.include?.length || options.workspaceMode && options.workspaceMode!=='none' ||
+        !options.defaultSkills && options.content.skills!=='none')
+        throw new Error('Qoder CLI: derive a history-only image with -w none -s none without includes.');
+      options={...options,workspaceMode:'none',content:{...options.content,skills:'none'}};
+    }
+    if(observedSource){
+      originals.forEach((image,index)=>{if(observations[index])verifyQoderContent(store,image);});
+      if(options.defaultSkills)options={...options,content:{...options.content,skills:'none'}};
+      if(options.content.skills==='auto')throw new Error('Choose -s none or -s local when deriving observed workspaces.');
+    }
     if(first.harness==='pi-roam'){
       if(options.leaf)throw new Error('Pi Roam: leaf selection is unavailable');
       const header=store.json<RecordValue>(first.view.header).capsulePiRoam as RecordValue;
@@ -153,7 +183,7 @@ export function saveFromImage(store:Store,selector:string,options:FromOptions){
     const ref=options.ref??defaultSaveRef(store,first.cwd);
     assertDistributionRef(ref);
     const expected=options.expectedRef!==undefined?options.expectedRef:options.ref?store.readRef(ref):null;
-    const mode=options.workspaceMode??(first.gitState?'git':'used');
+    const mode=options.workspaceMode??(observedSource?'none':first.gitState?'git':'used');
     if(mode==='git'&&!first.gitState)throw new Error('The source image has no Git delta. Choose -w used, none or all.');
     const paths=mode==='used'?new Set([...treePaths(store,first.workspace)].map(e=>e.path)):undefined;
     const included=new Set(options.include);
@@ -161,8 +191,8 @@ export function saveFromImage(store:Store,selector:string,options:FromOptions){
     const narrow=automaticTextShare(options)||options.content.turns!==undefined||!!options.leaf;
     const observed=new Set<string>();
     if(paths||auto&&narrow){
-      for(const id of sources){
-        const image=store.image(id),alias=environment(store,image)?.workspaceAlias;
+      for(const image of originals){
+        const alias=environment(store,image)?.workspaceAlias;
         const evidence=<T>(read:(messages:Iterable<RecordValue>)=>T)=>
           withEvidence(store,image,options,read);
         if(paths)for(const path of evidence(rows=>usedWorkspacePaths(image.cwd,rows,typeof alias==='string'?alias:undefined,paths)))included.add(path);
@@ -178,7 +208,9 @@ export function saveFromImage(store:Store,selector:string,options:FromOptions){
     }
     // Git images already contain just the selected loose files and the delta.
     const accept=workspaceFilter(mode==='git'?'all':mode,[...included],options.exclude,undefined,true);
-    const workspace=filterTree(store,first.workspace,accept);
+    const filteredWorkspace=filterTree(store,first.workspace,accept);
+    const workspace=observedSource && mode==='none' && !store.json<TreeNode>(filteredWorkspace).entries.length
+      ? store.putJson({kind:'tree',entries:[]}):filteredWorkspace;
     const keep=workspaceFilter('all',[],options.exclude);
     const globalSkills=first.globalSkills?.filter(name=>auto&&(!narrow||observed.has(name))&&keep('skills/'+name));
     const exclude=[...options.exclude??[],...first.globalSkills?.filter(name=>!globalSkills?.includes(name)).map(name=>'skills/'+name)??[]];
@@ -187,9 +219,16 @@ export function saveFromImage(store:Store,selector:string,options:FromOptions){
     const git=mode==='git'?selectGitDelta(store,first,options.exclude??[],options.content.skills==='none',options.content.paths!=='keep')
       :{git:undefined,gitState:undefined};
     const members=sources.map((source,index)=>{
-      const original=store.image(source);
+      const original=originals[index];
+      const historyOnly=observations[index] && mode==='none' && !resources && !store.json<TreeNode>(workspace).entries.length;
+      let view=original.view,notes=original.notes;
+      if(historyOnly){
+        const header=store.json<RecordValue>(view.header);
+        view={...view,header:store.putJson({...header,capsuleQoder:{...header.capsuleQoder as RecordValue,boundary:'completed-prefix'}})};
+        notes=notes.map(note=>note===observedWorkspaceNote?previousTurnNote:note);
+      }
       const input:Image={
-        ...original,workspace,workspaceMode:mode,resources,resourceRoot:resources?resourceRoot:undefined,
+        ...original,view,notes,workspace,workspaceMode:mode,resources,resourceRoot:resources?resourceRoot:undefined,
         globalSkills:globalSkills?.length?globalSkills:undefined,derivedFrom:source,
         content:original.harness==='t3code'&&options.implicitChat?{...options.content,chat:'text'}:options.content,
         ...git,

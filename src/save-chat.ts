@@ -1,10 +1,13 @@
-import {missingWorkspaceNote,previousTurnNote,questionsOnlyNote,unansweredNote} from './save-boundary.ts';
+import {missingWorkspaceNote,observedWorkspaceNote,previousTurnNote,questionsOnlyNote,unansweredNote} from './save-boundary.ts';
 import {selectRoamText} from './harnesses/pi-roam/archive.ts';
 import type {SaveContent} from './save-options.ts';
 import {codexLineageDescriptor} from './codex-lineage.ts';
 import {desktopMessages} from './desktop-text.ts';
 import {projectClaudeMessage} from './claude-checkpoint.ts';
 import {claudeFromView} from './claude-import.ts';
+import {qoderArchiveView} from './harnesses/qoder/adapter.ts';
+import {qoderHistoryBoundary} from './harnesses/qoder/format.ts';
+import {projectQoderHistory} from './harnesses/qoder/adapter.ts';
 import {codexExitIndex,foldResult,resultOutputBytes} from './fold-tool-result.ts';
 import {dshAuthoredView} from './dsh-authored-view.ts';
 import {groupCodexCalls} from './codex-calls.ts';
@@ -17,7 +20,7 @@ import {DatabaseSync} from './sqlite.ts';
 import {convertSessionRows} from './convert-stream.ts';
 import {relocate} from './paths.ts';
 import {portableWorkspace,resourceRoot} from './portable-paths.ts';
-import {jsonLines} from './session-io.ts';
+import {jsonLines,MAX_SESSION_RECORD_BYTES} from './session-io.ts';
 import {nativeBytes, storeSessionRows} from './native-objects.ts';
 import type {SessionSnapshot} from './session-plane.ts';
 import type {Store} from './store.ts';
@@ -133,8 +136,7 @@ export function* authoredMessages(store:Store,image:SessionSnapshot,db:DatabaseS
     case 't3code':
     case 'pi-roam': yield* visibleMessages(store,image); return;
     case 'antigravity':
-      // The mirror reader emits only USER_EXPLICIT inputs and model/tool output.
-      for(const id of image.view.messages)yield store.json<RecordValue>(id);
+    case 'qoder': yield* visibleMessages(store,image);return;
   }
 }
 
@@ -146,6 +148,10 @@ type TextSelection=Pick<ProjectionOptions,'share'|'content'|'leaf'>;
 
 export function automaticTextShare(options:TextSelection){
   return options.share && options.content?.chat==='text' && options.content.turns===undefined;
+}
+
+function selectionRows(rows:Iterable<RecordValue>,harness:SessionSnapshot['harness']){
+  return harness==='qoder'?rows:desktopMessages(rows);
 }
 
 // Buffer the current exchange on disk. A user can add several instructions
@@ -165,7 +171,7 @@ function answeredText(rows:Iterable<RecordValue>,db:DatabaseSync){
       clear.run();
       started=reply=answered=false;
     }
-    for(const row of desktopMessages(rows)){
+    for(const row of rows){
       if(row.role==='system')continue;
       if(row.role==='user'){
         if(reply)yield* flush();
@@ -191,7 +197,7 @@ function answeredText(rows:Iterable<RecordValue>,db:DatabaseSync){
 
 function* numbered(rows:Iterable<RecordValue>){
   let turn=0;
-  for(const row of desktopMessages(rows)){
+  for(const row of rows){
     if(row.role==='user')turn++;
     yield {turn,row};
   }
@@ -214,7 +220,7 @@ export function selectedChat(store:Store,source:string,image:Image,options:Proje
   if(options.content?.paths==='keep'&&env&&typeof env==='object'&&!Array.isArray(env))
     header.agentGoEnvironment=fields(env,['version','home','workspaceAlias']);
   const nativeExit=!depth&&image.harness==='codex'?codexExitIndex(db,jsonLines(nativeBytes(store,image))):undefined;
-  const input=sourceMessages(store,image,db,options.leaf);
+  const input=selectionRows(sourceMessages(store,image,db,options.leaf),image.harness);
   const automatic=automaticTextShare(options)?answeredText(input,db):undefined;
   const selectedTurns:number[]=[],messages:string[]=[];
   db.exec('CREATE TABLE teaching(seq INTEGER PRIMARY KEY,turn INTEGER NOT NULL,body TEXT NOT NULL); CREATE INDEX teaching_turn ON teaching(turn,seq)');
@@ -241,7 +247,7 @@ export function selectedChat(store:Store,source:string,image:Image,options:Proje
     let message=mappings.length?relocate(row,mappings) as RecordValue:row;
     if(message.role==='assistant'){
       const calls=Array.isArray(message.content)?(message.content as RecordValue[]).filter(block=>block.type==='toolCall'):[];
-      if(pending.size)throw new Error('Assistant response precedes outstanding tool results');
+      if(pending.size && (image.harness!=='qoder' || !calls.length))throw new Error('Assistant response precedes outstanding tool results');
       for(const call of calls){
         if(typeof call.id!=='string'||pending.has(call.id))throw new Error('Invalid tool call identity in selected turn');
         pending.set(call.id,call);
@@ -289,6 +295,18 @@ export function selectedChat(store:Store,source:string,image:Image,options:Proje
   })();
   const seed=createHash('sha256').update(JSON.stringify([source,selectedTurns,options.leaf??image.leafId??null,limit,...(depth?[depth]:[])])).digest('hex');
   const session=uuid(seed);
+  const workflow={source,sourceTurns:turn,selectedTurns,foldedToolResults:folded};
+  if(image.harness==='qoder'){
+    const projected=function*(){for(const turn of selectedTurns)yield* qoderTeachingTurn(messagesFor(turn));};
+    let counter=0;
+    const native=storeSessionRows(store,projectQoderHistory(projected(),workspace,session,'qoder',[],undefined,undefined,[],{
+      allowQuestion:unanswered,newId:()=>uuid(createHash('sha256').update(seed+':'+counter++).digest('hex')),
+    }));
+    const boundary=unanswered?'question-only':qoderHistoryBoundary(sourceHeader);
+    const env=sourceHeader.agentGoEnvironment as RecordValue;
+    const view=qoderArchiveView(store,native,fields(env,['version','home','workspaceAlias']),boundary);
+    return {native,workflow,view};
+  }
   function* nativeRows() {
     if(image.harness==='t3code'){
       yield {type:'thread',version:1,id:session};
@@ -335,7 +353,6 @@ export function selectedChat(store:Store,source:string,image:Image,options:Proje
     }
   }
   const native=storeSessionRows(store,nativeRows());
-  const workflow={source,sourceTurns:turn,selectedTurns,foldedToolResults:folded};
   if(image.harness==='antigravity')header.capsuleAntigravity={id:session,workspace};
   return {native,workflow,view:{header:store.put(Buffer.from(JSON.stringify(header))),model:store.put(Buffer.from(JSON.stringify(model))),messages}};
 }
@@ -347,11 +364,31 @@ export function* referenceMessages(references:{turn:number;path:string}[],turns?
     yield {role:'assistant',content:[{type:'toolCall',arguments:{path}}]};
 }
 
-export function* selectedMessages(messages:Iterable<RecordValue>,turns?:string){
+function* qoderTeachingTurn(rows:Iterable<RecordValue>):Generator<RecordValue>{
+  let text:RecordValue[]=[],bytes=0,time:RecordValue['timestamp']|undefined;
+  for(const row of rows){
+    if(row.role!=='assistant'){yield row;continue;}
+    const content=row.content as RecordValue[];
+    if(content.some(part=>part.type==='toolCall')){
+      yield {...row,content:[...text,...content],stopReason:'toolUse'};
+      text=[];bytes=0;
+    }else{
+      for(const part of content)if(part.type==='text'&&typeof part.text==='string'){
+        bytes+=Buffer.byteLength(JSON.stringify(part));
+        if(bytes>MAX_SESSION_RECORD_BYTES)throw new Error('Selected Qoder response exceeds the record bound');
+        text.push({type:'text',text:part.text});
+      }
+      time=row.timestamp;
+    }
+  }
+  if(text.length)yield {role:'assistant',content:text,stopReason:'stop',...(time!==undefined?{timestamp:time}:{})};
+}
+
+export function* selectedMessages(messages:Iterable<RecordValue>,turns:string|undefined,harness:SessionSnapshot['harness']){
   if(turns===undefined){yield* messages;return;}
   const ranges=turnSelection(turns);
   let turn=0;
-  for(const row of desktopMessages(messages)){
+  for(const row of selectionRows(messages,harness)){
     if(row.role==='user')turn++;
     if(ranges.some(({first,last})=>turn>=first&&turn<=last))yield row;
   }
@@ -367,11 +404,11 @@ function sourceMessages(store:Store,image:SessionSnapshot,db:DatabaseSync,leaf?:
 export function withEvidence<T>(store:Store,image:SessionSnapshot,options:TextSelection,run:(messages:Iterable<RecordValue>)=>T){
   const {leaf,content}=options,turns=content?.turns;
   if(automaticTextShare(options))return withTrajectory(db=>{
-    const selection=answeredText(sourceMessages(store,image,db,leaf),db);
+    const selection=answeredText(selectionRows(sourceMessages(store,image,db,leaf),image.harness),db);
     return run((function*(){for(const {row} of selection.messages)yield row;})());
   });
   if(turns===undefined&&!leaf)return run(visibleMessages(store,image));
-  return withTrajectory(db=>run(selectedMessages(sourceMessages(store,image,db,leaf),turns)));
+  return withTrajectory(db=>run(selectedMessages(sourceMessages(store,image,db,leaf),turns,image.harness)));
 }
 
 function* visibleMessages(store:Store,image:SessionSnapshot){
@@ -407,7 +444,7 @@ export function projectChat(store:Store,source:string,image:Image,content:SaveCo
   if(image.harness==='pi-roam')return selectRoamText(store,image,turnSelection(content.turns),protectText);
   if(content.chat==='full'&&content.turns===undefined&&!leaf)return image;
   const selected=withTrajectory(db=>selectedChat(store,source,image,{content,turns:content.turns,leaf,share,protectText},db));
-  const notices=[missingWorkspaceNote,previousTurnNote,questionsOnlyNote];
+  const notices=[missingWorkspaceNote,previousTurnNote,questionsOnlyNote,observedWorkspaceNote];
   if(selected.workflow.selectedTurns.at(-1)===selected.workflow.sourceTurns)notices.push(unansweredNote);
   return {...image,...selected,leafId:undefined,artifacts:undefined,nativeExtensions:undefined,
     notes:image.harness==='t3code'?[...image.notes,'Text selection omits activity records and attachment files.']:notices.filter(note=>image.notes.includes(note)),

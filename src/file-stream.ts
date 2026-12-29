@@ -184,7 +184,7 @@ export function snapshotFile(store: Pick<Store, 'put'>, path: string, report: Co
   } finally { closeSync(descriptor); }
 }
 
-function* verifiedObject(store: Store, id: string): Generator<Buffer> {
+function* verifiedObject(store: Pick<Store,'objectPath'>, id: string): Generator<Buffer> {
   const path = store.objectPath(id);
   const descriptor = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   try {
@@ -196,7 +196,7 @@ function* verifiedObject(store: Store, id: string): Generator<Buffer> {
   } finally { closeSync(descriptor); }
 }
 
-function* fileChunks(store: Store, file: FileNode): Generator<Buffer> {
+function* fileChunks(store: Pick<Store,'objectPath'>, file: FileNode): Generator<Buffer> {
   for (const id of file.chunks) yield* verifiedObject(store, id);
 }
 
@@ -227,7 +227,7 @@ export function relocateFileNode(store:Store,id:string,mappings:[string,string][
   return store.putJson({...file,chunks});
 }
 
-export function restoreFile(store: Store, file: FileNode, path: string, mappings: [string, string][] = []): void {
+export function restoreFile(store: Pick<Store,'objectPath'>, file: FileNode, path: string, mappings: [string, string][] = []): void {
   const temporary = join(dirname(path), `.agent-go-file-${randomUUID()}`);
   const descriptor = openSync(temporary, 'wx', 0o600);
   let closed = false;

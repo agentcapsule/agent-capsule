@@ -42,14 +42,14 @@ export interface ConversionOptions extends ToolPathBindings {
   artifactRoot?:string;
 }
 
+export function validateTargetToolNames(declared:readonly string[]):string[] {
+  if(declared.some(name=>!name||/\s/.test(name))||new Set(declared).size!==declared.length)
+    throw new Error('Target tool names must be unique nonempty identifiers');
+  return [...declared];
+}
+
 export function targetBuiltinTools(harness: Harness, declared?: readonly string[]): string[] {
-  if (declared) {
-    if (declared.some(name => !name || /\s/.test(name)) || new Set(declared).size !== declared.length) {
-      throw new Error('Target tool names must be unique nonempty identifiers');
-    }
-    return [...declared];
-  }
-  return [...defaultBuiltinTools(harness)];
+  return declared?validateTargetToolNames(declared):[...defaultBuiltinTools(harness)];
 }
 
 function contentBlocks(value: Json): RecordValue[] {
@@ -105,7 +105,7 @@ export function* rewriteToolMessages(messages: Iterable<RecordValue>, source: Ha
       return {type:'text',text:`[Imported ${source} ${type} content requires target-native reloading. Retained in ${archive}. ${artifact?.reason?artifact.reason+'. ':''}SHA-256 ${hash}.]`};
     }) : original.content;
     const message: RecordValue = unavailableMedia||projectedMedia ? {...original,content:sourceContent,
-      ...(unavailableMedia&&original.role==='toolResult'?{isError:true}:{})} : original;
+      ...(unavailableMedia&&original.role==='toolResult'&&source!=='qoder'?{isError:true}:{})} : original;
     if (message.role === 'system') {
       if (!sourceNames && Array.isArray(message.toolsAdded)) for (const declaration of message.toolsAdded) {
         if (!declaration || typeof declaration!=='object' || Array.isArray(declaration) || typeof declaration.name!=='string') continue;

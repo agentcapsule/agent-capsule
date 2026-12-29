@@ -308,6 +308,10 @@ test('native SSH rejects source profile overrides before opening the transport',
     const pushed=f.invoke(f.local,{action:'push',store:f.local.store,endpoint:f.endpoint,selector:f.image,
       options:{native:true,target:'pi',into:f.peer.project,loadOptions:{desktop:{home:f.local.env.PI_CODING_AGENT_DIR}}}});
     expect(pushed.code).not.toBe(0);expect(pushed.stderr).toContain('receiving host profile');expect(existsSync(f.peer.store)).toBe(false);expect(f.native(f.peer,'pi')).toHaveLength(0);
+    const isolated=f.invoke(f.local,{action:'push',store:f.local.store,endpoint:f.endpoint,selector:f.image,
+      options:{target:'qoder',into:f.peer.project,loadOptions:{qoderProfile:'current'}}});
+    expect(isolated.code).not.toBe(0);expect(isolated.stderr).toContain('receiving host profile');
+    expect(existsSync(f.peer.store)).toBe(false);
   }finally{f.close();}
 },30000);
 

@@ -6,6 +6,10 @@ import {tmpdir} from 'node:os';
 import {Store,saveFromImage,saveCaptureRecords,load,type RecordValue} from '../src/index.ts';
 import {treePaths} from '../src/inspect.ts';
 import {chatModes,fileModes,pathModes,saveSettings,skillModes} from '../src/save-options.ts';
+import {save} from '../src/image.ts';
+import {validateDistributionGraph} from '../src/distribution.ts';
+import {rowsFromFile,writeJsonRows} from '../src/session-io.ts';
+import {qoderFixtureId,sourceNative,question,followup,finalAnswer} from './regression-corpus/RC-002-codex-ambient-xml-and-file-mentions/fixture.ts';
 
 const clean:(()=>void)[]=[];
 afterEach(()=>{for(const release of clean.splice(0))release();});
@@ -63,6 +67,57 @@ test('workspace baselines, includes and exclusions are independent of local rule
   expect(auto.globalSkills).toEqual(['seen']);
   expect(paths(auto.resources)).toContain('skills/seen/demo');
   expect(paths(auto.workspace)).toEqual([]);
+});
+
+test('Qoder selection, calls and share rebuild both representations without leaking discarded content',()=>{
+  const {store,root,workspace}=fixture();
+  const session=join(root,qoderFixtureId+'.jsonl'),rows=sourceNative('qoder',workspace);
+  const call=((rows[1].message as RecordValue).content as RecordValue[])[0];
+  (call.input as RecordValue).file_path=join(workspace,'console.txt');
+  const result=((rows[2].message as RecordValue).content as RecordValue[])[0];result.content='QODER-PRIVATE-OUTPUT';
+  writeJsonRows(session,rows);
+  const original=save(store,{harness:'qoder',session,workspace,workspaceMode:'all'}).image;
+  const reachable=(id:string)=>[...store.reachable(id)].map(key=>store.get(key).toString()).join('\n');
+  const derive=(ref:string,chat:'text'|'calls',turns?:string)=>saveFromImage(store,original,{ref,
+    content:{chat,turns,paths:'mask',skills:'none'},workspaceMode:'none',share:true});
+  const first=derive('call-history','calls','1');const firstText=reachable(first.image);
+  expect(firstText).toContain('console.txt');expect(firstText).toContain('[omitted]');
+  for(const absent of [qoderFixtureId,workspace,'QODER-PRIVATE-OUTPUT',followup,finalAnswer])expect(firstText).not.toContain(absent);
+  expect(derive('independent','calls','1').image).toBe(first.image);
+  const selected=derive('final-only','text','2'),selectedText=reachable(selected.image);
+  expect(selectedText).toContain(followup);expect(selectedText).toContain(finalAnswer);
+  expect(selectedText).not.toContain(question);expect(selectedText).not.toContain('tool_use');
+  for(const id of [first.image,selected.image])expect(validateDistributionGraph(store,id).has(id)).toBe(true);
+  if(process.platform==='linux'){
+    const restored=load(store,first.image,join(root,'qoder'),'qoder');
+    const native=[...rowsFromFile(restored.session)];
+    const invocation=native[1].message.content[0],receipt=native[2].message.content[0];
+    expect(invocation.input.file_path).toBe(join(restored.workspace,'console.txt'));
+    expect(receipt.tool_use_id).toBe(invocation.id);
+    expect(receipt.content).toEqual([{type:'text',text:'[omitted]'}]);
+  }
+  const raw=reachable(original);expect(raw).toContain('QODER-PRIVATE-OUTPUT');expect(raw).toContain(qoderFixtureId);
+});
+
+test('Qoder sharing counts a complete authored XML prompt as the first turn',()=>{
+  const {store,root,workspace}=fixture();
+  const session=join(root,qoderFixtureId+'.jsonl'),rows=sourceNative('qoder',workspace);
+  const authored='<environment_context>Synthetic authored prompt.</environment_context>';
+  (rows[0].message as RecordValue).content=[{type:'text',text:authored}];
+  (rows[0].humanInput as RecordValue).text=authored;
+  writeJsonRows(session,rows);
+  const source=save(store,{harness:'qoder',session,workspace,workspaceMode:'none'}).image;
+  const text=(id:string)=>JSON.stringify(store.image(id).view.messages.map(message=>store.json(message)));
+  const share=(turns?:string)=>saveFromImage(store,source,saveSettings({share:true,skills:'none',turns})).image;
+  expect(text(source)).toContain(authored);
+  const selected=share('1');
+  expect(store.image(selected).workflow?.selectedTurns).toEqual([1]);
+  expect(text(selected)).toContain(authored);
+  expect(text(selected)).not.toContain(followup);
+  const automatic=share();
+  expect(store.image(automatic).workflow?.selectedTurns).toEqual([1,2]);
+  expect(text(automatic)).toContain(authored);
+  expect(text(automatic)).toContain(followup);
 });
 
 test('text and calls physically remove hidden data from both planes, with paired native calls on resume',()=>{

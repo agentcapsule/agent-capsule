@@ -1,4 +1,4 @@
-import {desktopRestore,restoreCollection,type CollectionSettings,type CollectionTarget,type DesktopOptions} from '../desktop-restore.ts';
+import {desktopRestore,restoreCollection,type planQoderCollection,type CollectionSettings,type CollectionTarget,type DesktopOptions} from '../desktop-restore.ts';
 import {load,type LoadOptions} from '../image.ts';
 import {loadSource,type LoadSourceOptions} from '../load-source.ts';
 import type {Store} from '../store.ts';
@@ -38,11 +38,15 @@ export async function prepareLoad(store:Store,selector:string,options:LoadSource
 
   return {
     kind:'collection' as const,root,collection,
-    async restore(selection:Harness|CollectionTarget[],settings:CollectionSettings){
+    async restore(selection:Harness|CollectionTarget[],settings:CollectionSettings,admitted?:ReturnType<typeof planQoderCollection>){
       const targets=typeof selection==='string'
         ?collection.members.map(member=>({member,target:selection}))
         :selection;
-      const restored=await restoreCollection(store,root,targets,settings);
+      const {project,here,loadOptions}=settings;
+      const isolated=settings.isolated||targets.every(({target})=>target==='qoder');
+      const options=isolated && here && targets[0]?.target==='qoder' && !loadOptions.attach
+        ?{...loadOptions,qoderHere:loadOptions.qoderHere??project}:loadOptions;
+      const restored=await restoreCollection(store,root,targets,{...settings,isolated,loadOptions:options},admitted);
       return {...received,image:root,sessionCount:restored.length,restored};
     },
   };

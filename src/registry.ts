@@ -2,7 +2,7 @@ import {requirePublicShare,type ShareOptions} from './share-audit.ts';
 import {withStoreActivity} from './store-activity.ts';
 import { statSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
-import { assertDistributionRef, hasVerified, incomingStore, publishIncoming, hasVerifiedGraph, verifiedGraph } from './distribution.ts';
+import { assertDistributionRef, hasVerified, incomingStore, publishIncoming, hasVerifiedGraph, verifiedGraph, type IncomingAdmission } from './distribution.ts';
 import { Store } from './store.ts';
 import { batchSize, controlJson, defaultObjectBytes, readControlBody, objectBody, objectId, receiveObject, RegistryError } from './registry-wire.ts';
 export { serveRegistry, type RegistryServeOptions } from './registry-server.ts';
@@ -166,11 +166,13 @@ async function* inventory(response: Response) {
   if (tail + decoder.decode()) throw new Error('Truncated registry inventory');
 }
 
-export async function pullRegistry(store: Store, remoteRefOrImage: string, url: string, localRef: string, options: RegistryClientOptions = {}) {
+type RegistryPullOptions=RegistryClientOptions & {admit?:IncomingAdmission};
+
+export async function pullRegistry(store: Store, remoteRefOrImage: string, url: string, localRef: string, options: RegistryPullOptions = {}) {
   return withStoreActivity(store.root,()=> pullRegistryActive(store,remoteRefOrImage,url,localRef,options));
 }
 
-async function pullRegistryActive(store: Store, remoteRefOrImage: string, url: string, localRef: string, options: RegistryClientOptions = {}) {
+async function pullRegistryActive(store: Store, remoteRefOrImage: string, url: string, localRef: string, options: RegistryPullOptions) {
   assertDistributionRef(localRef);
   const before = store.readRef(localRef);
   const expected = options.expected === undefined ? before : options.expected;
@@ -190,6 +192,6 @@ async function pullRegistryActive(store: Store, remoteRefOrImage: string, url: s
     transferredObjects++;
     transferredBytes += bytes;
   }
-  const result = publishIncoming(store, image, localRef, expected);
+  const result = publishIncoming(store, image, localRef, expected, undefined, stage, options.admit);
   return {...result, transferredObjects, transferredBytes};
 }

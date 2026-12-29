@@ -60,7 +60,7 @@ Only a verified physical folder on the live This device machine is eligible for 
 
 Use `cap sessions pi-roam` to select a conversation for handoff. Automatic `cap recall` collection skips Roam stores.
 
-The versioned text stream contains a header and user or assistant text blocks. Admission compares those blocks and the summary position with the receiver view. Use `--to pi`, `--to codex`, `--to claude` or `--to dsh`. Higher chat depths are unavailable.
+The versioned text stream contains a header and user or assistant text blocks. Admission compares those blocks and the summary position with the receiver view. Use `--to pi`, `--to codex`, `--to claude` or `--to dsh`. For `--to qoder`, see the [Qoder CLI version, platform and same-OS requirements](qodercli.md#isolated-restore). Higher chat depths are unavailable.
 
 ### Setup and commands
 

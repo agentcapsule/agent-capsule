@@ -46,6 +46,8 @@ test('release notes separate the current baseline from historical checks and kee
   const [table,details]=result.stdout.split('<details>');
   const rows=table.split('\n').filter(line=>line.startsWith('| ')).slice(2);
   expect(rows).toHaveLength(registeredHarnesses.length);
+  expect(rows.find(line=>line.startsWith('| Qoder CLI '))?.split('|')[4].trim())
+    .toBe('Linux and Apple Silicon macOS; same-OS restore');
   for(const id of registeredHarnesses){
     const {baseline,checks}=compatibility[id];
     const row=rows.find(line=>line.startsWith('| '+harnessCatalog[id].displayName+' '))!;

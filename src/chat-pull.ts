@@ -3,7 +3,8 @@ import {humanPreview,sessionTitle} from './desktop-text.ts';
 import {existsSync,realpathSync,statSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {basename,join,resolve} from 'node:path';
-import {unbundle} from './bundle.ts';
+import {unbundle,type BundleAdmission} from './bundle.ts';
+import {assertQoderResumeScope,qoderTransferAdmission} from './harnesses/qoder/receive.ts';
 import {restoreDestination} from './capsule-paths.ts';
 import {desktopRestore,type RegisterDsh} from './desktop-restore.ts';
 import type {DshProfile} from './dsh-inbox.ts';
@@ -69,6 +70,7 @@ interface GrabOptions {
 
 export function grab(store:Store,input:string,target:Harness,current:string,options:GrabOptions={}){
   requireReceiver(target);
+  if(target==='qoder')assertQoderResumeScope();
   if(options.destinationWorkspace && !options.selected)throw new Error('Choose a conversation before selecting a destination project.');
   // An unreferenced local image must stay reachable until the receiver has
   // verified it and acknowledged its session, even if another process runs GC.
@@ -79,10 +81,14 @@ async function grabActive(store:Store,input:string,target:Harness,current:string
   const path=resolve(current,input==='~'?userHome():input.startsWith('~/')||process.platform==='win32'&&input.startsWith('~\\')?join(userHome(),input.slice(2)):input);
   const url=/^https?:\/\//i.test(input);
   const destination=options.destinationWorkspace?captureReceivingProject(resolve(current,options.destinationWorkspace),store.root):undefined;
-  let workspace=current,image:string,attach=false;
+  let workspace=current,image:string,attach=false,into:string|undefined;
   if(!options.selected && (url || /\.(capsule|agb)$/i.test(path) && statSync(path,{throwIfNoEntry:false})?.isFile())){
     if(options.pick)throw new Error('--pick selects a local session, not a shared capsule');
-    image=url?(await pullHub(store,input)).image:(await unbundle(store,path)).image;
+    const admit:BundleAdmission|undefined=target==='qoder'?(view,id)=>{
+      into=restoreDestination(id,target);
+      qoderTransferAdmission(store.root,into,target,{attach:workspace})?.(view,id);
+    }:undefined;
+    image=url?(await pullHub(store,input,undefined,undefined,admit)).image:(await unbundle(store,path,{admit})).image;
     attach=true;
   }else{
     const row=options.selected??await (async()=>{
@@ -103,7 +109,7 @@ async function grabActive(store:Store,input:string,target:Harness,current:string
   }
   let turns=0,title='';
   if(destination)assertReceivingProject(destination,store.root);
-  const restored=await desktopRestore(store,image,target,workspace,attach?restoreDestination(image):undefined,true,{
+  const restored=await desktopRestore(store,image,target,workspace,attach?into??restoreDestination(image,target):undefined,true,{
     ...(attach?{attach:workspace,onConflict:'fail' as const}:{}),
     availableTargetTools:options.availableTargetTools,registerDsh:options.registerDsh,dshProfile:options.dshProfile,
     onViewMessage:msg=>{

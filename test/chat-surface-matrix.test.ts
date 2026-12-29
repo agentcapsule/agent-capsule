@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test';
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {load, save} from '../src/image.ts';
@@ -12,7 +12,7 @@ import {getHarnessAdapter} from '../src/harnesses/registry.ts';
 import {antigravityHumanBody} from '../src/harnesses/antigravity/steps.ts';
 import {t3Input} from './t3code-fixture.ts';
 import {nativeSurface} from './regression-corpus/native-surface.ts';
-import {writeNativeFixture,ambient,question,answer,followup,finalAnswer,toolId,resultText,shellName} from './regression-corpus/RC-002-codex-ambient-xml-and-file-mentions/fixture.ts';
+import {writeNativeFixture,ambient,question,answer,followup,finalAnswer,toolId,resultText,shellName,qoderWriteName} from './regression-corpus/RC-002-codex-ambient-xml-and-file-mentions/fixture.ts';
 
 test('RC-002 Antigravity CLI preserves quoted tags and trailing user prose',()=>{
   const body='Please keep the literal example <USER_SETTINGS_CHANGE>sample</USER_SETTINGS_CHANGE>.';
@@ -26,7 +26,8 @@ test('RC-002 Antigravity CLI preserves quoted tags and trailing user prose',()=>
 
 for (const source of hosts) for (const target of hosts) {
   const native=target==='t3code'?(source==='claude'?'claude':'codex'):target;
-  test(`RC-002 ${source} → ${target} ${harnessCatalog[target].canReceive ? (source===native ? "native round trip" : "clean chat projection") : "unverified receiver rejection"}`,async()=>{
+  const qoderRoute=process.platform==='linux'||process.platform==='darwin'&&process.arch==='arm64';
+  test(`RC-002 ${source} → ${target} ${target==='qoder' ? (qoderRoute ? 'isolated Qoder projection' : 'unsupported Qoder route rejection') : harnessCatalog[target].canReceive ? (source===native ? "native round trip" : "clean chat projection") : "unverified receiver rejection"}`,async()=>{
     const dir=realpathSync(mkdtempSync(join(tmpdir(),'capsule-chat-matrix-')));
     try {
       const cwd=join(dir,'project');
@@ -41,8 +42,46 @@ for (const source of hosts) for (const target of hosts) {
         expect(discovered?.lastMessage).toBe(followup);
       }
       const store=new Store(join(dir,'store'));
-      const {image}=save(store,{harness:source,workspace:cwd,...input,statCache:false});
+      const {image}=save(store,{harness:source,workspace:cwd,...input,statCache:false,ref:'source'});
       const destination=join(dir,'receiver');
+      if(target==='qoder'){
+        if(!qoderRoute){
+          const objects=()=>readdirSync(join(store.root,'objects'),{recursive:true}).sort();
+          const before=objects();
+          const refs=readdirSync(join(store.root,'refs')).sort();
+          expect(()=>load(store,image,destination,target)).toThrow('Qoder CLI 1.2.5 resume');
+          expect(existsSync(destination)).toBe(false);
+          expect(store.readRef('source')).toBe(image);
+          expect(readdirSync(join(store.root,'refs')).sort()).toEqual(refs);
+          expect(objects()).toEqual(before);
+        }else{
+          const restored=load(store,image,destination,target);
+          expect(restored.qoderHome).toBe(join(destination,'state','qoder'));
+          const rows=[...rowsFromFile(restored.session)];
+          expect(rows[0]).toMatchObject({sessionId:restored.sessionId,cwd:restored.workspace,parentUuid:null});
+          expect(nativeSurface('qoder',rows).conversation).toEqual([
+            {role:'user',text:question},{role:'assistant',text:answer},
+            {role:'user',text:followup},{role:'assistant',text:finalAnswer},
+          ]);
+          const calls=rows.flatMap(row=>row.message.content).filter(block=>block.type==='tool_use');
+          const results=rows.flatMap(row=>row.message.content).filter(block=>block.type==='tool_result');
+          const textOnly=source==='t3code'||source==='pi-roam';
+          expect(calls).toHaveLength(textOnly?0:1);
+          expect(results).toHaveLength(textOnly?0:1);
+          if(!textOnly){
+            expect(results[0].tool_use_id).toBe(calls[0].id);
+            expect(JSON.stringify(results[0].content)).toContain(resultText);
+          }
+          if(source!=='qoder'){
+            if(!textOnly)expect(calls[0].name).toBe('Bash');
+            const native=Buffer.concat(store.image(image).native.map(id=>readFileSync(store.objectPath(id))));
+            expect(readFileSync(join(restored.directory,'source-native.jsonl'))).toEqual(native);
+            expect(restored.source?.harness).toBe(source);
+            expect(restored.handoff?.toolMap).toHaveLength(textOnly?0:1);
+          }
+        }
+        return;
+      }
       if(!harnessCatalog[target].canReceive){
         expect(()=>load(store,image,destination,target)).toThrow('CAPSULE_RECEIVER_UNVERIFIED');
         expect(existsSync(destination)).toBe(false);
@@ -80,8 +119,10 @@ for (const source of hosts) for (const target of hosts) {
         expect(projected.results).toHaveLength(0);
         return;
       }
-      expect(archive).toContain(ambient);
-      expect(archive).toContain('<external_browser_tabs>');
+      if(source!=='qoder'){
+        expect(archive).toContain(ambient);
+        expect(archive).toContain('<external_browser_tabs>');
+      }
       expect([...rowsFromFile(join(restored.directory,'source-native.jsonl'))]).toEqual([...rowsFromFile(session)]);
       const view=JSON.parse(readFileSync(join(restored.directory,'view.json'),'utf8')).messages as RecordValue[];
       const projectedText=JSON.stringify(view.filter(row=>row.role==='user'||row.role==='assistant'));
@@ -95,7 +136,7 @@ for (const source of hosts) for (const target of hosts) {
         {role:'user',text:followup},{role:'assistant',text:finalAnswer},
       ]);
       const expectedId=source==='antigravity'?'agy-step-5':toolId;
-      expect(observed.calls).toEqual([{id:expectedId,name:shellName[native]}]);
+      expect(observed.calls).toEqual([{id:expectedId,name:source==='qoder'?qoderWriteName[native]:shellName[native]}]);
       expect(observed.results.map(r=>r.id)).toEqual([expectedId]);
       expect(observed.results[0].text).toContain(resultText);
     } finally {rmSync(dir,{recursive:true,force:true});}

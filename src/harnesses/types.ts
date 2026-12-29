@@ -13,7 +13,7 @@ export interface ProjectionInput {
   cwd:string;
   sessionId:string;
   changes:string[];
-  options:ConversionOptions;
+  options:ConversionOptions & {allowQuestion?:boolean;codexShellFrames?:ReadonlyMap<string,number>};
   crossHarness:boolean;
 }
 
@@ -31,6 +31,7 @@ export interface NativeReplay {
   leafId?:string;
   sourceId:string;
   sessionId:string;
+  paths:{sourceCwd:string;cwd:string;resources?:{source:string;target:string}};
 }
 
 export interface NativeReceiver {
@@ -43,7 +44,7 @@ export interface NativeReceiver {
   useId(source:string):string;
 }
 
-export interface NativePrefix {path:string;count:number;sourceStamp:SourceStamp;lineage?:import('../codex-lineage.ts').CodexLineage}
+export interface NativePrefix {path:string;count:number;sourceStamp:SourceStamp;qoderObserved?:true;lineage?:import('../codex-lineage.ts').CodexLineage}
 
 // A database can contain many independently changing conversations.
 export interface SessionRecord {
@@ -68,7 +69,7 @@ export interface NativeCaller {
   fileId(path:string):string|undefined;
   validId?(id:string):boolean;
   header(row:RecordValue,file:string):{id:unknown;cwd:string;roots?:unknown}|undefined;
-  inspect(path:string,caller:CallerCapture):{open:boolean;pendingCallId?:string;ambiguous:boolean};
+  inspect?(path:string,caller:CallerCapture):{open:boolean;pendingCallId?:string;ambiguous:boolean};
   checkpoint(source:string,directory:string,caller:CallerCapture):string|NativePrefix;
 }
 

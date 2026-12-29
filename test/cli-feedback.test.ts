@@ -18,7 +18,11 @@ import {claudeProjectDirectory} from '../src/claude-transcript.ts';
 import {listStoredImages} from '../src/cli-images.ts';
 import {canonical} from '../src/store.ts';
 import {withHistory} from '../src/history/collect.ts';
+import {historyReaders} from '../src/history/clients.ts';
+import {recallChoices} from '../src/cli-recall.ts';
 import {createHash,randomUUID} from 'node:crypto';
+import {saveCollection} from '../src/image.ts';
+import {writeNativeFixture} from './regression-corpus/RC-002-codex-ambient-xml-and-file-mentions/fixture.ts';
 
 const cli=resolve(import.meta.dir,'../lib/cli.js'),node=process.env.CAPSULE_NODE24??Bun.which('node')!;
 const roots:string[]=[];
@@ -81,16 +85,17 @@ const unwrapPreview=(text:string)=>text.replace(/ *│\r?\n│ +/g,'');
 
 const prompt='this session?';
 test('recall Enter shows the effective scope in the terminal language and starts scanning',()=>{
-  const f=fixture();
-  const zh=f.tty(['recall'],[['选择来源','\r']],{LANG:'zh_CN.UTF-8'});
+  const f=fixture(),headless={SSH_CONNECTION:'fixture'};
+  const zh=f.tty(['recall'],[['选择来源','\r']],{...headless,LANG:'zh_CN.UTF-8'});
   expect(zh.status,zh.text).toBe(0);
   expect(zh.text).not.toContain('items selected');
   expect(zh.text).not.toContain('to navigate');
-  expect(zh.text).toContain('已选 5 个来源');
+  expect(zh.text).toContain(`已选 ${historyReaders.length} 个来源`);
   expect(zh.text).toContain('正在收集');
-  const en=f.tty(['recall'],[['Choose sources','\r']]);
+  const en=f.tty(['recall'],[['Choose sources','\r']],headless);
   expect(en.status,en.text).toBe(0);
-  expect(en.text).toContain('5 sources selected');
+  expect(en.text).toContain(`${historyReaders.length} sources selected`);
+  expect(en.text).toContain('Qoder CLI');
   expect(en.text).not.toContain('0 items selected');
   const search=f.tty(['recall'],[['Choose sources','codex\r'],['Press Tab to select','\x03']]);
   expect(search.status,search.text).toBe(130);
@@ -132,12 +137,15 @@ test.skipIf(process.platform!=='linux')('recall passes the menu web range to the
   await run('\x1b[Dgemini\t\r','all',['gemini']);
   await run('chatgpt\t\x1bOQ\r','year',['chatgpt']);
   await run('\x1b[Cgemini\t\r','all',['gemini'],['--web-range','all']);
-  await run('8,9 year\r','year',both,[],true);
-  await run('9 since\r','since',['gemini'],[],true);
-  const fixed=f.tty(['recall','--web-range','year'],[['Add sources','8 all\r']],{...env,TERM:'dumb'});
+  const choices=recallChoices([],{},false,true);
+  const readerNumber=(name:string)=>choices.findIndex(choice=>'reader' in choice&&choice.reader===name)+1;
+  const chatgpt=readerNumber('chatgpt'),gemini=readerNumber('gemini');
+  await run(`${chatgpt},${gemini} year\r`,'year',both,[],true);
+  await run(`${gemini} since\r`,'since',['gemini'],[],true);
+  const fixed=f.tty(['recall','--web-range','year'],[['Add sources',`${chatgpt} all\r`]],{...env,TERM:'dumb'});
   expect(fixed.status).toBe(1);
   expect(fixed.text).toContain('Conflicting web ranges');
-  const localOnly=f.tty(['recall'],[['Add sources','3 year\r']],{...env,TERM:'dumb'});
+  const localOnly=f.tty(['recall'],[['Add sources',`${readerNumber('pi')} year\r`]],{...env,TERM:'dumb'});
   expect(localOnly.status).toBe(1);
   expect(localOnly.text).toContain('Select a web source');
   const native=f.tty(['recall'],[['Choose sources','\x1b[Ccodex\t\r']],env);
@@ -216,6 +224,45 @@ test('recall recovers a hot journal before the picker and preserves the last com
   expect(JSON.parse(f.tty(['history','retained','--json']).text).items.length).toBe(1);
   expect(JSON.parse(f.tty(['recall','import',sample,'--json']).text).duplicates).toBe(1);
 },15000);
+
+if(process.platform==='linux')test('Qoder mixed bundle retries a verified T3 attach sidecar through the CLI',async()=>{
+  const f=fixture(),bin=join(f.root,'clients'),into=join(f.root,'sidecar'),target=join(f.root,'target');mkdirSync(bin);mkdirSync(target);
+  const draft='draft.txt',incoming='Synthetic archived draft.\n',edited='Synthetic local edit.\n';
+  writeFileSync(join(f.project,draft),incoming);
+  for(const name of ['t3','qoder'])writeFileSync(join(bin,name),'#!/bin/sh\nexit 0\n',{mode:0o700});
+  const sender=new Store(join(f.root,'sender')),inputs=(['pi','qoder'] as const).map((harness,index)=>({
+    options:{harness,workspace:f.project,session:writeNativeFixture(harness,f.root,f.project),workspaceMode:'all' as const},
+    title:`Synthetic ${harness}`,updatedAtMs:index,
+  }));
+  const {image}=saveCollection(sender,inputs),archive=join(f.root,'mixed.capsule');await createBundle(sender,image,archive);
+  const env={TERM:'dumb',PATH:bin+':/usr/bin:/bin',QODER_CONFIG_DIR:join(f.root,'qoder'),T3CODE_HOME:join(f.root,'t3'),
+    PI_CODING_AGENT_DIR:join(f.root,'no-pi')};
+  const deliver=(destination:string,ref:string)=>f.tty(['load',archive,'--attach',target,'--into',destination,'--ref',ref],
+    [['Receiving harness (','t3code\r']],env);
+  const first=deliver(into,'mixed');expect(first.status,first.text).toBe(0);
+  expect(readFileSync(join(target,draft),'utf8')).toBe(incoming);
+  writeFileSync(join(target,draft),edited);
+  const receipt=join(into,'recovery.json'),id=JSON.parse(readFileSync(receipt,'utf8')).sessionId;
+  const again=deliver(into,'mixed');expect(again.status,again.text).toBe(0);
+  const fresh=join(f.root,'fresh-sidecar'),repeated=deliver(fresh,'mixed');expect(repeated.status,repeated.text).toBe(0);
+  expect(existsSync(fresh)).toBe(false);
+  expect(readFileSync(join(target,draft),'utf8')).toBe(edited);
+  expect(JSON.parse(readFileSync(receipt,'utf8')).sessionId).toBe(id);
+  expect(f.store.readRef('mixed')).toBe(image);
+  const unrelated=join(f.root,'unrelated');mkdirSync(unrelated);
+  const denied=deliver(unrelated,'blocked');expect(denied.status,denied.text).toBe(1);
+  expect(denied.text).toContain('Cannot restore into an existing destination');expect(f.store.readRef('blocked')).toBeNull();
+  const original=readFileSync(receipt),objects=()=>readdirSync(join(f.store.root,'objects'),{recursive:true}).sort(),before=objects();
+  try{
+    for(const [ref,content] of [['missing-recovery',undefined],['changed-recovery','{}\n']] as const){
+      if(content===undefined)rmSync(receipt);else writeFileSync(receipt,content,{mode:0o600});
+      const rejected=deliver(into,ref);
+      expect(rejected.status,rejected.text).toBe(1);expect(rejected.text).toContain('T3 Code recovery changed');
+      expect(f.store.readRef(ref)).toBeNull();expect(f.store.readRef('mixed')).toBe(image);
+      expect(objects()).toEqual(before);expect(readFileSync(join(target,draft),'utf8')).toBe(edited);
+    }
+  }finally{writeFileSync(receipt,original,{mode:0o600});}
+},30000);
 
 test('recall contacts only checked SSH aliases and cancellation precedes collection',()=>{
   const f=fixture();
@@ -913,6 +960,23 @@ test('setupError, errorText and doctorText give actionable recovery steps for in
   expect(doc).toContain('cap setup --dsh-desktop');
   expect(doc).toContain('cap setup --dsh-profile web');
   expect(doc).toContain('cap setup --pi');
+});
+
+test('doctor distinguishes Qoder detection from verified resume support',()=>{
+  const render=(os:string,arch:string,version:string,compatibility:string)=>doctorText({
+    runtime:{name:'bun',version:'1.4.5'},platform:{os,arch},codecs:{sqlite:'fixture',zstd:'fixture'},
+    integrations:{dshProfile:'desktop',qoderSkill:true},
+    harnesses:[{name:'qoder',installed:true,version,compatibility}],
+    store:{initialized:false,objects:0,unreferenced:0,refs:{},temporaryRefs:[],locks:[],errors:[]},
+    sandbox:{tools:{}},
+  } as unknown as ReturnType<typeof doctor>,{columns:110});
+  const unverified=render('linux','x64','9.9.9','unverified');
+  expect(unverified).toContain('CLI version not verified');
+  expect(unverified).toContain('1 unavailable');
+  expect(unverified).not.toContain('1 isolated resume');
+  expect(render('darwin','x64','1.2.5','compatible-structural')).toContain('resume unavailable on this platform');
+  expect(render('darwin','arm64','1.2.5','compatible-structural')).toContain('isolated resume and /cap');
+  expect(render('linux','x64','1.2.5','compatible-structural')).toContain('isolated resume and /cap');
 });
 
 test('interactive save prompts for tag/name when omitted and guards existing names with keep/overwrite/cancel',()=>{

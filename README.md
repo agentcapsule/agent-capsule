@@ -52,6 +52,8 @@ Codex, Claude Code, DSH and Pi support two-way transfers. Antigravity can export
 - **[Search past chats](docs/USAGE.md#search-across-computers).** Run `cap recall --local`, then `cap history "cache"`. [Collect ChatGPT and Gemini chats](docs/USAGE.md#import-web-chats) · [Office chats](docs/OFFICE-RECAP.md). Local messages are stored in plain text. History exports (`.hcapsule`) are unencrypted.
 - **[Share a solution](docs/USAGE.md#share-a-solution).** Select a few exchanges, omit project files and audit the result. Read the messages for private details before sending.
 
+**Qoder CLI.** Use a Capsule build with Qoder support and Qoder CLI 1.2.5 on Linux or Apple Silicon macOS. Run `cap setup qoder` separately to enable `/cap`. `cap load IMAGE --to qoder` restores compatible same-OS images into isolated state by default. Use `--qoder-profile current` only for a trusted local image. macOS restores require an arm64 archive. [Qoder session format and limits](docs/session-formats/qodercli.md).
+
 ### Your year in review
 
 Try this in a new chat.

@@ -25,7 +25,11 @@ export function captureSessionSpool(harness: Harness, runtime: string | undefine
     const spool=adapter.parse({session:selected,directory,original,leafId,runtime,checkpoint,record});
     inheritRestoredHistory(spool,original);
     for(const source of spool.sourceDependencies??[])assertStamp(source.path,source.stamp);
-    if(checkpoint)assertStamp(original,checkpoint.sourceStamp);
+    if(checkpoint){
+      assertStamp(original,checkpoint.sourceStamp);
+      // The staged prefix has a different identity from the verified source.
+      spool.sourceStamp=checkpoint.sourceStamp;
+    }
     return spool;
   } catch (error) {
     rmSync(directory, { recursive: true, force: true });

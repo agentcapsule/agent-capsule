@@ -2,11 +2,16 @@
 // of each native record still decides whether a particular log is admissible.
 import type {Harness} from './types.ts';
 
-export const verifiedVersions = {pi:'1.5.2', dsh:'0.2.2-rc.3', codex:'0.135.0', claude:'2.1.332'} as const;
+export const qoderVersion='1.2.5';
+export function qoderHostSupported(platform:string=process.platform,arch:string=process.arch):boolean {
+  return platform==='linux'||platform==='darwin'&&arch==='arm64';
+}
+export const verifiedVersions = {qoder:qoderVersion,pi:'1.5.2', dsh:'0.2.2-rc.3', codex:'0.135.0', claude:'2.1.332'} as const;
 
 export function versionTier(harness:Harness, version:unknown) {
   if(!Object.hasOwn(verifiedVersions,harness))return 'unsupported';
   const baseline=verifiedVersions[harness as keyof typeof verifiedVersions];
+  if(harness==='qoder')return version===baseline?'compatible-structural':'unsupported';
   if (version===baseline) return 'verified-exact';
   if (typeof version!=='string') return 'unsupported';
   // The producer version is a label, not the on-disk schema version.

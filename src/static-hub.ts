@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {chmodSync, closeSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, dirname, join, resolve} from 'node:path';
-import {createBundle, unbundle} from './bundle.ts';
+import {createBundle, unbundle, type BundleAdmission} from './bundle.ts';
 import {assertDistributionRef} from './distribution.ts';
 import {hashFile} from './file-stream.ts';
 import {defaultObjectBytes} from './registry-wire.ts';
@@ -132,7 +132,7 @@ async function get(url: URL) {
   return (await getResponse(url)).body!;
 }
 
-export async function pullHub(store: Store, address: string, ref?: string, expected?: string|null) {
+export async function pullHub(store: Store, address: string, ref?: string, expected?: string|null, admit?: BundleAdmission) {
   progress('download');
   const url = new URL(address);
   if (!['https:','http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash)
@@ -164,7 +164,7 @@ export async function pullHub(store: Store, address: string, ref?: string, expec
       } finally { closeSync(fd); }
       if (declared !== null && bytes !== limit) throw new Error('Static Hub bundle digest or length mismatch');
       const digest = hash.digest('hex');
-      const received = await unbundle(store,file,{ref:target,expected:previous});
+      const received = await unbundle(store,file,{ref:target,expected:previous,admit});
       return {...received,ref:target,archiveSha256:digest,downloadBytes:bytes};
     } finally { rmSync(temp,{recursive:true,force:true}); }
   }
@@ -199,7 +199,7 @@ export async function pullHub(store: Store, address: string, ref?: string, expec
       }
     } finally { closeSync(fd); }
     if (bytes !== descriptor.bytes || hash.digest('hex') !== descriptor.sha256) throw new Error('Static Hub bundle digest or length mismatch');
-    const received = await unbundle(store,file,{ref:target,expected:previous,expectedImage:descriptor.image});
+    const received = await unbundle(store,file,{ref:target,expected:previous,expectedImage:descriptor.image,admit});
     return {...received,ref:target,archiveSha256:descriptor.sha256,downloadBytes:bytes};
   } finally { rmSync(temp,{recursive:true,force:true}); }
 }

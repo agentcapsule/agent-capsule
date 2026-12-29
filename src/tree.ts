@@ -2,8 +2,8 @@ import {applyDirectoryMode,createPortableSymlink,linkSpelling,physicalBytes} fro
 import { createHash } from 'node:crypto';
 import {progress,progressTick} from './progress.ts';
 import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, posix, join, relative, resolve } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, posix, join, relative, resolve, sep } from 'node:path';
 import {assertName,canonical} from './object-format.ts';
 import type {Store} from './store.ts';
 import { assertContainedLink, containedLink, portableLinkTarget, inside, relocateText, scrubJson, scrubText } from './paths.ts';
@@ -336,8 +336,95 @@ export function snapshotGit(store: Store, workspace: string, report: TreeReport,
   return overlay(shared, local, '');
 }
 
-export function restoreTree(store: Store, treeId: string, root: string, mappings: [string, string][] = [], deferredModes?: [string,number][],
-  options:{sourceOS?:string;relocateFile?:(path:string)=>boolean}={}): void {
+export function probeNames<T>(parent:string,inspect:(directory:string)=>T):T {
+  const probe=mkdtempSync(join(parent,'.capsule-names-'));
+  try{return inspect(probe);}
+  catch(error){
+    if((error as NodeJS.ErrnoException).code==='EEXIST')throw new Error('Archive names collide on the receiving filesystem.');
+    throw error;
+  }finally{rmSync(probe,{recursive:true,force:true});}
+}
+
+export function assertTreeNamesFit(store:Pick<Store,'json'>,tree:string,parent:string){
+  probeNames(parent,probe=>{
+    const links:{path:string;target:string}[]=[];
+    function visit(id:string,directory:string){
+      for(const entry of store.json<TreeNode>(id).entries){
+        assertName(entry.name);
+        const path=join(directory,entry.name);
+        if(entry.kind==='tree'){
+          mkdirSync(path,{mode:0o700});
+          visit(entry.id!,path);
+        }else if(entry.kind==='link'){
+          if(!entry.target||!inside(probe,resolve(directory,entry.target)))throw new Error('Symbolic link escapes destination');
+          links.push({path,target:entry.target});
+        }else writeFileSync(path,'',{flag:'wx',mode:0o600});
+      }
+    }
+    visit(tree,probe);
+    for(const {path,target} of links)createPortableSymlink(target,path);
+    for(const {path,target} of links)assertContainedLink(probe,path,target);
+  });
+}
+
+export function matchingProjectName(parent:string,name:string,spellings:readonly string[]):string|undefined {
+  if(spellings.includes(name))return name;
+  if(!spellings.length)return;
+  return probeNames(parent,probe=>{
+    mkdirSync(join(probe,name),{mode:0o700});
+    return spellings.find(spelling=>lstatSync(join(probe,spelling),{throwIfNoEntry:false}));
+  });
+}
+
+function projectEntryName(directory:string,name:string,names:ReadonlySet<string>):string|undefined {
+  if(names.has(name))return name;
+  const entry=lstatSync(join(directory,name),{bigint:true,throwIfNoEntry:false});
+  if(!entry)return;
+  const aliases=[...names].filter(candidate=>{
+    const state=lstatSync(join(directory,candidate),{bigint:true,throwIfNoEntry:false});
+    return state&&state.dev===entry.dev&&state.ino===entry.ino;
+  });
+  const actual=aliases.length===1?aliases[0]:matchingProjectName(directory,name,aliases);
+  if(actual===undefined)throw new Error('Cannot resolve the receiving filename unambiguously.');
+  return actual;
+}
+
+export function assertProjectNamesFit(project:string,paths:Iterable<string>){
+  const root=realpathSync(project),groups=new Map<string,Set<string>>();
+  for(const path of paths){
+    let parent=root;
+    for(const name of path.split(sep)){
+      assertName(name);
+      let names=groups.get(parent);
+      if(!names)groups.set(parent,names=new Set());
+      names.add(name);
+      parent=join(parent,name);
+    }
+  }
+  for(const [directory,names] of groups){
+    if(names.size<2)continue;
+    let parent=directory,state=lstatSync(parent,{throwIfNoEntry:false});
+    while(!state){parent=dirname(parent);state=lstatSync(parent,{throwIfNoEntry:false});}
+    if(!state.isDirectory()||!inside(root,realpathSync(parent)))throw new Error('Receiving project path must be a directory.');
+    if(parent===directory){
+      const existing=new Set(readdirSync(directory)),matched=new Set<string>();
+      if([...names].every(name=>existing.has(name)))continue;
+      for(const name of names){
+        const actual=projectEntryName(directory,name,existing);
+        if(actual===undefined)continue;
+        if(matched.has(actual))throw new Error('Archive names collide on the receiving filesystem.');
+        matched.add(actual);
+      }
+      if(matched.size===names.size)continue;
+    }
+    probeNames(parent,probe=>{
+      for(const name of names)writeFileSync(join(probe,name),'',{flag:'wx',mode:0o600});
+    });
+  }
+}
+
+export function restoreTree(store: Pick<Store,'json'|'objectPath'>, treeId: string, root: string, mappings: [string, string][] = [], deferredModes?: [string,number][],
+  options:{sourceOS?:string;relocateFile?:(path:string)=>boolean;omit?:(path:string)=>boolean}={}): void {
   // Windows mode bits carry a read-only flag, but no POSIX access policy.
   // Use private, traversable directories and never infer executable files.
   const fromWindows=options.sourceOS==='win32' && process.platform!=='win32';
@@ -356,6 +443,7 @@ export function restoreTree(store: Store, treeId: string, root: string, mappings
       assertName(entry.name);
       const path = join(directory, entry.name);
       if (!inside(root, path)) throw new Error('Tree path escapes destination');
+      if (options.omit?.(linkSpelling(relative(root,path)))) continue;
       if (entry.kind === 'tree') visit(entry.id!, path);
       else if (entry.kind === 'link') {
         if (!entry.target || !inside(root, resolve(dirname(path), entry.target))) throw new Error('Symbolic link escapes destination');

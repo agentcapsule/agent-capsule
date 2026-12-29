@@ -44,6 +44,7 @@
     "skills/codex/recall/README.md",
     "skills/claude/SKILL.md",
     "skills/claude/recall/README.md",
+    "skills/qoder/SKILL.md",
     "skills/antigravity/SKILL.md",
     "skills/antigravity/recall/README.md",
     "integrations/dsh/cordis.patch.yml",

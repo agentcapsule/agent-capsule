@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
 import {createServer} from 'node:http';
-import {createReadStream,existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
+import {createReadStream,existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,readlinkSync,realpathSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {execFile} from 'node:child_process';
@@ -8,6 +8,10 @@ import {promisify} from 'node:util';
 import {buildStarterImages} from '../scripts/build-starter-hub.ts';
 import {buildHub,pullHub} from '../src/static-hub.ts';
 import {Store} from '../src/store.ts';
+import {createBundle} from '../src/bundle.ts';
+import {save} from '../src/image.ts';
+import {writeJsonRows} from '../src/session-io.ts';
+import {qoderFixtureId,sourceNative} from './regression-corpus/RC-002-codex-ambient-xml-and-file-mentions/fixture.ts';
 import {auditShare} from '../src/share-audit.ts';
 import {workflows} from '../examples/starter-agents/workflows.ts';
 
@@ -86,6 +90,32 @@ test('shipped starters reproduce and attach through a read-only static origin on
     }
   }finally{if(origin)await origin.close();rmSync(root,{recursive:true,force:true});}
 },120000);
+
+if(process.platform==='linux'||(process.platform==='darwin'&&process.arch==='arm64'))test('Qoder static clone refuses an occupied destination before importing',async()=>{
+  const root=scratch(),workspace=join(root,'source'),hub=join(root,'hub');
+  let origin:Awaited<ReturnType<typeof serve>>|undefined;
+  try{
+    mkdirSync(workspace);mkdirSync(hub);
+    const sender=new Store(join(root,'sender')),receiver=new Store(join(root,'receiver'));
+    const session=join(root,qoderFixtureId+'.jsonl');writeJsonRows(session,sourceNative('qoder',workspace));
+    const {image}=save(sender,{harness:'qoder',session,workspace,workspaceMode:'none'});
+    await createBundle(sender,image,join(hub,'session.capsule'));
+    origin=await serve(root);
+    const command=(...args:string[])=>run(process.execPath,[cli,'clone',origin!.url+'session.capsule','--store',receiver.root,'--ref','review','--json',...args],
+      {cwd:root,env:{PATH:process.env.PATH,HOME:root,TMPDIR:root}});
+    const reserved=join(root,'reserved'),missing=join(root,'absent');symlinkSync(missing,reserved);
+    for(const target of [[],['--to','qoder']]){
+      await expect(command('--into',reserved,...target)).rejects.toThrow('Destination already exists');
+      expect(readlinkSync(reserved)).toBe(missing);
+      expect(receiver.readRef('review')).toBeNull();
+      expect(existsSync(join(receiver.root,'objects'))).toBe(false);
+    }
+    const {stdout}=await command('--into',join(root,'fresh'));
+    const restored=JSON.parse(stdout).restored;
+    expect(restored).toMatchObject({image,harness:'qoder'});
+    expect(receiver.readRef('review')).toBe(image);
+  }finally{if(origin)await origin.close();rmSync(root,{recursive:true,force:true});}
+},30000);
 
 test('a rejected publication, wrong advertised image and damaged transport leave old refs intact',async()=>{
   const root=scratch(),store=new Store(join(root,'source')),receiver=new Store(join(root,'receiver'));

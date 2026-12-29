@@ -4,6 +4,7 @@ import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {capsuleHome} from './capsule-paths.ts';
 import {hostLocation} from './host-locations.ts';
+import {qoderHostSupported} from './harness-compatibility.ts';
 import {read,registration,type Registration} from './integration-files.ts';
 import {harnessCatalog,harnessHome,type Harness} from './harnesses/catalog.ts';
 import {hostIntegrations,installableHarnesses} from './harnesses/install-registry.ts';
@@ -25,13 +26,14 @@ export function refreshInstalledSkills(){
   const command=launcher(),userHome=process.env.HOME || homedir();
   const files=installableHarnesses.flatMap(id=>{
     const integration:HostIntegration=hostIntegrations[id];
-    return integration.kind==='skill'
+    return integration.kind==='skill' && (id!=='qoder'||qoderHostSupported())
       ? integration.files({state:harnessHome(id),userHome,launcher:command}):[];
   });
   return setupCapsuleSkills(files,'refresh').installed.length;
 }
 
 export function setupCapsule(options:SetupOptions={}){
+  if(options.qoder && !qoderHostSupported())throw new Error('Qoder CLI /cap setup requires Linux or Apple Silicon macOS.');
   const command=launcher();
   const userHome=process.env.HOME || homedir();
   const defaults=!options.dshProfile && installableHarnesses.every(id=>!options[hostIntegrations[id].option]);
@@ -42,9 +44,8 @@ export function setupCapsule(options:SetupOptions={}){
   const configurations=installableHarnesses.map(id=>{
     const integration:HostIntegration=hostIntegrations[id];
     const {detected,state}=hostLocation(id);
-    const selected=options[hostIntegrations[id].option] ||
-      options.skills && integration.kind==='skill' && detected ||
-      defaults && (integration.defaultMode==='always' || detected);
+    const selected=options[hostIntegrations[id].option] || integration.defaultMode!=='explicit' &&
+      (options.skills && integration.kind==='skill' && detected || defaults && (integration.defaultMode==='always' || detected));
     const files=selected && integration.kind==='skill' ? integration.files({userHome,state,launcher:command}):[];
     return {id,integration,state,selected,files};
   });
@@ -78,7 +79,7 @@ export function integrationsCurrent(result:ReturnType<typeof setupCapsule>){
 export function setupText(result:ReturnType<typeof setupCapsule>,view:Display={}){
   const lines:string[]=[],rows:Pair[]=[],actions:string[]=[];
   const t=theme(view.color);
-  const addAction=(key:'dshDesktop'|'dshWeb'|'pi'|Harness,label:string,item:Registration)=>{
+  const addAction=(key:'dshDesktop'|'dshWeb'|'pi'|keyof typeof hostIntegrations,label:string,item:Registration)=>{
     if(item.disabled || (item.status!=='locked' && !(item.status==='skipped' && item.reason)))return;
     if(key==='dshDesktop'){
       actions.push(item.status==='locked'
@@ -91,13 +92,13 @@ export function setupText(result:ReturnType<typeof setupCapsule>,view:Display={}
         ? '→ Pi: Wait for the settings lock to clear and rerun "cap setup --pi" (or run "pi install npm:agent-capsule").'
         : '→ Pi: Follow the hint above and rerun "cap setup --pi".');
     }else{
-      const flag=key==='codex'||key==='claude'?'--skills':'--'+key;
+      const flag=key==='qoder'?'qoder':key==='codex'||key==='claude'?'--skills':'--'+key;
       actions.push(`→ ${label}: Follow the hint above and rerun "cap setup ${flag}".`);
     }
   };
   for(const id of installableHarnesses){
     const config=hostIntegrations[id],name=harnessCatalog[id].displayName;
-    const report=(key:'dshDesktop'|'dshWeb'|Harness,label:string,item:Registration)=>{
+    const report=(key:'dshDesktop'|'dshWeb'|keyof typeof hostIntegrations,label:string,item:Registration)=>{
       if(item.status==='skipped' && !item.reason)return;
       addAction(key,label,item);
       const hint=item.reason ?? (config.kind==='skill'||item.restartRequired?config.setupHint:'');
@@ -127,6 +128,7 @@ export function integrationStatus(dshProbe?:DshVersionProbe){
     const configuration:HostIntegration=hostIntegrations[id];
     if(configuration.kind==='none')continue;
     statuses[hostIntegrations[id].healthField]=safe(()=>{
+      if(id==='qoder' && !qoderHostSupported())return false;
       const {state}=hostLocation(id);
       if(configuration.kind==='plugin')return configuration.healthy(state);
       const files=configuration.files({state,userHome,launcher:path});

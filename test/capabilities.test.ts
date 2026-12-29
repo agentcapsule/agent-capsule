@@ -47,6 +47,14 @@ test('capability checker rejects evidence changes and expanded route/platform cl
   expect(()=>validateMatrix(version)).toThrow('measured source revisions');
 });
 
+test('Qoder receiver support is not a historical benchmark result',()=>{
+  for(const side of ['from','to']){
+    const matrix=source();
+    matrix.nativeCodingRoutes[0][side]='qoder';
+    expect(()=>validateMatrix(matrix)).toThrow('unmeasured historical native coding route');
+  }
+});
+
 test('workspace customization discovery cannot promote an Antigravity native session import',()=>{
   const matrix=source();matrix.antigravityWorkspaceAttach.nativeSessionImport=true;
   expect(()=>validateMatrix(matrix)).toThrow('Workspace customization');

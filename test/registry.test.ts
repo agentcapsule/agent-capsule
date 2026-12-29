@@ -1,13 +1,15 @@
 import {afterEach,expect,test} from 'bun:test';
-import {existsSync,mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdtempSync,mkdirSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {registryEfficiency,registryFaults} from '../benchmark/probes/registry-case.ts';
-import {pushRegistry,serveRegistry} from '../src/registry.ts';
+import {pullRegistry,pushRegistry,serveRegistry} from '../src/registry.ts';
 import {receiveObject} from '../src/registry-wire.ts';
 import {Store} from '../src/store.ts';
-import {saveCaptureRecords} from '../src/image.ts';
+import {save,saveCaptureRecords,saveCollection} from '../src/image.ts';
+import {writeJsonRows} from '../src/session-io.ts';
+import {qoderFixtureId,sourceNative} from './regression-corpus/RC-002-codex-ambient-xml-and-file-mentions/fixture.ts';
 
 const roots:string[]=[];
 function fixture() {
@@ -95,6 +97,37 @@ test('anonymous registry binds locally and grants read access only',async()=>{
 
 const cliRuntimes = [[process.execPath, '--no-env-file', resolve(import.meta.dir,'../src/cli.ts')]];
 if (process.env.AGENT_GO_NODE24) cliRuntimes.push([process.env.AGENT_GO_NODE24, resolve(import.meta.dir,'../lib/cli.js')]);
+if(process.platform==='linux'||(process.platform==='darwin'&&process.arch==='arm64'))test('Qoder registry clone refuses incompatible images and collections before changing the receiver',async()=>{
+  const root=fixture(),workspace=join(root,'source');mkdirSync(workspace);
+  const remote=new Store(join(root,'remote')),receiver=new Store(join(root,'receiver'));
+  const members=[qoderFixtureId,'00000000-0000-4000-8000-000000000009'].map((sessionId,index)=>{
+    const session=join(root,sessionId+'.jsonl');
+    writeJsonRows(session,sourceNative('qoder',workspace).map(row=>({...row,sessionId})));
+    return {options:{harness:'qoder' as const,session,workspace,workspaceMode:'all' as const},title:`Session ${index+1}`,updatedAtMs:index};
+  });
+  const {image}=save(remote,members[0].options);
+  const foreign=remote.putJson({...remote.image(image),platform:{os:process.platform==='linux'?'darwin':'linux',arch:'arm64'}});
+  const collection=saveCollection(remote,members).image;
+  for(const [ref,id] of [['same-platform',image],['foreign',foreign],['collection',collection]])remote.publish(ref,id,null);
+  const server=serveRegistry(remote,{port:0});
+  try{
+    await server.ready;
+    await pullRegistry(receiver,image,server.url,'work');
+    const objects=()=>readdirSync(join(receiver.root,'objects'),{recursive:true}).sort();
+    const before=objects(),into=join(root,'rejected');
+    for(const [source,reason] of [[foreign,/requires an admitted .* image/],[collection,/require a single image/]] as const){
+      const child=Bun.spawn([...cliRuntimes.at(-1)!,'clone',source,'--store',receiver.root,'--from',server.url,'--into',into,'--ref','work','--json'],
+        {cwd:root,stdout:'pipe',stderr:'pipe'});
+      const [,error,code]=await Promise.all([new Response(child.stdout).text(),new Response(child.stderr).text(),child.exited]);
+      expect(code).toBe(1);expect(error).toMatch(reason);
+      expect(receiver.readRef('work')).toBe(image);expect(objects()).toEqual(before);
+      expect(existsSync(into)).toBe(false);
+    }
+    expect((await pullRegistry(receiver,foreign,server.url,'transport-only')).image).toBe(foreign);
+    expect(receiver.readRef('transport-only')).toBe(foreign);
+  }finally{await server.stop();}
+},30000);
+
 for (const cli of cliRuntimes) test('CLI serve, push, pull and clone via '+(cli.length===2?'installed Node entry':'Bun source entry'),async()=>{
   const root=fixture();
   const workspace=join(root,'source');

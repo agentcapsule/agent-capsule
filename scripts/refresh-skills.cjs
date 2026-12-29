@@ -8,7 +8,7 @@ async function refreshSkills() {
     if (updated) console.log('Refreshed ' + updated + ' Capsule skill files. Open a new chat to load them.');
   } catch {
     // A busy or read-only profile must not break an otherwise usable upgrade.
-    console.warn('Could not refresh Capsule skills. Check cap doctor and rerun cap setup --skills or cap setup --antigravity.');
+    console.warn('Could not refresh Capsule skills. Check cap doctor and rerun setup for the affected skill: cap setup --skills, cap setup --antigravity, or cap setup qoder on Linux or Apple Silicon macOS.');
   }
 }
 
