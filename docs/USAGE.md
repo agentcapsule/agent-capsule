@@ -33,6 +33,7 @@ Check your current channel with `cap update --check` and confirm with `cap updat
 **In Agent**, ask “Use cap to collect chats on this computer.” The reply lists the clients, conversations and local office accounts included. Then try a follow-up.
 
 - “Why did we choose that caching strategy? Show me the original discussion.”
+- “How many chats were active in March? Group their titles by topic.”
 - “Have we seen this timeout in another project? How did we fix it?”
 - “Walk me through the changes to sign-in over the last two weeks. What’s still undecided?”
 - “Find last week’s debugging session about retries. I’d like to pick up where I left off in that project.”
@@ -44,6 +45,8 @@ cap recall --local
 cap history "cache" --role user
 cap history --session SESSION_ID
 ```
+
+**Browse by month** · `cap history --since 2026-03-01 --until 2026-04-01` lists chats with messages in March (UTC). It excludes April 1 and undated messages. Each result shows the chat title when available and a preview from March. With `--json`, pass `nextOffset` as `--offset` until it returns `null`. Count the items across all pages to get the number of chats. Each item's `count` is the number of messages that month.
 
 **What’s included** · Capsule checks Codex, Claude Code, Pi, DSH, Antigravity, WorkBuddy, QwenWork and DuMate Personal on this computer. It skips missing apps and includes all local office accounts by default. On a desktop, the result includes a [web collection link](#import-web-chats) valid for five minutes. Open it to include ChatGPT or Gemini. Your browser stays closed until you choose to use it.
 
@@ -135,6 +138,19 @@ cap audit ../lesson.capsule
 
 Without SSH, run `cap recall export -o chats.hcapsule` on the source computer. This includes local coding and office chats plus indexed web, Doubao and DuMate Enterprise imports. Add `--index` to refresh local history at the same time. Transfer the file and run `cap recall import chats.hcapsule` on the other computer. History archives are searchable. To resume in a client’s sidebar, [transfer the session](#change-computers).
 
+### Pi and Pi Roam history
+
+Classic Pi uses the last entry saved to disk to select the active branch. Run `cap recall --local --harness pi`, then find the main History ID with `cap history --harness pi`. Default search and annual totals use the active branch.
+
+- List other paths with `cap history --branches MAIN_ID` or search just those paths with `cap history "phrase" --branches MAIN_ID`. Use `cap history --session BRANCH_ID` to read a branch from its shared beginning.
+- If the active path has no visible text, find alternatives with `cap history --harness pi --include-internal`. **Pi History stores alternate branches in plaintext and includes them in exports and SSH collection.** Check earlier wording before sharing. [Branches and edits](session-formats/pi.md#offline-history)
+
+Select Pi Roam explicitly with `cap recall --local --harness pi-roam`. To collect it alongside other local coding or office clients, list them in one command, such as `cap recall --local --harness pi,pi-roam,codex --json`. Give the receipt's `directory` to the Recap skill as an existing snapshot. Each scan replaces `manifest.json`, so separate scans do not combine their lists.
+
+Choose a named instance with `CAPSULE_PI_ROAM_INSTANCE`. The read-only scan saves visible user and assistant text since the latest reset to plaintext Capsule History, including turns before compaction. Edits and omissions still apply. Search with `cap history --harness pi-roam` and find other verified paths with `cap history --branches MAIN_ID`. **Shared sessions may include several people. Offline history cannot verify which messages are yours.** Check the source before using those messages in a personal review.
+
+Default scans, `--harness all`, SSH and History exports skip Roam. Native handoff sends only active text and any current context summary. Earlier turns recovered by History and alternate paths stay local. Refreshing retires obsolete search entries, though older plaintext files may remain on disk. [Coverage and limits](session-formats/pi-roam.md#local-history)
+
 ## Import web chats
 
 **In Agent**, open the link in your local collection result or ask “Use cap to collect my ChatGPT and Gemini web chats.” Signed in only through Safari on your Mac? Try “Use Safari to collect just my Gemini chats from the past year.” Already have an official ZIP? Give your agent the file location and ask it to import the archive directly.
@@ -156,14 +172,25 @@ Both methods support `--web-range`. The default, `since`, collects all visible s
 
 When you select a site, Cap prefers your default browser if it is one of these four. Otherwise it looks for a compatible browser on this computer. If you open the link in Firefox or Safari, choose **Copy this link** and paste it into a supported browser on the same computer within five minutes.
 
-1. Keep the guide open. On first use, open the extensions address shown in the guide in another tab, enable developer mode and load the `extension` folder.
-2. Allow access to the selected sites and sign in if prompted. Leave the collection page and work window open until you see the result.
+For the first installation, keep the guide open and follow these steps.
 
-**Windows** · In Chrome, click **Show folder** in the guide and drag the highlighted folder onto the extensions page. In Edge, turn on **Developer mode**, choose **Load unpacked** and paste the copied folder path into the picker’s address bar.
+1. Click **Copy extensions address**. Paste it into the browser address bar in a new tab and press Enter.
+2. On the extensions page, turn on **Developer mode**.
+3. Return to the guide and choose one installation method.
+   - **Drag the folder**. Click **Show folder** and drag the entire `extension` folder from the file manager onto the extensions page. On macOS, Finder highlights it inside a hidden directory. If dragging doesn’t work, use the next method.
+   - **Copy the path**. Click **Copy folder path**. Return to the extensions page and click **Load unpacked**. Paste the path into the folder picker that opens.
+     - On Windows, paste into the picker’s address bar, press Enter and click **Select Folder**.
+     - On macOS, press Cmd + Shift + G, paste the path, press Return and confirm the `extension` folder.
+     - On Linux desktops, press Ctrl + L, paste the path, press Enter and confirm the `extension` folder.
 
-**macOS** hides `~/.capsule`. Click **Show folder** in the guide to highlight the extension folder in Finder. You can also press Cmd + Shift + G in the folder picker and paste the path.
+The guide continues automatically after installation. Allow access to the selected sites and sign in if prompted. Leave the collection page and work window open until you see the result.
 
-**Linux desktops** · Press Ctrl + L in the folder picker and paste the path.
+The extension saves batches to History in the background. If History is busy or a receipt is missing, it continues reading other chats and retries automatically. If Cap identifies an invalid chat, the others can still be saved. When a site requests a pause, the extension works on other sites first. If more than 15 seconds remain when it returns, the page shows when you can resume.
+
+**If any imports are unconfirmed**, save the `.capchat` files before closing the page. Keep them private because they contain unencrypted chats. Collect chats marked “Invalid chat format” again. For troubleshooting, share only the log, which contains counts, versions and status information.
+
+- **In Agent**, tell your local agent where you saved the files and ask it to import them into History, keeping changed versions.
+- **In a terminal**, open your downloads folder and run `cap recall import "capsule-chats-1.capchat" --on-conflict keep-both` with the actual filename. Cap skips identical records.
 
 #### Safari on a Mac
 
@@ -175,11 +202,13 @@ Specify `--safari` even when Safari is your default browser. No extension is nee
 
 #### Check results and transfer chats
 
+Browser collection keeps visible sidebar titles from ChatGPT and Gemini. Official ChatGPT exports can also supply titles. Gemini Takeout records individual activities without the original conversation names. To fill in missing titles on older imports, collect those chats again with the updated extension or Safari.
+
 Run `cap history --status` to check message counts and date coverage for each site. Once collection finishes, run `cap recall export --harness chatgpt,gemini -o web.hcapsule` to export both sites, including previously saved chats. Transfer the unencrypted file privately.
 
 SSH and headless servers receive no link. Collect web chats once on your main desktop and import a ZIP or `.hcapsule` on the server if needed.
 
-If a site rate-limits you, Capsule continues with other sites and retries up to twice per site. If the wait exceeds an hour or retries fail, repeat the same selection later or use an official ZIP.
+Capsule retries a rate-limited site up to twice. If chats remain unread, repeat the same selection after the indicated time or use an official ZIP.
 
 ### Import an official ZIP
 
