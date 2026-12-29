@@ -193,8 +193,11 @@ function project(entries:RecordValue[],mode:'capture'|'verify'|HistoryPath):Tran
       if(role==='assistant'){
         check((message.stopReason==='toolUse')===!!pending.size,'incomplete assistant response');
         answered=!pending.size && content.length>0;
-      }else check(content.length || history && visible.some(part=>part.type==='image'),'input has no portable text');
-      if(content.length){
+      }else check(content.length || mode!=='capture' && entry.kind==='pi.user' &&
+        visible.some(part=>part.type==='image'),'input has no portable text');
+      // An image can start a valid active turn. Keep its role for the
+      // boundary check only, never a blank History line or portable input.
+      if(content.length || mode==='verify' && role==='user'){
         if(!history)result.messages.push({role,content,...(summary?{capsuleCompactionContext:true}:{})});
         else if(!summary && (role==='user'||role==='assistant'))
           history.lines.push({entry:id(entry.id),index,role,content,time:message.timestamp});

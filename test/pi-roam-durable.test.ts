@@ -31,6 +31,19 @@ test('Durable selects the newest marker first and honors edits of dropped marker
   expect(()=>activeTranscript([prompt(2,'input'),{id:3,kind:'activity',edits:[{target:9,action:'omit'}]}])).toThrow('edit');
 });
 
+test('Roam History verifies image-only inputs without exporting media or relaxing native handoff',()=>{
+  const image={id:2,kind:'pi.user',model:[{role:'user',content:[{type:'image',data:'private-media'}]}]};
+  const rows=[image,answer(3,'image description'),prompt(4,'follow-up'),answer(5,'done')];
+  const history=historyPath(rows,new Set());
+  expect(history.partial).toBe(true);
+  expect(history.lines.map(line=>line.content[0].text)).toEqual(['image description','follow-up','done']);
+  expect(JSON.stringify(history)).not.toContain('private-media');
+  expect(()=>activeTranscript(rows)).toThrow('input has no portable text');
+  expect(()=>historyPath([image,{id:3,kind:'pi.assistant',model:[{role:'assistant',stopReason:'toolUse',
+    content:[{type:'toolCall',id:'pending',name:'read',arguments:{}}]}]}],new Set())).toThrow('incomplete history');
+  expect(()=>historyPath([prompt(2,'  '),answer(3,'done')],new Set())).toThrow('input has no portable text');
+});
+
 test('Roam exports only authored words and completed answers, with temporary workspace evidence',()=>{
   const sent={id:2,kind:'pi.harness.input',data:{author:{kind:'person'},chat:{messages:1},mentions:[{blocks:1}]},
     model:[{role:'user',content:['sender','digest','question','expansion'].map(text=>({type:'text',text}))}]};

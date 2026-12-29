@@ -357,6 +357,19 @@ test('an explicit omission of the final reply cannot leave that reply searchable
   expect(()=>readMain(worker.path,true)).toThrow('incomplete');
 });
 
+test('an active Roam image-only turn keeps its completed reply searchable without indexing the image',async()=>{
+  const {home,pis,worker}=fixture(),state=join(home,'.capsule');
+  worker.append(20,10,{kind:'pi.user',model:[{role:'user',content:[{type:'image',data:'private-media'}]}]});
+  worker.append(21,10,worker.answer('image description'));
+  const receipt=await collectHistory([],state,roamHistorySource({HOME:home,CAPSULE_PI_ROAM_HOME:pis}));
+  expect(receipt.status).toBe('partial');
+  expect(receipt.sources[0].clients['pi-roam']).toMatchObject({sessions:1,messages:6,skipped:0});
+  const [hit]=searchHistory(['image description'],{},state).items;
+  expect(hit.gaps).toContain('visible-only');
+  expect(readFileSync(join(receipt.directory,hit.path),'utf8')).not.toContain('private-media');
+  expect(()=>readMain(worker.path,true)).toThrow('input has no portable text');
+});
+
 test('a broken alternate never publishes a prefix and old media does not prevent text recovery',async()=>{
   const {home,pis,worker}=fixture(),state=join(home,'.capsule');
   worker.append(4,1,{kind:'pi.user',model:[{role:'user',content:[{type:'image',data:'private-media'}]}]});
