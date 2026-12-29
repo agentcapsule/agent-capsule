@@ -52,6 +52,8 @@ Codex、Claude Code、DSH 和 Pi 支持双向迁移。Antigravity 能导出会�
 - **[检索过去的聊天](docs/USAGE.zh-CN.md#跨设备检索)**。用 `cap recall --local` 汇总本机聊天，再用 `cap history "缓存"` 搜索。[收集 ChatGPT 和 Gemini](docs/USAGE.zh-CN.md#导入网页聊天) · [办公助手](docs/OFFICE-RECAP.md)。本机历史以明文保存，导出的 `.hcapsule` 文件未加密。
 - **[分享解决方案](docs/USAGE.zh-CN.md#分享解决方案)**。选几轮问答，去掉项目文件，审计后再人工检查对话里有没有私人信息。
 
+**Qoder CLI。** 在Linux或Apple Silicon macOS上，需要支持Qoder的Capsule版本和Qoder CLI 1.2.5。单独运行`cap setup qoder`启用`/cap`。`cap load IMAGE --to qoder`默认将兼容的同系统归档恢复到隔离配置；仅对可信本地归档使用`--qoder-profile current`，Mac还要求归档为arm64。[Qoder会话格式与限制](docs/session-formats/qodercli.md)。
+
 ### 年度汇总
 
 新开一个对话，试着这样问 Agent。

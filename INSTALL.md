@@ -91,6 +91,8 @@ If the DSH skill has not loaded yet and the host shell has Node.js 22+, check th
   4. If Workspace Write blocks the command, explain what will change and request one-time approval for the same command. Stop if declined. Leave npm script permissions unchanged. If no host shell is available, provide the command for the same Web host, user and DSH home.
   5. Report `dshWeb.status`, `integrations.dshWebPlugin` and the verified plugin version. Only claim a shared launcher when `integrations.launcherPath` is true. Verify with `/cap sessions` in a new chat. If the plugin fails to load with a missing `canonicalHeader`, check its own version.
 
+- **Running in Qoder CLI?** Follow **Steps 1–3** for the Capsule CLI. If the user requests the Skill, check that this Capsule build lists `cap setup qoder` in `cap setup --help`. On Linux or Apple Silicon macOS with Qoder CLI 1.2.5, run `cap setup qoder --json` separately and restart Qoder CLI. If the command is not listed, report that this build does not provide the Skill. Use **Steps 4–5** to verify and report setup. If active save or move cannot verify the dispatch, finish the turn and save from the terminal. See the [same-OS restore contract](docs/session-formats/qodercli.md#isolated-restore).
+
 - **Running in Codex, Claude Code, Pi, Antigravity, or a terminal?**
   Follow **Steps 1–5** below for initial installation. For installed copies, follow **Updating Capsule** below. For a standalone Pi plugin, `/cap update` gives the exact package and scope. Preserve resource filters and run `/reload`.
 
@@ -171,6 +173,8 @@ cap setup --json
 - Registers `agent-capsule` in **Pi** (`~/.pi/agent/settings.json`) whenever Pi is present on disk—even if `pi` isn’t on `PATH`.
 - Installs `~/.gemini/config/skills/cap/SKILL.md` when **Antigravity** is detected (shared by Desktop and CLI; start a new chat or run `/skills reload` to pick up `/cap`).
 
+**Qoder CLI is opt-in.** Neither plain `cap setup` nor `cap setup --skills` installs this Skill. Follow the [Qoder CLI route](#route-by-host) for Linux and Apple Silicon macOS setup.
+
 **If a profile reports `"status": "locked"`:**
 - `dshDesktop.status === "locked"` means DeepSeek Harness Desktop is open or installing a plugin. Leave the lock alone. Wait for active installs to finish. Use the [DSH plugin manager](#manage-the-current-dsh-plugin) inside Desktop or quit Desktop and rerun `cap setup --dsh-desktop`.
 - `pi.status === "locked"` means Pi’s settings file is busy; wait a second and rerun `cap setup --pi --json`.
@@ -188,6 +192,7 @@ Check that the JSON output shows:
 - `integrations.dshDesktopPlugin` and `integrations.dshWebPlugin` set to `true` for the profiles where Capsule is enabled
 - `integrations.piExtension: true` (when the Pi extension is enabled)
 - `integrations.antigravitySkill: true` (when Antigravity was configured)
+- `integrations.qoderSkill: true` verifies the managed Qoder Skill file after explicit setup. It does not verify that Qoder CLI is installed or that a native session can resume. Check the CLI version separately.
 
 Runtime command logs rotate under `~/.capsule/logs/` (home paths are folded to `~`, and recognized secrets and chat bodies are filtered). When filing a bug report, run `cap doctor --report` (alias `--log`, optionally `-n <count>`) to print environment diagnostics alongside recent log entries.
 
@@ -195,8 +200,8 @@ Runtime command logs rotate under `~/.capsule/logs/` (home paths are folded to `
 
 If the user requested a history search, briefly report setup results and [continue the search](#search-history-after-setup). For installation alone, give a concise summary.
 1. **CLI & Store:** Confirm `agent-capsule` (`cap` / `capsule`) is installed and `store.valid` passed. If you fell back to `NPM_CONFIG_PREFIX="$HOME/.local"`, show the `export PATH="$HOME/.local/bin:$PATH"` line for their shell profile (in-chat skills already point directly to `~/.capsule/bin/cap`).
-2. **Connected Clients:** List each configured client and its trigger (`$cap` in Codex, `/cap` in DeepSeek Harness, Pi, Claude Code, and Antigravity), plus any skipped or `"locked"` items and how to finish them.
-3. **Reload / New Chat:** Remind the user that **Codex, Claude Code, and Antigravity require opening a new chat** for newly installed Skills to appear, while **DSH Desktop and Pi** require a one-time restart (or `/reload` in Pi) when `restartRequired` is `true`.
+2. **Connected Clients:** List each configured client and its trigger (`$cap` in Codex, `/cap` in DeepSeek Harness, Pi, Claude Code, Antigravity, and explicitly configured Qoder CLI), plus any skipped or `"locked"` items and how to finish them.
+3. **Reload / New Chat:** Remind the user that **Codex, Claude Code, and Antigravity require opening a new chat** for newly installed Skills to appear, while **DSH Desktop and Pi** require a one-time restart (or `/reload` in Pi) when `restartRequired` is `true`. Restart **Qoder CLI** after enabling its Skill.
 4. **First prompts to try.** In the user’s language, offer two ready-to-try examples covering both core workflows—never collect or capture during installation:
    - **Save or hand off a coding session:** e.g. “用 cap 把当前对话存到桌面 / 转去 DeepSeek Harness” (“Use cap to save this conversation to Desktop or move it to DeepSeek Harness”; `$cap` also works in Codex) for Codex, Claude Code and Antigravity, or `/cap sessions` and `/cap move --to <client>` in Pi and DSH.
    - **Collect and review chat history** in Codex, Claude Code, Antigravity, Pi or DSH. Try “用 cap 汇总我所有机器上的聊天记录，方便我回顾” (“Use cap to collect my chat history across machines so I can look back on it”). In Pi and DSH, send natural language requests without a leading `/cap`. Native commands are optional. Use `/cap recall` to choose machines or `/cap recall export --index` for a local `.hcapsule` file and searchable copy.
@@ -207,7 +212,7 @@ Run `cap --version` (`cap -v`) to print the local version (`--json` exposes the 
 
 Interactive CLI runs check npm in the background at most once every 24 hours per channel (`latest` for stable, `next` for prereleases), caching results under `~/.capsule/update-check/`. Newer releases appear on stderr after a successful command; `--json`, non-TTY streams, `CI`, `CAPSULE_NO_UPDATE_CHECK=1`, `CAPSULE_OFFLINE=1` (`npm_config_offline=true`), and offline hosts suppress checks and notices. Hints follow the active installation source (see [Updating Capsule](#updating-capsule)).
 
-Global npm upgrades and linked checkout builds refresh Skills and command aliases managed by that installation (skipping manually edited, deleted, or redirected files; set `CAPSULE_AUTO_REFRESH_SKILLS=0` to disable). Run `cap setup --skills` (or `--antigravity`) if skills need re-syncing, and open a new chat to load updates.
+Global npm upgrades and linked checkout builds refresh Skills and command aliases managed by that installation (skipping manually edited, deleted, or redirected files; set `CAPSULE_AUTO_REFRESH_SKILLS=0` to disable). Run `cap setup --skills` (or `--antigravity`) if those skills need re-syncing, and open a new chat to load updates. For the opt-in Qoder Skill, use `cap setup qoder` and restart Qoder CLI.
 
 `cap update` automatically syncs enabled DSH and Pi plugins. Run `cap setup` separately after a manual npm upgrade. If Pi was open during the upgrade, run `/reload` in Pi or restart it to load the new extension, even when setup reports `already-installed`. Check `pi.restartRequired` in JSON output. Setup upgrades older enabled plugins, leaves current/newer or disabled plugins alone, and asks you to quit Desktop if its profile is `locked`. Never remove a profile lock by hand.
 
