@@ -3,14 +3,15 @@ import {listMain,readRoamHistory} from '../harnesses/pi-roam/source.ts';
 import type {HistoryPath} from '../harnesses/pi-roam/durable.ts';
 import {roamTarget} from '../harnesses/pi-roam/target.ts';
 import {SessionChangedError} from '../session-io.ts';
-import type {Source} from './collect.ts';
+import {collectHistory,type Source} from './collect.ts';
+import type {collectionSelection} from './harness-scope.ts';
 import type {SourceResult} from './read.ts';
 import {digest,projectLabel,Transcript} from './messages.ts';
-import {officeSource} from './office/local.ts';
 
 // Explicit profile scans never participate in default collection or SSH.
-export function localHistorySource(choice:Parameters<typeof officeSource>[0]|'pi-roam'):Source{
-  return choice==='pi-roam'?roamHistorySource():officeSource(choice);
+export function collectLocalRoam(selection:ReturnType<typeof collectionSelection>,workspace=process.cwd()){
+  if(!selection.roam)throw new Error('Select Pi Roam explicitly for a local scan.');
+  return collectHistory([],undefined,roamHistorySource(),workspace,selection.native,undefined,selection.office);
 }
 
 export function roamHistorySource(env=process.env):Source{

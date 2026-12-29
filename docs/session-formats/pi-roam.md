@@ -76,6 +76,10 @@ cap history "phrase" --branches MAIN_ID
 cap history --session BRANCH_ID
 ```
 
+For one local snapshot spanning multiple clients, run `cap recall --local --harness pi,pi-roam,codex --json`. Named local office clients can join the same scan. The receipt's `directory` contains one History v1 manifest and its session files. Only the current scan contributes to the manifest. Previous results marked `retained` in search stay outside it. An unavailable Roam worker can leave the scan partial while the other selected clients refresh.
+
+Shared conversations can have several human authors. The offline reader preserves the user and assistant roles without identifying the account holder. When Roam text is searchable, the receipt and manifest include an attribution warning. Review the selected source before using the snapshot for a personal Recap.
+
 The explicit scan reads the original server and Worker stores without starting a plugin, creating a conversation or submitting anything. It stores plaintext in Capsule History. The main path includes authored text still present before compaction, back to the latest reset. Each retained turn appears once. The last edit to each target wins even if a later compaction dropped the edit from model context. An explicit omission can leave a question without a reply. Summaries, tools, tasks, media, thinking and sender metadata stay out. Registration times on Capsule imports do not count toward annual totals.
 
 Only idle, unarchived, non-subagent conversations from the same agent are candidates. A fork must share the Durable root, have a verified parent chain and pass the Worker checks in the same snapshot. A registered ancestor with an independent continuation can also qualify. A branch that predates the main reset or would reveal an older copy of an edited turn cannot restore that text. Default searches and annual totals exclude alternate paths. Use `--include-internal --harness pi-roam` to find them across sessions.

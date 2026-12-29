@@ -1,19 +1,18 @@
 import {expect,test} from 'bun:test';
 import {spawnSync} from 'node:child_process';
-import {existsSync,readFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {fixture} from './pi-roam-fixture.ts';
 import {marker} from '../integrations/pi-roam/history.ts';
 import {readMain} from '../src/harnesses/pi-roam/source.ts';
-import {collectHistory} from '../src/history/collect.ts';
+import {collectHistory,type Entry} from '../src/history/collect.ts';
 import {collectionSelection,harnessScope} from '../src/history/harness-scope.ts';
 import {roamHistorySource} from '../src/history/local.ts';
 import {digest} from '../src/history/messages.ts';
 import {searchHistory,searchText} from '../src/history/search.ts';
 import {historyStatus} from '../src/history/status.ts';
 
-test('Pi Roam is a local opt-in and cannot expand automatic, archive or remote reads',()=>{
-  const {root,home,pis,project,worker,server}=fixture();
+function localCli({root,home,pis,project}:ReturnType<typeof fixture>){
   const state=join(home,'.capsule');
   const env={HOME:home,USERPROFILE:home,CAPSULE_HOME:state,CAPSULE_PI_ROAM_HOME:pis,
     CAPSULE_NO_UPDATE_CHECK:'1',PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,TEMP:root,TMP:root,TMPDIR:root};
@@ -23,8 +22,20 @@ test('Pi Roam is a local opt-in and cannot expand automatic, archive or remote r
     expect(child.status,child.stderr).toBe(0);
     return JSON.parse(child.stdout);
   };
+  return {run,state};
+}
+
+test('Pi Roam is a local opt-in and cannot expand automatic, archive or remote reads',()=>{
+  const f=fixture(),{worker,server}=f,{run,state}=localCli(f);
   expect(harnessScope('all').native).not.toContain('pi-roam');
   expect(()=>harnessScope('pi-roam')).toThrow();
+  expect(()=>harnessScope('pi,pi-roam')).toThrow();
+  for(const harness of ['pi,pi-roam','pi-roam,workbuddy']){
+    for(const extra of [{},{local:true,host:'peer'},{local:true,profile:'0'.repeat(12)},{local:true,'all-hosts':true}])
+      expect(()=>collectionSelection({harness,...extra})).toThrow('--local --harness pi-roam');
+  }
+  for(const harness of ['pi-roam,chatgpt','all,pi-roam','pi-roam,unknown','pi-roam,','pi-roam,doubao'])
+    expect(()=>collectionSelection({local:true,harness})).toThrow();
   for(const extra of [{},{local:true,host:'peer'},{local:true,profile:'0'.repeat(12)}])
     expect(()=>collectionSelection({harness:'pi-roam',...extra})).toThrow('--local --harness pi-roam');
   const before=readMain(worker.path,true);
@@ -42,6 +53,61 @@ test('Pi Roam is a local opt-in and cannot expand automatic, archive or remote r
   expect(existsSync(join(state,'store'))).toBe(false);
   expect(seq()).toEqual(original);
   expect(readMain(worker.path,true)).toEqual(before);
+},30000);
+
+test('explicit local clients share a Roam snapshot and refresh only the selected histories',()=>{
+  const f=fixture(),{home,worker,server}=f,{run,state}=localCli(f);
+  const folder=join(home,'.pi','agent','sessions','--example--');
+  mkdirSync(folder,{recursive:true});
+  const time=Date.UTC(2026,3,1);
+  function writePi(id:string){
+    const path=join(folder,id+'.jsonl');
+    writeFileSync(path,[
+      {type:'session',version:3,id},
+      {type:'message',id:'u',parentId:null,message:{role:'user',content:'Pi '+id,timestamp:time}},
+      {type:'message',id:'a',parentId:'u',message:{role:'assistant',content:'Pi answer',timestamp:time+1}},
+    ].map(row=>JSON.stringify(row)+'\n').join(''));
+    return path;
+  }
+  const old=writePi('previous');
+  writePi('current');
+  worker.append(14,10,{kind:'pi.harness.input',data:{author:{kind:'person',person:'no-name-in-export'}},
+    model:[{role:'user',timestamp:time+2,content:[{type:'text',text:'sender tag'},{type:'text',text:'Roam prompt'}]}]});
+  worker.fork();
+  const scan=()=>run('recall','--local','--harness','pi-roam,pi,workbuddy,pi-roam');
+  const receipt=scan();
+  const manifest=()=>JSON.parse(readFileSync(join(receipt.directory,'manifest.json'),'utf8'));
+  const first=manifest();
+  expect(receipt.sources).toHaveLength(1);
+  expect(receipt.sources[0]).toMatchObject({source:'local',clients:{pi:{sessions:2},'pi-roam':{sessions:2}}});
+  expect(receipt.warnings[0]).toContain('Pi Roam');
+  expect(first).toMatchObject({version:1,status:'complete',warnings:receipt.warnings});
+  expect(first.selected.sort()).toEqual(['pi','pi-roam','workbuddy']);
+  const sessions:Entry[]=first.sessions;
+  expect(sessions).toHaveLength(4);
+  const text=(s:Entry)=>readFileSync(join(receipt.directory,s.path),'utf8');
+  const main=sessions.find(s=>s.harness==='pi-roam' && !s.linkedParent)!;
+  expect(text(main)).not.toMatch(/sender tag|no-name-in-export|kept summary|branch prompt/);
+  expect(text(main)).toContain('final answer');
+  const branch=sessions.find(s=>s.linkedParent===main.id)!;
+  expect(text(branch).trim().split('\n').every(line=>JSON.parse(line).sidechain===true)).toBe(true);
+  const hits=searchHistory(['prompt'],{source:'local',role:'user'},state);
+  expect(hits.indexedAt).toBe(first.started);
+  expect(hits.items).toMatchObject([{path:main.path,text:'Roam prompt'}]);
+  expect(JSON.parse(text(main).split('\n')[hits.items[0].line-1])).toMatchObject({role:'user',time:time+2,text:'Roam prompt'});
+
+  unlinkSync(old);
+  server.db.exec('UPDATE "pi.sessions.store:pi.sessions.agents" SET busy=1');
+  expect(scan().status).toBe('partial');
+  expect(manifest().sessions.map((s:Entry)=>s.harness)).toEqual(['pi']);
+  expect(searchHistory(['Pi previous'],{},state).items).toHaveLength(0);
+  expect(searchHistory(['Roam prompt'],{},state).items).toMatchObject([{retained:true}]);
+  server.db.exec('UPDATE "pi.sessions.store:pi.sessions.agents" SET busy=0');
+  expect(scan().status).toBe('complete');
+  expect(searchHistory(['Roam prompt'],{},state).items[0].retained).toBeUndefined();
+  expect(run('recall','--local','--harness','pi').warnings).toBeUndefined();
+  expect(manifest().sessions.map((s:Entry)=>s.harness)).toEqual(['pi']);
+  expect(searchHistory(['Roam prompt'],{},state).items).toMatchObject([{retained:true}]);
 },30000);
 
 test('Roam keeps originating times separate from import time and rejects incomplete rounds without partial text',()=>{
