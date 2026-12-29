@@ -9,18 +9,20 @@
 **正式版（默认）**
 
 ```text
-请按 https://github.com/agentcapsule/agent-capsule/blob/dev/INSTALL.md 在当前 DSH 中安装 Agent Capsule 正式版插件。
+请按这份指南在当前 DSH 中安装 Agent Capsule 正式版插件。
+https://raw.githubusercontent.com/agentcapsule/agent-capsule/dev/INSTALL.md
 ```
 
 **预览版**
 
 ```text
-请按 https://github.com/agentcapsule/agent-capsule/blob/dev/INSTALL.md 在当前 DSH 中安装 Agent Capsule 预览版插件。
+请按这份指南在当前 DSH 中安装 Agent Capsule 预览版插件。
+https://raw.githubusercontent.com/agentcapsule/agent-capsule/dev/INSTALL.md
 ```
 
 Agent 会检查已有安装，升级前先征得同意。按客户端提示批准操作或重启。插件自带运行工具，无需全局安装。
 
-## 在聊天里
+## 在 Agent 里
 
 新开对话，问「用 cap 汇总这台电脑上的聊天」。结果会列出收录的编程和办公客户端、办公账号数。接着问「其他项目也遇到过这个超时吗？上次怎么解决的？」本机有桌面时，想顺手收集 ChatGPT 和 Gemini 的网页聊天，5 分钟内点开回复里的链接即可。
 
@@ -41,7 +43,7 @@ dsh plugin --profile tui add agent-capsule@VERSION   # TUI 端使用
 
 仅在想直接操作插件时使用。历史以明文保存在运行 DSH 的电脑上，下一轮模型只收到简短回执。
 
-| 在聊天框输入 | 会做什么 |
+| 快捷命令 | 会做什么 |
 | --- | --- |
 | `/cap sessions` | 列出当前项目里最近的会话（加 `-a` 搜索本机所有项目）。 |
 | `/cap recall` | 选择 SSH 主机，远端只扫五个编程客户端。加 `--local` 时汇总本机八端，包含全部本机办公账号。 |

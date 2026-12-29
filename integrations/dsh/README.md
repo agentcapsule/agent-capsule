@@ -9,18 +9,20 @@ In DSH Desktop or Web, send one prompt to your agent.
 **Stable (default)**
 
 ```text
-Install the stable Agent Capsule plugin in this DSH profile using https://github.com/agentcapsule/agent-capsule/blob/dev/INSTALL.md
+Follow this guide to install the stable Agent Capsule plugin in this DSH profile.
+https://raw.githubusercontent.com/agentcapsule/agent-capsule/dev/INSTALL.md
 ```
 
 **Preview**
 
 ```text
-Install the preview Agent Capsule plugin in this DSH profile using https://github.com/agentcapsule/agent-capsule/blob/dev/INSTALL.md
+Follow this guide to install the preview Agent Capsule plugin in this DSH profile.
+https://raw.githubusercontent.com/agentcapsule/agent-capsule/dev/INSTALL.md
 ```
 
 Your agent checks existing installations and asks before upgrading. Follow the client’s approval and restart prompts. The plugin works without a global CLI.
 
-## In chat
+## In Agent
 
 Start a new chat and ask “Use cap to collect chats on this computer.” The reply lists the coding and office clients included and the number of local office accounts. Try “Did we see this timeout in another project? What fixed it?” On a desktop, open the optional link within five minutes to include ChatGPT and Gemini web chats.
 
@@ -41,7 +43,7 @@ dsh plugin --profile tui add agent-capsule@VERSION   # for DSH TUI
 
 Use these commands to operate the plugin directly. History stays in plain text on the computer running DSH. Only a short receipt goes to the next model turn.
 
-| Type in chat | What it does |
+| Shortcut | What it does |
 | --- | --- |
 | `/cap sessions` | List recent sessions in this project (`-a` searches all projects). |
 | `/cap recall` | Choose SSH hosts. Only the five coding clients are scanned remotely. Add `--local` to scan the eight local clients, including every local office account. |

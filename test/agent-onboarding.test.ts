@@ -12,11 +12,22 @@ const root=resolve(import.meta.dir,'..');
 const read=(relativePath:string)=>readFileSync(join(root,relativePath),'utf8');
 
 test('browser collection is discoverable from both homepages, the user guides and agent instructions',()=>{
-  for(const file of ['README.md','README.zh-CN.md','docs/USAGE.md','docs/USAGE.zh-CN.md','INSTALL.md','skills/codex/recall/README.md']){
+  for(const [home,manual,heading] of [
+    ['README.md','docs/USAGE.md','Import web chats'],
+    ['README.zh-CN.md','docs/USAGE.zh-CN.md','导入网页聊天'],
+  ]){
+    const collect=read(home).split(/^### (?:Collect chats|聊天汇总)$/m)[1].split(/^## /m)[0];
+    const anchor=heading.toLowerCase().replaceAll(' ','-');
+    expect(decodeURI(Bun.markdown.html(collect))).toContain('href="'+manual+'#'+anchor+'"');
+    const web=read(manual).split('## '+heading+'\n')[1].split(/^## /m)[0];
+    for(const phrase of ['ChatGPT','Gemini','cap recall --safari','Chromium','--web-range year','cap recall --harness chatgpt,gemini'])
+      expect(web).toContain(phrase);
+  }
+  for(const file of ['INSTALL.md','skills/codex/recall/README.md']){
     const page=read(file);
     expect(page).toContain('recall --safari');
     expect(page).toContain('Chromium');
-    if(!file.startsWith('README.'))expect(page).toContain('--web-range year');
+    expect(page).toContain('--web-range year');
   }
   const guide=read('skills/codex/recall/README.md');
   expect(guide).toContain('waiting-for-browser');
