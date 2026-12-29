@@ -1,5 +1,5 @@
 import {lstatSync,readdirSync} from 'node:fs';
-import {join} from 'node:path';
+import {basename,join} from 'node:path';
 import {fileBuffers,MAX_SESSION_RECORD_BYTES} from '../session-io.ts';
 import {Transcript,digest,historyTitle,timestamp} from './messages.ts';
 import type {Session} from './read.ts';
@@ -7,14 +7,18 @@ import type {Session} from './read.ts';
 import type {WebFileClient} from './clients.ts';
 export type {WebClient} from './clients.ts';
 export const chatFile=/^conversations(?:[-_]?\d+)?\.json$/i;
+// Only direct JSON children are candidates. The format is still checked
+// against a DeepSeek message mapping before any content is indexed.
+export const deepseekFile=(folder:string|undefined,name:string)=>
+  folder==='chat_sessions' && /^[^.].*\.json$/i.test(name);
 const invalid=()=>new Error('Expected ChatGPT or DeepSeek conversation JSON or Gemini Apps activity JSON. No changes imported.');
 
 // Parse one array element at a time. Never open attachment paths, HTML,
 // links, or other files referenced by the export.
-async function* records(input:Iterable<Buffer>|AsyncIterable<Buffer>){
+async function* records(input:Iterable<Buffer>|AsyncIterable<Buffer>,allowObject:boolean){
   const decoder=new TextDecoder('utf-8',{fatal:true});
   let state:'start'|'first'|'next'|'after'|'end'='start';
-  let depth=0,quoted=false,escape=false,bytes=0;
+  let single=false,depth=0,quoted=false,escape=false,bytes=0;
   let parts:string[]=[];
   for await(const chunk of input){
     const text=decoder.decode(chunk,{stream:true});
@@ -23,6 +27,7 @@ async function* records(input:Iterable<Buffer>|AsyncIterable<Buffer>){
       const ch=text[i];
       if(!depth){
         if(' \t\r\n'.includes(ch))continue;
+        if(allowObject && state==='start' && ch==='{'){single=true;depth=1;from=i;continue;}
         if(state==='start' && ch==='['){state='first';continue;}
         if((state==='first'||state==='after') && ch===']'){state='end';continue;}
         if(state==='after' && ch===','){state='next';continue;}
@@ -41,7 +46,7 @@ async function* records(input:Iterable<Buffer>|AsyncIterable<Buffer>){
         let record;
         try{record=JSON.parse(raw);}catch{throw invalid();}
         yield record;
-        parts=[];bytes=0;state='after';from=-1;
+        parts=[];bytes=0;state=single?'end':'after';from=-1;
       }
     }
     if(from>=0){
@@ -152,7 +157,7 @@ function gemini(row:Row){
 type Add=(source:string,result:Session)=>void;
 export async function readWebJSON(input:Iterable<Buffer>|AsyncIterable<Buffer>,add:Add,expected?:WebFileClient|'conversations'){
   let recognized=0,ignored=0;
-  for await(const row of records(input)){
+  for await(const row of records(input,expected==='deepseek')){
     const chat=!!row.mapping && typeof row.mapping==='object' && !Array.isArray(row.mapping);
     const client=chat?(isDeepSeek(row)?'deepseek':'chatgpt'):isGemini(row)?'gemini':undefined;
     const matches=expected==='conversations'?chat:!expected||client===expected;
@@ -167,14 +172,17 @@ export async function readWebJSON(input:Iterable<Buffer>|AsyncIterable<Buffer>,a
 }
 
 export async function readWebFiles(path:string,add:Add,expected?:WebFileClient){
-  const files=lstatSync(path).isDirectory()?readdirSync(path)
-    .filter(name=>chatFile.test(name)).sort().map(name=>join(path,name)):[path];
+  const directory=lstatSync(path).isDirectory();
+  const split=directory && basename(path)==='chat_sessions';
+  if(split && expected && expected!=='deepseek')throw invalid();
+  const files=directory?readdirSync(path)
+    .filter(name=>split?deepseekFile(basename(path),name):chatFile.test(name)).sort().map(name=>join(path,name)):[path];
   if(!files.length || files.length>1024)throw invalid();
   let recognized=0,ignored=0;
   for(const file of files){
     const state=lstatSync(file);
     if(!state.isFile() || state.size>8*1024**3)throw invalid();
-    const result=await readWebJSON(fileBuffers(file),add,expected);
+    const result=await readWebJSON(fileBuffers(file),add,split?'deepseek':expected);
     recognized+=result.recognized;
     ignored+=result.ignored;
   }

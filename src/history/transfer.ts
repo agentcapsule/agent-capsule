@@ -253,6 +253,7 @@ export async function importHistory(file:string,keepBoth=false,home=capsuleHome(
     return importBrowserChats(readObservation(file,previewLimit),keepBoth,home,expected);
   if(state.isDirectory() || /\.json$/i.test(file))
     return importSessions(home,keepBoth,add=>readWebFiles(file,add,expected));
+  if(expected==='deepseek')throw new Error('Choose the DeepSeek web ZIP, conversations.json or chat_sessions folder.');
   if(expected)throw new Error('Choose the web export ZIP, extracted chat file or .capchat preview.');
   if(!state.isFile() || state.size>maxBytes)throw new Error('Expected a regular history archive up to 8 GiB.');
   return importSessions(home,keepBoth,async add=>{

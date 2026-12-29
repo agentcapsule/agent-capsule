@@ -1,18 +1,22 @@
 import {crc32} from 'node:zlib';
 import {openPromise,fromBufferPromise,type Entry,type ZipFile} from 'yauzl';
 import {readTakeoutHTML} from './takeout.ts';
-import {chatFile,readWebJSON} from './web.ts';
+import {chatFile,deepseekFile,readWebJSON} from './web.ts';
 import type {WebFileClient} from './clients.ts';
 import type {Session} from './read.ts';
 
 const invalid=()=>new Error('Invalid, encrypted, oversized or incomplete web ZIP. No changes imported.');
 const missing=()=>new Error('No matching chats. Choose a ChatGPT or DeepSeek conversations.json ZIP or Google Takeout with My Activity → Gemini Apps.');
-type Part={entry:Entry;client:'conversations'|'gemini';html:boolean};
+type Part={entry:Entry;client:'conversations'|'gemini'|'deepseek';html:boolean};
 
 function part(entry:Entry):Part|undefined{
   const names=entry.fileName.split('/');
   if(names.includes('__MACOSX'))return;
   const file=names.pop()!;
+  if(names.includes('chat_sessions')){
+    if(deepseekFile(names.at(-1),file))return {entry,client:'deepseek',html:false};
+    return;
+  }
   if(chatFile.test(file))return {entry,client:'conversations',html:false};
   if(!/^(?:MyActivity|我的活动)\.(?:json|html)$/i.test(file))return;
   // Many Google products have a file with this name. Never open their cards.
@@ -26,7 +30,8 @@ async function select(zip:ZipFile,expected:WebFileClient|undefined,limit:number)
   let total=0;
   for await(const entry of zip.eachEntry()){
     const item=part(entry);
-    if(!item || expected && (item.client==='gemini')!==(expected==='gemini'))continue;
+    if(!item)continue;
+    if(expected && (item.client==='conversations'?expected==='gemini':item.client!==expected))continue;
     const kind=(entry.externalFileAttributes>>>16)&0xf000;
     total+=entry.uncompressedSize;
     if((kind && kind!==0x8000) || entry.isEncrypted() || parts.length>=1024 ||
@@ -72,6 +77,8 @@ export async function readWebZip(path:string|Buffer,add:(source:string,result:Se
         ignored+=result.ignored;
       }
     }
+    if(!recognized && parts.some(part=>part.client==='deepseek'))
+      throw new Error('Unrecognized DeepSeek chat_sessions format. Expected conversation mappings with message fragments. No changes imported.');
     if(!recognized)throw missing();
     return ignored;
   }finally{zip.close();}

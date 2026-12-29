@@ -452,3 +452,38 @@ test('optional ZIP guidance lets an agent resume after a machine scan without lo
   expect(historyText(after,'/cap')).not.toContain('DeepSeek web chats');
   expect(searchHistory(['pointer'],{harness:'deepseek'},home).items).toHaveLength(1);
 });
+
+test('DeepSeek chat_sessions accepts only recognized mappings in split ZIP entries or the selected directory',async()=>{
+  const data=deepseekThread();
+  const first=JSON.stringify(data);
+  const second=JSON.stringify([{...data,id:'another'}]);
+  const zip=archive([
+    ['export/chat_sessions/one.json',first],
+    ['export/chat_sessions/two.json',second],
+    ['export/chat_sessions/other.json',JSON.stringify(thread('ignored','PRIVATE'))],
+    ['export/chat_sessions/attachments/conversations.json','unrelated','crc'],
+    ['export/account.json','unrelated','crc'],
+  ]);
+  expect(await importHistory(zip,false,home)).toMatchObject({imported:2,messages:4,skipped:1,sources:['import:deepseek']});
+  const sessions=join(folder,'chat_sessions');
+  mkdirSync(sessions);
+  writeFileSync(join(sessions,'one.json'),first);
+  writeFileSync(join(sessions,'two.json'),second);
+  expect(await importHistory(sessions,false,home,'deepseek')).toMatchObject({duplicates:2,conflicts:0});
+  expect(searchHistory(['PRIVATE'],{},home).items).toHaveLength(0);
+  expect(historyStatus(home).web.deepseek).toMatchObject({sessions:2,dated:4});
+});
+
+test('DeepSeek split files are isolated by selector and a bad member cannot publish a partial batch',async()=>{
+  const valid=JSON.stringify(deepseekThread());
+  const zip=archive([['chat_sessions/one.json',valid],['chat_sessions/two.json',valid,'crc'],
+    ['conversations.json',JSON.stringify([thread('known','keep this')])]]);
+  expect(await importHistory(zip,false,home,'chatgpt')).toMatchObject({imported:1});
+  await expect(importHistory(zip,false,home,'deepseek')).rejects.toThrow('ZIP');
+  for(const body of [valid+'{}','{"unknown":"PRIVATE"}']){
+    const invalid=archive([['chat_sessions/data.json',body]]);
+    await expect(importHistory(invalid,false,home,'deepseek')).rejects.toThrow();
+  }
+  expect(historyStatus(home).web.deepseek).toBeUndefined();
+  expect(searchHistory(['keep this'],{},home).items).toHaveLength(1);
+});
