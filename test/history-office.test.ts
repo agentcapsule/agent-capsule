@@ -420,6 +420,15 @@ test('Qoder CLI does not guess the author of a legacy user entry or include its 
   ]);
 });
 
+const qoderAppSchema=`PRAGMA user_version=85;
+  CREATE TABLE chat_sessions(session_id TEXT PRIMARY KEY,cwd TEXT,deleted_at INTEGER,archived INTEGER DEFAULT 0,
+    archived_at INTEGER,owner_session_id TEXT,session_kind TEXT DEFAULT 'standard',
+    conversation_mode TEXT DEFAULT 'normal',execution_kind TEXT DEFAULT 'local');
+  CREATE TABLE chat_session_active_turns(session_id TEXT,turn_id TEXT);
+  CREATE TABLE chat_session_messages(session_id TEXT,turn_id TEXT,message_id TEXT,sequence INTEGER,role TEXT,
+    source TEXT DEFAULT 'sdk-projection',status TEXT DEFAULT 'completed',created_at INTEGER,
+    payload_schema_version INTEGER DEFAULT 2,has_visible_content INTEGER DEFAULT 1,payload_json TEXT);`;
+
 test.skipIf(!['darwin','win32'].includes(process.platform))('Qoder App editions share a read-only projection and join both CLI sources',()=>{
   qoderCli('.qoder','1.2.5','intl marker');
   qoderCli('.qoder-cn','1.2.7','cn marker');
@@ -428,14 +437,7 @@ test.skipIf(!['darwin','win32'].includes(process.platform))('Qoder App editions 
     join(root,'Library','Application Support','com.qoder.app.stable');
   mkdirSync(dir,{recursive:true});
   const file=join(dir,'main.sqlite'),id=qoderId(8);
-  sql(file,`PRAGMA user_version=85;
-    CREATE TABLE chat_sessions(session_id TEXT PRIMARY KEY,cwd TEXT,deleted_at INTEGER,archived INTEGER DEFAULT 0,
-      archived_at INTEGER,owner_session_id TEXT,session_kind TEXT DEFAULT 'standard',
-      conversation_mode TEXT DEFAULT 'normal',execution_kind TEXT DEFAULT 'local');
-    CREATE TABLE chat_session_active_turns(session_id TEXT,turn_id TEXT);
-    CREATE TABLE chat_session_messages(session_id TEXT,turn_id TEXT,message_id TEXT,sequence INTEGER,role TEXT,
-      source TEXT DEFAULT 'sdk-projection',status TEXT DEFAULT 'completed',created_at INTEGER,
-      payload_schema_version INTEGER DEFAULT 2,has_visible_content INTEGER DEFAULT 1,payload_json TEXT);
+  sql(file,qoderAppSchema+`
     INSERT INTO chat_sessions(session_id) VALUES ('${id}');
     INSERT INTO chat_session_messages(session_id,turn_id,message_id,sequence,role,created_at,payload_json) VALUES
       ('${id}','t','a',1,'user',${Date.parse(qoderAskedAt)},'{"parts":[{"type":"text","text":"app marker"}]}'),
@@ -465,6 +467,41 @@ test.skipIf(!['darwin','win32'].includes(process.platform))('Qoder App editions 
   expect(failed.streams.has(client)).toBeFalse();
   expect(failed.manifest.failures).toMatchObject([{harness:client,reason:'unreadable-session'}]);
   expect(find('app marker',{harness:client})).toHaveLength(1);
+});
+
+test('Qoder App reports gaps for missing or invalid primary reply pointers',()=>{
+  const file=join(root,'qoder-app.sqlite');
+  sql(file,qoderAppSchema);
+  const cases=[
+    {fields:{},partial:true},
+    {fields:{finalTextId:''},partial:true},
+    {fields:{finalTextId:7},partial:true},
+    {fields:{finalTextId:'missing'},partial:true},
+    {fields:{responseKind:'background'},partial:false},
+    {fields:{backgroundTaskId:'fixture-task'},partial:false},
+    {fields:{finalTextId:'final'},partial:false,reply:true},
+  ];
+  const question={role:'user',text:'app question',time:Date.parse(qoderAskedAt)};
+  const answer={role:'assistant',text:'app answer',time:Date.parse(qoderAnsweredAt)};
+  const db=new DatabaseSync(file);
+  try{
+    const session=db.prepare('INSERT INTO chat_sessions(session_id) VALUES (?)');
+    const message=db.prepare(`INSERT INTO chat_session_messages(session_id,turn_id,message_id,sequence,role,created_at,payload_json)
+      VALUES (?,'t',?,?,?,?,?)`);
+    for(const [i,{fields}] of cases.entries()){
+      const id=qoderId(i+1);
+      session.run(id);
+      message.run(id,'a',1,question.role,question.time,JSON.stringify({parts:[{type:'text',text:question.text}]}));
+      message.run(id,'b',2,answer.role,answer.time,JSON.stringify({...fields,parts:[
+        {type:'text',text:'HIDDEN progress'},{id:'final',type:'text',text:answer.text},
+      ]}));
+    }
+  }finally{db.close();}
+  const before=readFileSync(file);
+  expect([...qoderAppDatabase(file,digest('qoder-app','stable'),'qoder-app')]).toMatchObject(cases.map(({partial,reply})=>({
+    gaps:partial?['incomplete-log']:[],messages:reply?[question,answer]:[question],
+  })));
+  expect(readFileSync(file)).toEqual(before);
 });
 
 function buddy(){

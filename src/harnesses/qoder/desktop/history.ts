@@ -39,7 +39,8 @@ function visibleText(raw:unknown,role:'user'|'assistant'){
   if(hidden(body) || body.isCompactSummary || body.isApiErrorMessage || body.summary===true ||
      body.role!==undefined && body.role!==role)return;
   const answer=role==='assistant';
-  if(answer && (body.responseKind || body.backgroundTaskId || typeof body.finalTextId!=='string' || !body.finalTextId))return;
+  if(answer && (body.responseKind || body.backgroundTaskId))return;
+  if(answer && (typeof body.finalTextId!=='string' || !body.finalTextId))invalid();
   const parts=answer?body.parts.filter(part=>object(part) && part.id===body.finalTextId):body.parts;
   if(answer && parts.length!==1)invalid();
   return parts.flatMap(part=>{
