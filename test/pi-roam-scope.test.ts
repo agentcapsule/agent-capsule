@@ -42,6 +42,16 @@ function setup(f:ReturnType<typeof fixture>,root=join(f.home,'.capsule'),authori
   return {scope,refresh,root,reference,db};
 }
 
+test('a blank owner or permission epoch is never a trusted binding',()=>{
+  const f=fixture(),{authority,state}=host(f);
+  const env={CAPSULE_PI_ROAM_HOME:f.instance};
+  state.owner='  ';
+  expect(()=>roamHistorySource(env,authority)).toThrow('Invalid Roam authority');
+  state.owner=person;
+  state.epoch='  ';
+  expect(()=>roamHistorySource(env,authority)).toThrow('Invalid Roam authority');
+});
+
 test('confine metadata and line reads to one canonical instance, native main and UTC interval',async()=>{
   const a=fixture(),b=fixture(),{authority}=host(a);
   const first=setup(a,undefined,authority),other=setup(b,first.root,host(b).authority);

@@ -26,6 +26,7 @@ export class SourceError extends Error {
 export interface Source {
   profiles?:ReadonlyMap<string,string|null>;
   roam?:{binding:string;current:()=>string};
+  authorOnly?:true;
   name:string;
   read:()=>Iterable<SourceResult>|AsyncIterable<SourceResult>;
 }
@@ -352,9 +353,12 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     const selection=scoped?[...readers,...(profiles?.keys()??[])]:undefined;
     const localStatus=selection && sources[0].status==='complete'?'scoped':sources[0].status;
     const client=sources[0].clients['pi-roam'];
-    const warnings=client?.searchable?[chineseUI()?
-      'Pi Roam 共享会话可能有多位发言人。离线记录无法确认哪些用户发言来自你本人。':
-      'Shared Pi Roam sessions may include several people. Offline history cannot verify which user messages are yours.']:undefined;
+    const warnings=roam?.authorOnly?[chineseUI()?
+      '仅包含所选 Pi Roam 发言人的主线用户原话，可能来自共享会话。离线筛选无法验证当前用户身份。':
+      'Only the selected Pi Roam speaker’s main user messages, including shared chats. Offline selection cannot verify account ownership.']:
+      client?.searchable?[chineseUI()?
+        'Pi Roam 共享会话可能有多位发言人。离线记录无法确认哪些用户发言来自你本人。':
+        'Shared Pi Roam sessions may include several people. Offline history cannot verify which user messages are yours.']:undefined;
     // A mixed scan can succeed for another client even when every Roam
     // worker failed. Only this instance's results may advance its receipt.
     const profile=profiles?.get('pi-roam');

@@ -50,9 +50,13 @@ function parts(message:RecordValue){
 
 // Roam inputDraft puts the sender and optional shared chat digest before
 // the author's words, followed by one expansion per mention. Only take said.
-function said(entry:RecordValue,content:RecordValue[]){
+function said(entry:RecordValue,content:RecordValue[],selectingPeople:boolean){
   const data=object(entry.data);
-  check(object(data.author).kind==='person','unsupported non-person input');
+  const kind=object(data.author).kind;
+  // Only the speaker scan can pass through known automated turns to check
+  // the boundary. Automated senders are never eligible for attribution.
+  check(kind==='person' || selectingPeople && typeof kind==='string' && ['agent','subagent','conversation','plugin'].includes(kind),
+    'unsupported non-person input');
   const mentions=data.mentions??[];
   check(Array.isArray(mentions));
   let extra=0;
@@ -94,22 +98,27 @@ export function activeTranscript(entries:RecordValue[]):Transcript {
 
 // History is a separate projection. It never produces a portable transcript,
 // a summary or workspace evidence for save/load.
-export function historyPath(entries:RecordValue[],imported:Set<number>,owner?:string):HistoryPath {
+type Authors=Map<number,{person:string;name:unknown}>;
+// The offline picker cannot grant a trusted caller's owner binding.
+type AttributionMode={authors:Authors;owner?:never}|{owner?:string;authors?:never};
+export function historyPath(entries:RecordValue[],imported:Set<number>,mode?:AttributionMode):HistoryPath {
   const history:HistoryPath={lines:[],edits:new Map(),partial:false};
-  project(entries,history,owner);
+  project(entries,history,mode);
   // Validate the active tool boundary independently. An empty reset or
   // complete omission must be able to retire a previous History snapshot.
-  if(history.lines.length)project(entries,'verify');
+  if(history.lines.length)project(entries,'verify',mode);
   for(const line of history.lines)if(imported.has(line.entry)){
     line.time=null;
     line.origin='imported';
     line.speaker='unknown';
     line.date='unknown';
+    mode?.authors?.delete(line.entry);
   }
   return history;
 }
 
-function project(entries:RecordValue[],mode:'capture'|'verify'|HistoryPath,owner?:string):Transcript {
+function project(entries:RecordValue[],mode:'capture'|'verify'|HistoryPath,attribution?:AttributionMode):Transcript {
+  const {authors,owner}=attribution??{};
   const history=typeof mode==='object'?mode:undefined;
   const index=new Map<number,number>();
   let start=0,reset=0,marker:RecordValue|undefined;
@@ -183,7 +192,7 @@ function project(entries:RecordValue[],mode:'capture'|'verify'|HistoryPath,owner
       }
       omittedReply=false;
       const blocks=parts(message);
-      const visible=entry.kind==='pi.harness.input'?said(entry,blocks):blocks;
+      const visible=entry.kind==='pi.harness.input'?said(entry,blocks,!!authors):blocks;
       const content:RecordValue[]=[];
       const summary=entry.kind==='pi.compaction' || entry.kind==='pi.reset';
       if(role==='user' && !summary){turn++;answered=false;}
@@ -210,13 +219,14 @@ function project(entries:RecordValue[],mode:'capture'|'verify'|HistoryPath,owner
       if(content.length || mode==='verify' && role==='user'){
         if(!history)result.messages.push({role,content,...(summary?{capsuleCompactionContext:true}:{})});
         else if(!summary && (role==='user'||role==='assistant')){
-          // A replacement need not have been written by the original author.
-          const uncertain=replacement || message.provider==='capsule' || message.model==='imported-text';
-          const person=entry.kind==='pi.harness.input' && object(object(entry.data).author).person;
+          const uncertain=!!replacement || message.provider==='capsule' || message.model==='imported-text';
+          const author=!uncertain && entry.kind==='pi.harness.input'?object(object(entry.data).author):undefined;
+          const person=author?.kind==='person' && typeof author.person==='string' && author.person.trim()?author.person:undefined;
+          if(person)authors?.set(id(entry.id),{person,name:author?.name});
           const time=message.timestamp;
           const dated=typeof time==='number' && Number.isSafeInteger(time) && time>0 && time<=8.64e15;
-          history.lines.push({entry:id(entry.id),index,role,content,time:message.timestamp,
-            speaker:!uncertain && owner && typeof person==='string' && person ? person===owner?'self':'other':'unknown',
+          history.lines.push({entry:id(entry.id),index,role,content,time,
+            speaker:owner && person?person===owner?'self':'other':'unknown',
             origin:uncertain || entry.kind==='pi.user'?'unknown':'native',date:!uncertain && dated?'message':'unknown'});
         }
       }

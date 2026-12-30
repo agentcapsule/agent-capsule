@@ -66,6 +66,8 @@ The versioned text stream contains a header and user or assistant text blocks. A
 
 ### Local History
 
+The local History index uses the Roam sidebar name for the main conversation. If the name is missing or still shows a Capsule recovery key, History uses the first visible user prompt after resets and edits. The title is display metadata for history lookup and the Recap session guide. It stays out of the scan manifest, message text and annual counts.
+
 Select a named instance with `CAPSULE_PI_ROAM_INSTANCE` or set `CAPSULE_PI_ROAM_HOME` for a custom data directory. Replace the IDs below with the History IDs returned by the previous commands.
 
 ```sh
@@ -115,6 +117,56 @@ An authenticated host can supply `RoamAuthority` to both `roamHistorySource(env,
 - Only original structured person inputs can be self or other. Bare `pi.user` and replacements have unknown authorship and origin. Capsule copies in the marker's Durable commit are imported and undated. Later native turns keep their own dates. Only verified numeric message clocks qualify for a time interval. Replacement and suspected registration clocks are excluded.
 - For a selected line call `scope.readPersonal({id, line, proof, version}, range)` using the same trusted scope and interval. Only dated, private, native user input verified as self can return text. The lookup rechecks eligibility, access binding, full ID, byte proof and labels. The version binds the interval, session hashes, visibility and instance scan. Every explicit rescan of this instance invalidates prior selections, even with identical text. Other scans leave them valid.
 - The index describes the last explicit scan. Source edits, resets and deletions become visible on refresh. The host must invalidate access immediately when visibility changes. Keep these identifiers server-side. They do not grant permission or replace short-lived user authorization. [Synthetic scope tests](../../test/pi-roam-scope.test.ts) cover offline and authenticated reads.
+
+### Personal Recap from Pi Roam
+
+Local speaker selection creates a separate snapshot. It never grants access
+to `readPersonal` or supplies the authenticated host's owner binding.
+
+Use the same local Roam instance for both commands. Listing speakers reads
+visible main inputs without saving a History index. It reports a display
+name when available, counts and an instance-specific ID. People can share
+a display name. The ID comes from the canonical instance and the exact
+`author.person` value. Neither the name nor the ID verifies account ownership
+or current membership.
+
+```sh
+cap recall --local --harness pi-roam --list-authors --json
+cap recall --local --harness pi-roam --author <id> --json
+```
+
+Choose your ID explicitly, even if only one person appears. Check the receipt
+status, skipped sessions and unattributed inputs. A single listed speaker
+does not establish who wrote the remaining messages. If collection fails,
+stop and check the source. Never substitute the default mixed History.
+
+From the Recap skill directory, use the receipt's `directory` as `<history>`
+and a new private directory for `<work>`. Adjust the year and time zone.
+
+```sh
+node scripts/history.mjs "<history>" --source local --harness pi-roam --year 2026 --zone Asia/Shanghai --prepare "<work>"
+```
+
+Review the coverage, then follow the Recap skill to write the drafts in
+`<work>`. Assemble with the same History directory used for preparation.
+
+```sh
+node scripts/assemble.mjs "<work>" "<history>"
+```
+
+Only original visible main-path user text with a matching person ID is
+eligible. The session guide uses the selected speaker's first visible prompt
+for its title. Shared sidebar names stay out of this index.
+Copies, replacements, alternate paths, assistant replies and
+automated inputs are excluded. Undated messages remain searchable but do
+not contribute to annual totals. Busy or unreadable workers are skipped.
+Unknown IDs fail without collecting an unfiltered History. The flags cannot
+be combined with other clients, remote collection or export.
+
+Each selection writes a fresh plaintext `$CAPSULE_HOME/pi-roam-*/history`.
+The normal index is untouched. Use only conversations you have permission
+to process. Keep reports and working directories separate, review them
+before sharing and remove each dedicated snapshot when no longer needed.
 
 ### Setup and commands
 
