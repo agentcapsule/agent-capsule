@@ -240,6 +240,16 @@ test('standalone Node without built-in SQLite still streams file sessions and re
   expect(rows).toContainEqual(expect.objectContaining({harness:'pi',messages:[expect.objectContaining({text:'still visible'})]}));
 });
 
+test.skipIf(process.platform==='win32')('the SSH reader rejects an empty home instead of scanning the working directory',()=>{
+  log(home,'not a home directory');
+  const run=spawnSync(node,['--input-type=module','-'],{
+    input:readFileSync(join(import.meta.dir,'../lib/history-reader.js')),
+    cwd:home,env:{HOME:'',PATH:process.env.PATH},timeout:10000});
+  expect(run.status).not.toBe(0);
+  expect(run.stdout.byteLength).toBe(0);
+  expect(run.stderr.toString()).toContain('SSH history requires an absolute home directory');
+});
+
 test('interrupted or forged SSH sessions are never yielded before a verified end frame',async()=>{
   async function attempt(update:object){
     const frames:Buffer[]=[];

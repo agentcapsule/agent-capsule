@@ -10,7 +10,7 @@ import {SourceError,type Source} from './collect.ts';
 import {configuredHosts,resolveHostSelection,validHost,type RecallScope} from './hosts.ts';
 import {gaps,historyTitle,projectLabel,timestamp,type Message} from './messages.ts';
 import {problems,type Problem,type SourceResult} from './read.ts';
-import {isWebClient,isProfileClient,isHistoryClient,isSSHReader} from './clients.ts';
+import {historyReaders,isWebClient,isProfileClient,isHistoryClient,isSSHReader,sshProfileReaders,type ProfileClient} from './clients.ts';
 
 // The wire format follows the initiating CLI, even if the host is newer.
 // Keep readable history available if package installation or setup fails.
@@ -42,8 +42,7 @@ export async function* receiveHistory(input:AsyncIterable<Uint8Array>,origin?:(d
       return;
     }
     const harness=frame.harness;
-    // The device header is required by archive import. SSH readers remain
-    // strictly native, even when a remote sends an unexpected client.
+    // Archive imports require a device header; SSH uses its own reader allowlist.
     if(!isHistoryClient(harness)||(!origin && !isSSHReader(harness)))return invalid();
     if(++count>1000000)invalid();
     if(frame.op==='issue'){
@@ -97,7 +96,7 @@ function readerProgram(){
   }catch{throw new SourceError('reader-unavailable');}
 }
 
-async function* remoteHistory(host:string,selected?:readonly Harness[]):AsyncGenerator<SourceResult>{
+async function* remoteHistory(host:string,selected?:readonly (Harness|ProfileClient)[]):AsyncGenerator<SourceResult>{
   if(!validHost(host))throw new SourceError('ssh-config');
   const program=readerProgram();
   if(selected && !selected.every(isSSHReader))throw new SourceError('ssh-config');
@@ -151,10 +150,13 @@ async function* remoteHistory(host:string,selected?:readonly Harness[]):AsyncGen
   }
 }
 
-export function sshSources(selection:Exclude<RecallScope,'choose'|'list'>,selected?:readonly Harness[]):Source[]{
+export function sshSources(selection:Exclude<RecallScope,'choose'|'list'>,selected?:readonly Harness[],profileClients?:readonly ProfileClient[]):Source[]{
   const {hosts,incomplete}=selection==='all'?configuredHosts():
     {hosts:Array.isArray(selection)?selection:resolveHostSelection(selection),incomplete:false};
-  const sources:Source[]=hosts.map(host=>({name:'ssh:'+host,read:()=>remoteHistory(host,selected)}));
+  const remote=profileClients?.filter(isSSHReader)??(selected?[]:sshProfileReaders);
+  const filter=selected || sshProfileReaders.some(id=>!remote.includes(id))?[...(selected??historyReaders),...remote]:undefined;
+  const profiles=new Map(remote.map(id=>[id,null] as const));
+  const sources:Source[]=hosts.map(host=>({name:'ssh:'+host,profiles,read:()=>remoteHistory(host,filter)}));
   if(incomplete)sources.push({name:'ssh-config',read(){throw new SourceError('ssh-config');}});
   return sources;
 }

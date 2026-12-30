@@ -23,7 +23,7 @@ import {browserChats,previewLimit} from './browser.ts';
 import {readWebFiles,type WebClient} from './web.ts';
 import {officeSource} from './office/local.ts';
 import {officeArchive} from './office/archive.ts';
-import {type WebHistoryClient,acceptsTranscriptFile,acceptsWebFile,isWebHistoryClient,webClients,historyReaders,isOfficeClient,isProfileClient,officeName,isOfficeSelector,isWebClient} from './clients.ts';
+import {type WebHistoryClient,acceptsTranscriptFile,acceptsWebFile,isWebHistoryClient,webClients,historyReaders,isOfficeClient,isProfileClient,officeName,isOfficeSelector,isWebClient,qoderProfiles} from './clients.ts';
 import {officeFile} from './office/file.ts';
 
 const suffix='.hcapsule';
@@ -134,7 +134,12 @@ export async function exportHistory(path:string|undefined,workspace:string,home=
     if(!refresh && (selected.web.length || selected.indexed.length))recoverInterruptedHistory(home);
     if(!refresh)await write();
     const filter=selected.native.length===historyReaders.length?undefined:selected.native;
-    const history=refresh?await collectHistory([],home,{name:'local',write,profiles:desktop.profiles},workspace,filter):undefined;
+    // Windows profile discovery follows homedir(), not the shell's HOME.
+    const qoderHome=process.platform==='win32'?undefined:env.HOME;
+    const history=refresh?await collectHistory([],home,{
+      name:'local',write,profiles:desktop.profiles,
+      absent:all?officeSource({clients:qoderProfiles,ifInstalled:qoderProfiles},qoderHome).absent:undefined,
+    },workspace,filter):undefined;
     const officeAccounts=Object.fromEntries([...accounts].map(([key,ids])=>[key,ids.size]));
     return {action:'export' as const,file,officeAccounts,sessions,partial,skipped,messages,bytes:lstatSync(file).size,encrypted:false,history,web,clients};
   }catch(error){

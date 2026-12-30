@@ -9,9 +9,9 @@ import {harnessCatalog,isHarness,type Harness} from '../harnesses/catalog.ts';
 import {readObservation} from '../observation-file.ts';
 import {DatabaseSync} from '../sqlite.ts';
 import {fileBuffers} from '../session-io.ts';
-import {digest,gaps,projectLabel,type Gap} from './messages.ts';
+import {digest,projectLabel,type Gap} from './messages.ts';
 import {beginIndex,checkedIndex,epoch,indexName,sessionPath} from './index.ts';
-import {desktopReaders,historyReaders,isProfileClient,isSSHReader,officeName} from './clients.ts';
+import {historyReaders,isProfileClient,isSSHReader,officeName,profileReaders,qoderProfiles,type ProfileClient} from './clients.ts';
 import {officeSource,type OfficeSelection} from './office/local.ts';
 import {readHistory,type SourceResult,type Session,type Problem,type Reuse} from './read.ts';
 import {chineseUI,webImportHint,webLines,type WebCoverage} from './web-coverage.ts';
@@ -25,12 +25,13 @@ export class SourceError extends Error {
 }
 export interface Source {
   profiles?:ReadonlyMap<string,string|null>;
+  absent?:ReadonlySet<ProfileClient>;
   name:string;
   read:()=>Iterable<SourceResult>|AsyncIterable<SourceResult>;
 }
 // A combined export streams each local record to the archive and the index
 // under the same history lock. It never re-reads a changing native log.
-type LocalWriter={name:'local';profiles?:Source['profiles'];write:(accept:(row:SourceResult)=>void,db:DatabaseSync)=>Promise<void>};
+type LocalWriter={name:'local';profiles?:Source['profiles'];absent?:Source['absent'];write:(accept:(row:SourceResult)=>void,db:DatabaseSync)=>Promise<void>};
 type Status='complete'|'partial'|'failed';
 interface SourceReport {
   first?:string;
@@ -292,8 +293,8 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     // All selected clients publish under the same lock, run ID and source.
     const roam=local && 'read' in local && local.profiles?.has('pi-roam')?local:undefined;
     const readers=selected??(roam?[]:historyReaders);
-    const desktop=local?(roam && office?.clients.length?officeSource(office):undefined):
-      officeSource(office??{clients:selected?[]:desktopReaders});
+    const officeSelection=office??{clients:selected?[]:profileReaders,ifInstalled:qoderProfiles};
+    const desktop=local?(roam && office?.clients.length?officeSource(office):undefined):officeSource(officeSelection);
     function* ordinaryLocal(){
       if(readers.length)yield* readHistory(process.env,workspace,readers.includes('codex')?previousRollouts(root):undefined,readers,announce);
       if(desktop)yield* desktop.read();
@@ -321,33 +322,28 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     const finished=new Date().toISOString();
     const profiles=roam?.profiles && desktop?new Map([...desktop.profiles,...roam.profiles]):local?.profiles??desktop?.profiles;
     const refreshed=new Map<string,ReadonlyMap<string,string|null>>();
+    const remoteProfiles=new Map(remotes.map(source=>[source.name,source.profiles]));
     const retained=new Set<string>();
     for(const report of sources){
+      if(sourceFailures.some(reason=>report.issues[reason]))continue;
       const localScan=report.source==='local';
-      const accounts=localScan?profiles:undefined;
-      // Local desktop scopes own all accounts (null) or one resolved profile.
-      // Never forward those account keys to a remote refresh.
+      const accounts=localScan?profiles:remoteProfiles.get(report.source);
       const clients=new Map<string,string|null>(readers.filter(id=>localScan || isSSHReader(id)).map(id=>[id,null]));
       for(const [client,owner] of accounts??[])clients.set(client,owner);
+      if(localScan)for(const client of local?.absent??desktop?.absent??[])clients.set(client,null);
       const profile=accounts?.get('pi-roam');
-      if(profile){
-        // A busy worker retains only its family. A failed enumeration keeps
-        // the affected client's index, without freezing the other clients.
-        for(const f of failures){
-          if(f.source!==report.source)continue;
-          if(f.harness==='pi-roam' && f.id && f.reason!=='unreadable-source')
-            retained.add(digest(sessionPath(report.source,f.harness,profile,f.id)));
-          else if(f.reason!=='no-visible-text' || isProfileClient(f.harness) || f.harness==='pi-roam')
-            clients.delete(f.harness);
-        }
-      }else{
-        const officeFailure=failures.some(problem=>problem.source===report.source && isProfileClient(problem.harness));
-        if(Object.keys(report.issues).some(reason=>
-          !gaps.includes(reason as Gap) && (officeFailure || reason!=='no-visible-text')))continue;
+      for(const f of failures){
+        if(f.source!==report.source)continue;
+        if(profile && f.harness==='pi-roam' && f.id && f.reason!=='unreadable-source')
+          retained.add(digest(sessionPath(report.source,f.harness,profile,f.id)));
+        else if(f.reason!=='no-visible-text' || isProfileClient(f.harness) || f.harness==='pi-roam')
+          clients.delete(f.harness);
       }
       refreshed.set(report.source,clients);
     }
-    const scoped=selected || profiles && (profiles.size!==desktopReaders.length || desktopReaders.some(client=>profiles.get(client)!==null));
+    const scoped=selected || (desktop && !roam?
+      officeSelection.profile!==undefined || profileReaders.some(client=>!officeSelection.clients.includes(client)):
+      profiles && profileReaders.some(client=>profiles.get(client)!==null && !local?.absent?.has(client)));
     const selection=scoped?[...readers,...(profiles?.keys()??[])]:undefined;
     const localStatus=selection && sources[0].status==='complete'?'scoped':sources[0].status;
     const warnings=sources[0].clients['pi-roam']?.searchable?[chineseUI()?

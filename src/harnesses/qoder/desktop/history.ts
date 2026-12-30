@@ -21,12 +21,12 @@ export function qoderAppProfiles(home:string,harness:AppClient,ifInstalled=false
     if(ifInstalled)return [];
     invalid();
   }
-  const root=platform==='darwin'?join(home,'Library','Application Support'):process.env.APPDATA;
-  if(!root && ifInstalled)return [];
-  if(!root || !isAbsolute(root))invalid();
-  const path=join(root,directory,'main.sqlite');
-  if(ifInstalled && !lstatSync(path,{throwIfNoEntry:false}))return [];
-  const file=platform==='win32'?join(realpathSync(root),directory,'main.sqlite'):path;
+  const location=platform==='darwin'?join(home,'Library','Application Support'):process.env.APPDATA;
+  if(!location || !isAbsolute(location))invalid();
+  const root=platform==='win32'?realpathSync(location):location;
+  if(platform==='win32' && !lstatSync(root).isDirectory())invalid();
+  const file=join(root,directory,'main.sqlite');
+  if(ifInstalled && !lstatSync(file,{throwIfNoEntry:false}))return [];
   const profile=digest(harness,'stable');
   return [{profile,read:()=>qoderAppDatabase(file,profile,harness)}];
 }

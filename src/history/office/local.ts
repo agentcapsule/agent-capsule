@@ -1,6 +1,6 @@
 import {lstatSync,readdirSync,realpathSync} from 'node:fs';
 import {homedir} from 'node:os';
-import {basename,join} from 'node:path';
+import {basename,isAbsolute,join} from 'node:path';
 import {qoderCliProfiles} from '../../harnesses/qoder/cli/history.ts';
 import {qoderAppProfiles} from '../../harnesses/qoder/desktop/history.ts';
 import type {Source} from '../collect.ts';
@@ -119,14 +119,16 @@ const readers:Record<ProfileClient,(home:string,ifInstalled:boolean)=>Candidate[
 };
 
 export function officeSource({clients,profile,ifInstalled}:OfficeSelection,home=homedir()){
-  const profiles=new Map<string,string|null>();
+  const profiles=new Map<string,string|null>(),absent=new Set<ProfileClient>();
   const sources=new Map<ProfileClient,Candidate[]|undefined>();
   for(const client of clients){
     const optional=ifInstalled?.includes(client)??false;
     let choices:Candidate[];
-    try{choices=readers[client](realpathSync(home),optional);}
-    catch{sources.set(client,undefined);continue;}
-    if(optional && !choices.length)continue;
+    try{
+      if(!isAbsolute(home))invalid();
+      choices=readers[client](realpathSync(home),optional);
+    }catch{sources.set(client,undefined);continue;}
+    if(optional && !choices.length && !profile){absent.add(client);continue;}
     const matches=profile?choices.filter(c=>c.profile.startsWith(profile)):choices;
     if(profile && matches.length!==1){
       const ids=choices.map(c=>c.profile.slice(0,12));
@@ -136,7 +138,7 @@ export function officeSource({clients,profile,ifInstalled}:OfficeSelection,home=
     profiles.set(client,profile?matches[0].profile:null);
     sources.set(client,matches);
   }
-  return {name:'local',profiles,*read():Generator<SourceResult>{
+  return {name:'local',profiles,absent,*read():Generator<SourceResult>{
     for(const [harness,choices] of sources){
       if(!choices){yield {harness,reason:'unreadable-source'};continue;}
       for(const source of choices){

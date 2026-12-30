@@ -187,7 +187,8 @@ export function qoderCliProfiles(home:string,harness:CliClient,ifInstalled=false
     for(const [id,path] of paths){
       try{
         if(!path)invalid();
-        yield result(harness,profile,cliHistory(path,id));
+        const out=cliHistory(path,id);
+        if(out.messages.size)yield result(harness,profile,out);
       }catch{yield {harness,reason:'unreadable-session',id:digest(profile,id)};}
     }
   }}];

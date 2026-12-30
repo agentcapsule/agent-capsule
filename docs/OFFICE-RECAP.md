@@ -2,7 +2,7 @@
 
 **在聊天里**，说「用 cap 汇总这台电脑上的聊天」，再问「上次在办公助手里讨论的上线方案，最后定了哪一天？」结果会说明收录了哪些客户端、各有几个本机账号。办公记录用于检索，不会在原客户端创建新会话。
 
-**在终端里**，用 `cap recall --local` 汇总，`cap history` 检索。默认收录本机五个编程客户端和下表前三个办公客户端。未安装的应用会自动跳过。SSH 只读取远端编程客户端。
+**在终端里**，用 `cap recall --local` 汇总，`cap history` 检索。默认收录本机支持采集的编程客户端和下表前三个办公客户端。未安装的应用会自动跳过。SSH 只读取远端编程客户端。
 
 ## 选来源
 
@@ -17,8 +17,6 @@
 | 百度搭子企业版 | `cap recall import events.json --harness dumate` | 一个会话的主线程消息事件。只有服务器处理时间时保留为无日期 |
 
 用 `cap recall --local --harness codex,workbuddy,qwenwork` 可以混选编程和办公客户端。豆包工作、豆包 CLI 和百度搭子企业版通过文件导入。豆包网页版单独用 `cap recall --harness doubao-web` 从浏览器收集。
-
-`qoder` 和 `qodercli` 分别选择桌面端和 CLI，国际版和 CN 版使用相同的命令，自动跳过本机未找到的来源。一起采集可用来源时，运行 `cap recall --local --harness qoder,qodercli --json`，把回执中的 `directory` 交给 Recap。Qoder 来源需显式选择，不加入默认扫描、`all`、SSH 或 `.hcapsule` 导出；快照未加密，不能用于恢复或继续原生会话。
 
 ## 本机数据库
 
@@ -68,6 +66,6 @@ cap recall export --index -o office.hcapsule
 cap recall import office.hcapsule
 ```
 
-第一条在源设备上运行，默认打包本机编程和办公记录，以及已入库的网页、豆包和百度搭子企业版记录。`--index` 同时刷新本机索引，可省略。历史索引和历史包都未加密，请私下传输后在另一台电脑运行第二条。
+第一条在源设备上运行，默认打包本机可导出的编程和办公记录，以及已入库的网页、豆包和百度搭子企业版记录。`--index` 同时刷新本机索引，可省略。历史索引和历史包都未加密，请私下传输后在另一台电脑运行第二条。
 
 只想打包已收录的办公记录时，用 `cap recall export --harness workbuddy,doubao -o selected.hcapsule`。`doubao` 包含已有的豆包工作和 CLI 记录。只选一个桌面账号时，可指定一个产品并加 `--profile ID`。
