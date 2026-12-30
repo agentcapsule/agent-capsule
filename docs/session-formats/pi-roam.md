@@ -66,6 +66,8 @@ The versioned text stream contains a header and user or assistant text blocks. A
 
 ### Local History
 
+The local History index uses the Roam sidebar name for the main conversation. If the name is missing or still shows a Capsule recovery key, History uses the first visible user prompt after resets and edits. The title is display metadata for history lookup and the Recap session guide. It stays out of the scan manifest, message text and annual counts.
+
 Select a named instance with `CAPSULE_PI_ROAM_INSTANCE` or set `CAPSULE_PI_ROAM_HOME` for a custom data directory. Replace the IDs below with the History IDs returned by the previous commands.
 
 ```sh
@@ -126,7 +128,9 @@ node scripts/assemble.mjs "<work>" "<history>"
 ```
 
 Only original visible main-path user text with a matching person ID is
-eligible. Copies, replacements, alternate paths, assistant replies and
+eligible. The session guide uses the selected speaker's first visible prompt
+for its title. Shared sidebar names stay out of this index.
+Copies, replacements, alternate paths, assistant replies and
 automated inputs are excluded. Undated messages remain searchable but do
 not contribute to annual totals. Busy or unreadable workers are skipped.
 Unknown IDs fail without collecting an unfiltered History. The flags cannot

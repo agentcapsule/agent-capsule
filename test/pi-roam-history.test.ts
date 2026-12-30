@@ -55,6 +55,7 @@ test('a sole Roam speaker does not inherit unattributed inputs in a personal Rec
 
 test('Pi Roam filters individual main inputs before writing a separate Recap index for each author',()=>{
   const f=fixture(),w=f.worker,{run,state}=localCli(f);
+  f.server.put('pi.things.workspaces',{workspace:'sample',kind:'pi.sessions.session',name:'hidden shared title'});
   w.append(20,10,{kind:'pi.reset',head:20});
   for(const [i,person] of ['secret-A','secret-B','secret-A'].entries()){
     w.append(21+2*i,10,authored(person,'request '+(i+1)));
@@ -73,6 +74,7 @@ test('Pi Roam filters individual main inputs before writing a separate Recap ind
   expect(b).toMatchObject({sessions:1,messages:1,undated:0,name:'same nickname'});
   expect(a.id).not.toBe(b.id);
   const all=run(...roamOnly);
+  expect(run('history','request 2','--harness','pi-roam').items[0].title).toBe('hidden shared title');
   const original=readFileSync(join(all.directory,'manifest.json'));
   const first=run(...roamOnly,'--author',a.id),other=run(...roamOnly,'--author',b.id);
   expect(first.warnings[0]).toMatch(/无法验证当前用户身份|cannot verify account ownership/);
@@ -90,6 +92,7 @@ test('Pi Roam filters individual main inputs before writing a separate Recap ind
       if(row.text==='undated request')expect(row.time).toBeNull();
     }
     const serialized=JSON.stringify([receipt,manifest,rows])+readFileSync(join(receipt.directory,'index.sqlite'),'utf8');
+    expect(serialized).not.toContain('hidden shared title');
     expect(serialized).not.toMatch(/secret-|hidden|same nickname|renamed|final answer/);
     expect(serialized).not.toMatch(excluded);
   }
@@ -199,6 +202,24 @@ test('Pi Roam is a local opt-in and cannot expand automatic, archive or remote r
   expect(existsSync(join(state,'store'))).toBe(false);
   expect(seq()).toEqual(original);
   expect(readMain(worker.path,true)).toEqual(before);
+},30000);
+
+test('Roam History keeps sidebar names in the private index and uses visible prompts for older imports',()=>{
+  const f=fixture(),{server}=f,{run}=localCli(f);
+  const rename=(name:string)=>server.put('pi.things.workspaces',{workspace:'sample',kind:'pi.sessions.session',name});
+  const scan=()=>run('recall','--local','--harness','pi-roam');
+  const hit=()=>run('history','question sample','--harness','pi-roam').items[0];
+  rename('Weekend\nplan  Bearer '+'x'.repeat(24));
+  const receipt=scan(),before=hit();
+  expect(before.title).toBe('Weekend plan [REDACTED]');
+  expect(readFileSync(join(receipt.directory,'manifest.json'),'utf8')).not.toContain('Weekend');
+  expect(readFileSync(join(receipt.directory,before.path),'utf8')).not.toContain('Weekend');
+  rename('Capsule 0123456789ab');
+  scan();
+  expect(hit()).toMatchObject({id:before.id,title:'excluded-before-summary'});
+  server.db.exec('DROP TABLE "pi.things.store:pi.things.workspaces"');
+  expect(scan().status).toBe('complete');
+  expect(hit().title).toBe('excluded-before-summary');
 },30000);
 
 test('explicit local clients share a Roam snapshot and refresh only the selected histories',()=>{

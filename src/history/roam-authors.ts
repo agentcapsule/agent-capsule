@@ -2,6 +2,7 @@ import {mkdirSync,mkdtempSync} from 'node:fs';
 import {join} from 'node:path';
 import {capsuleHome} from '../capsule-paths.ts';
 import {displayText} from '../cli-ui.ts';
+import {sessionTitle} from '../desktop-text.ts';
 import {listMain,locator,readRoamInputs} from '../harnesses/pi-roam/source.ts';
 import {SessionChangedError} from '../session-io.ts';
 import {collectHistory,type Source} from './collect.ts';
@@ -59,7 +60,10 @@ export async function recallRoamAuthor(selected?:string){
       if(out.gaps.size)partial++;
       if(selected===undefined || !out.messages.size)continue;
       matched=true;
-      yield {harness,id,profile,messages:[...out.messages.values()],gaps:[...out.gaps]};
+      // A shared sidebar label may describe somebody else's work.
+      const messages=[...out.messages.values()];
+      const title=historyTitle(sessionTitle(messages[0].text));
+      yield {harness,id,profile,messages,gaps:[...out.gaps],...(title?{title}:{})};
     }
     if(selected!==undefined && !matched)yield {harness,reason:'no-visible-text'};
   }
