@@ -186,6 +186,14 @@ async function main(){
       assert.equal(restored[0].time,new Date(time).toISOString());
     }
   }
+  const [indexed]=run(first,['history','--harness','qoder-cn-cli'],false,cliIndex,redirected).items;
+  const transcript=join(cliIndex,'history',indexed.path),original=readFileSync(transcript);
+  const backup=transcript+'.'+randomUUID()+'.prev';
+  renameSync(transcript,backup);
+  run(first,['recall','--local','--harness','pi'],false,cliIndex,redirected);
+  assert.deepEqual(readFileSync(transcript),original);
+  assert.equal(existsSync(backup),false);
+  assert.equal(run(first,['history','--harness','qoder-cn-cli'],false,cliIndex,redirected).items[0].text,indexed.text);
   console.log('Windows history passed: launcher, skills, Unicode, lookup, and Qoder archives and index retention.');
 }
 main().finally(()=>rmSync(root,{recursive:true,force:true}));

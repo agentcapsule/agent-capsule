@@ -4,7 +4,8 @@ import {historyFrames} from '../src/history/frames.ts';
 import {importHistory} from '../src/history/transfer.ts';
 import {receiveHistory} from '../src/history/ssh.ts';
 import {spawnSync} from 'node:child_process';
-import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,realpathSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {existsSync,linkSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,realpathSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename,dirname,join} from 'node:path';
 import {DatabaseSync} from '../src/sqlite.ts';
@@ -254,6 +255,77 @@ for(const fault of [undefined,'backup','rename'] as const)test(fault?`a failed $
   expect(readFileSync(marker,'utf8')).toBe(fault??'rename');
   expect(readdirSync(dirname(path))).toEqual([basename(path)]);
   expect(find(fault?'previous Qoder version':'updated Qoder version',{role:'user'})).toHaveLength(1);
+});
+
+for(const committed of [false,true])test(`Recall reconciles backups left by a worker stopped ${committed?'after':'before'} commit`,()=>{
+  qoderCli('.qoder','1.2.5','previous Qoder version');
+  const receipt=scan('qodercli');
+  const path=join(receipt.directory,qoderSnapshot(receipt).manifest.sessions[0].path);
+  const previous=readFileSync(path),hook=join(root,'pause-recall-worker.cjs');
+  const stopAt=committed?join(receipt.directory,'manifest.json'):path;
+  writeFileSync(hook,`
+    const fs=require('node:fs'),rename=fs.renameSync;
+    const {parentPort}=require('node:worker_threads');
+    fs.renameSync=(from,to)=>{
+      rename(from,to);
+      if(to===${JSON.stringify(stopAt)} && from.endsWith('.tmp')){
+        parentPort.postMessage({paused:true});
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5000);
+      }
+    };
+    require('node:module').syncBuiltinESMExports();
+  `);
+  qoderCli('.qoder','1.2.5','updated Qoder version');
+  const worker=join(import.meta.dir,'../lib/recall-worker.js');
+  const stopped=spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,['--input-type=module','-e',`
+    import {pathToFileURL} from 'node:url';
+    import {Worker} from 'node:worker_threads';
+    const worker=new Worker(pathToFileURL(${JSON.stringify(worker)}),{
+      execArgv:['--require',${JSON.stringify(hook)}],
+      workerData:{selection:[],filter:[],office:{clients:['qoder-cli'],ifInstalled:['qoder-cli']}},
+    });
+    let timer;
+    try{
+      await new Promise((resolve,reject)=>{
+        timer=setTimeout(()=>reject(new Error('Recall never reached the stop point')),6000);
+        worker.once('error',reject);
+        worker.once('exit',code=>reject(new Error('Recall exited before it was stopped: '+code)));
+        worker.on('message',message=>{if(message.paused)resolve();});
+      });
+    }finally{clearTimeout(timer);await worker.terminate();}
+  `],{cwd:root,encoding:'utf8',timeout:18000,
+    env:{HOME:root,USERPROFILE:root,APPDATA:join(root,'AppData','Roaming'),CAPSULE_HOME:home,PATH:''}});
+  expect(stopped.status,stopped.stderr||String(stopped.error??'')).toBe(0);
+  const backups=()=>readdirSync(dirname(path)).filter(name=>name.endsWith('.prev'));
+  expect(backups()).toHaveLength(1);
+  expect(readFileSync(join(dirname(path),backups()[0]))).toEqual(previous);
+  const updated=readFileSync(path); expect(updated).not.toEqual(previous);
+  writeFileSync(path+'.'+randomUUID()+'.prev','unverified copy');
+  const linked=path+'.'+randomUUID()+'.prev',other=join(root,'other');
+  writeFileSync(other,'not a backup');linkSync(other,linked);
+  // A scan that does not reread Qoder must still reconcile the interrupted write.
+  expect(scan('pi')).toMatchObject({status:'complete',complete:0});
+  expect(readFileSync(path)).toEqual(committed?updated:previous);
+  expect(backups()).toEqual([basename(linked)]);
+  expect(readFileSync(linked,'utf8')).toBe('not a backup');
+  expect(find(committed?'updated Qoder version':'previous Qoder version',{role:'user'})).toHaveLength(1);
+},25000);
+
+test('Recall leaves unverified backups and their transcripts untouched',()=>{
+  qoderCli('.qoder','1.2.5','previous Qoder version');
+  const receipt=scan('qodercli');
+  const path=join(receipt.directory,qoderSnapshot(receipt).manifest.sessions[0].path);
+  const suffix='.'+randomUUID()+'.prev';
+  const unindexed=join(dirname(path),'0'.repeat(64)+'.jsonl');
+  writeFileSync(path,'published pathname has unverified bytes');
+  writeFileSync(path+suffix,'no matching previous version');
+  writeFileSync(unindexed,'no index entry');
+  writeFileSync(unindexed+suffix,'unverified unindexed backup');
+  expect(scan('pi')).toMatchObject({status:'complete',complete:0});
+  expect(readFileSync(path,'utf8')).toBe('published pathname has unverified bytes');
+  expect(readFileSync(path+suffix,'utf8')).toBe('no matching previous version');
+  expect(readFileSync(unindexed,'utf8')).toBe('no index entry');
+  expect(readFileSync(unindexed+suffix,'utf8')).toBe('unverified unindexed backup');
 });
 
 test('a backup cleanup failure keeps the committed archive and index',async()=>{

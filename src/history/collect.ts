@@ -1,4 +1,4 @@
-import {chmodSync,closeSync,constants,fstatSync,lstatSync,mkdirSync,openSync,readSync,realpathSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
+import {chmodSync,closeSync,constants,fstatSync,lstatSync,mkdirSync,openSync,readdirSync,readSync,realpathSync,renameSync,unlinkSync,writeFileSync,type Stats} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {hostname} from 'node:os';
 import {join} from 'node:path';
@@ -11,7 +11,7 @@ import {DatabaseSync} from '../sqlite.ts';
 import {fileBuffers} from '../session-io.ts';
 import {digest,projectLabel,type Gap} from './messages.ts';
 import {beginIndex,checkedIndex,epoch,indexName,sessionPath,type Refreshed} from './index.ts';
-import {historyReaders,isProfileClient,isSSHReader,officeName,profileReaders,qoderProfiles,type ProfileClient} from './clients.ts';
+import {historyReaders,isHistoryClient,isProfileClient,isSSHReader,officeName,profileReaders,qoderProfiles,type ProfileClient} from './clients.ts';
 import {officeSource,type OfficeSelection} from './office/local.ts';
 import {readHistory,type SourceResult,type Session,type Problem,type Reuse} from './read.ts';
 import {chineseUI,webImportHint,webLines,type WebCoverage} from './web-coverage.ts';
@@ -72,6 +72,70 @@ function directory(parent:string,name:string){
   return path;
 }
 
+const ownedHistoryFile=(state:Stats)=>state.isFile() && state.nlink===1 && (!process.getuid || state.uid===process.getuid());
+const backupName=/^([a-f0-9]{64}\.jsonl)\.[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\.prev$/;
+
+function transcriptSha(path:string){
+  try{
+    if(!ownedHistoryFile(lstatSync(path)) || realpathSync(path)!==path)return;
+    const fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+    try{
+      if(!ownedHistoryFile(fstatSync(fd)))return;
+      const hash=createHash('sha256'),bytes=Buffer.allocUnsafe(64*1024);
+      for(let n;(n=readSync(fd,bytes,0,bytes.length,null));)hash.update(bytes.subarray(0,n));
+      return hash.digest('hex');
+    }finally{closeSync(fd);}
+  }catch{return;}
+}
+
+function reconcileBackups(folder:string,db:DatabaseSync){
+  const root=realpathSync(folder),indexed=db.prepare('SELECT sha FROM sessions WHERE path=?');
+  const entries=(path:string)=>{
+    try{
+      const state=lstatSync(path);
+      if(!state.isDirectory() || process.getuid && state.uid!==process.getuid() || realpathSync(path)!==path)return [];
+      return readdirSync(path,{withFileTypes:true});
+    }catch{return [];}
+  };
+  let failures=0;
+  for(const machine of entries(root)){
+    if(!machine.isDirectory() || !/^[a-f0-9]{64}$/.test(machine.name))continue;
+    const machineDir=join(root,machine.name);
+    for(const client of entries(machineDir)){
+      if(!client.isDirectory() || !isHistoryClient(client.name))continue;
+      const dir=join(machineDir,client.name),backups=new Map<string,string[]>();
+      for(const file of entries(dir)){
+        const match=file.isFile()?backupName.exec(file.name):null;
+        if(!match)continue;
+        const copies=backups.get(match[1])??[];
+        copies.push(join(dir,file.name));backups.set(match[1],copies);
+      }
+      for(const [name,copies] of backups){
+        // Only the committed index determines which version is safe to keep.
+        const expected=indexed.get(['sessions',machine.name,client.name,name].join('/'))?.sha;
+        if(typeof expected!=='string')continue;
+        const path=join(dir,name);
+        try{
+          const actual=transcriptSha(path);
+          if(actual===undefined && lstatSync(path,{throwIfNoEntry:false}))continue;
+          if(actual!==expected){
+            const match=copies.find(backup=>transcriptSha(backup)===expected);
+            if(!match)continue;
+            renameSync(match,path);
+          }
+          for(const backup of copies){
+            try{
+              const state=lstatSync(backup,{throwIfNoEntry:false});
+              if(state && ownedHistoryFile(state))unlinkSync(backup);
+            }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')failures++;}
+          }
+        }catch{failures++;}
+      }
+    }
+  }
+  if(failures)process.stderr.write('Could not reconcile '+failures+' interrupted history backup operation(s).\n');
+}
+
 type Backup={path:string;backup:string;published:boolean};
 type Journal={backups:Backup[];created:string[]};
 
@@ -86,8 +150,7 @@ function atomic(path:string,body:string,journal?:Journal){
         const backup=path+'.'+randomUUID()+'.prev';
         const original=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
         try{
-          const state=fstatSync(original);
-          if(!state.isFile() || state.nlink!==1 || process.getuid && state.uid!==process.getuid())throw new Error('Unsafe history file');
+          if(!ownedHistoryFile(fstatSync(original)))throw new Error('Unsafe history file');
           const fd=openSync(backup,'wx',0o600);
           replacement={path,backup,published:false};
           journal.backups.push(replacement);
@@ -272,12 +335,13 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
       const message=failure instanceof Error?failure.message:String(failure);
       const files=failed.map(({path,backup})=>displayText(path)+(backup?' (backup: '+displayText(backup)+')':''));
       const recovery='Save any listed .prev backups first. After fixing the I/O error, rerun Recall for the affected source ' +
-        '(cap recall --local for local history) with the same configuration. This refreshes the index from current logs, not from backups.';
+        '(cap recall --local for local history) with the same configuration. Recall reconciles verified backups before refreshing the index from current logs.';
       throw new AggregateError([failure,...failed.map(({error})=>error)],
         [message+' Could not restore '+failed.length+' history file(s).',...files,recovery].join('\n'),{cause:failure});
     }
   };
   return withHistory<Receipt>(home,async(root,folder,started,current)=>{
+    reconcileBackups(folder,current.db);
     const sessions:Entry[]=[],failures:(Problem&{source:string})[]=[];
     let stage:RecallProgress['stage']='start',last=0;
     function announce(next:RecallProgress['stage']){
