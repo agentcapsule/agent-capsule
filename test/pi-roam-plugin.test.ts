@@ -2,7 +2,7 @@ import {expect,onTestFinished,test} from 'bun:test';
 import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {argumentsFor} from '../integrations/pi-roam/actions.ts';
+import {argumentsFor,sessionOptions} from '../integrations/pi-roam/actions.ts';
 import {appendHistory,drafts,history,marker,type Draft} from '../integrations/pi-roam/history.ts';
 import {acknowledgement,drain,enqueue,inbox,listen,type Bridge} from '../integrations/pi-roam/inbox.ts';
 import {activeTranscript} from '../src/harnesses/pi-roam/durable.ts';
@@ -50,12 +50,28 @@ test('Roam plugin exposes only owner commands and a server-only worker contract'
   for(const path of ['server.ts','worker.ts','web.tsx','actions.ts','history.ts'])
     expect(read(path)).not.toMatch(/\bsubmit\s*\(|\.runModel\(|sqlite|outbox|SlashRewrites/i);
   expect(argumentsFor('sessions','')).toEqual(['sessions','pi-roam']);
+  expect(argumentsFor('sessions','picker')).toEqual(['sessions','pi-roam','-n','500']);
   expect(argumentsFor('save','sample@default:1')).toEqual(['save','sample@default:1','--harness','pi-roam','-c','text']);
   expect(argumentsFor('inspect','local')).toEqual(['inspect','local']);
   expect(argumentsFor('export','local').slice(0,3)).toEqual(['export','local','-o']);
   expect(argumentsFor('load','local').slice(0,4)).toEqual(['load','local','--to','pi-roam']);
   for(const value of ['--store','../outside','remote:ref','name && command'])expect(()=>argumentsFor('load',value)).toThrow();
   expect(()=>argumentsFor('save','1')).toThrow();
+});
+
+test('Roam picker identifies compacted and blocked sessions without sending private paths',()=>{
+  const base={workspace:join('private-root','garden'),session:'private-store',completedAtMs:10};
+  const result=sessionOptions({truncated:true,sessions:[
+    {...base,id:'one@default:1',firstMessage:'Grow herbs',updatedAtMs:15},
+    {...base,id:'two@default:3',hasCompactionContext:true},
+    {...base,id:'three@default:1',skipped:'Worker is busy'},
+  ]});
+  expect(result).toMatchObject({truncated:true,sessions:[
+    {id:'one@default:1',preview:'Grow herbs',project:'garden',updated:15,unavailable:false},
+    {preview:'',compacted:true,project:'garden',updated:10},
+    {preview:'Worker is busy',unavailable:true},
+  ]});
+  expect(JSON.stringify(result)).not.toContain('private-');
 });
 
 test('Durable import keeps the active reset and text but cannot accept tasks or unfinished history',async()=>{

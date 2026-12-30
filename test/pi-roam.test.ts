@@ -261,6 +261,9 @@ test('setup installs Roam alone, runs the five CLI actions and detects a modifie
     {env:{...env,INSTANCE:instance,ACTION:name,VALUE:value},cwd:directory,encoding:'utf8',timeout:15000});
   const id=action('sessions').split(' ')[0];
   expect(id).toBe('sample@default:10');
+  const picker=JSON.parse(action('sessions','picker'));
+  expect(picker.sessions).toMatchObject([{id,preview:'inherited',project:'project',unavailable:false}]);
+  expect(JSON.stringify(picker)).not.toContain('store.sqlite');
   const saved=JSON.parse(action('save',id));
   expect(JSON.parse(action('inspect',saved.ref))).toBeTruthy();
   expect(JSON.parse(action('export',saved.ref)).image).toEqual(saved.image);
