@@ -25,6 +25,8 @@ export class SourceError extends Error {
 }
 export interface Source {
   profiles?:ReadonlyMap<string,string|null>;
+  roam?:{binding:string;current:()=>string};
+  authorOnly?:true;
   name:string;
   read:()=>Iterable<SourceResult>|AsyncIterable<SourceResult>;
 }
@@ -350,10 +352,23 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     const scoped=selected || profiles && (profiles.size!==desktopReaders.length || desktopReaders.some(client=>profiles.get(client)!==null));
     const selection=scoped?[...readers,...(profiles?.keys()??[])]:undefined;
     const localStatus=selection && sources[0].status==='complete'?'scoped':sources[0].status;
-    const warnings=sources[0].clients['pi-roam']?.searchable?[chineseUI()?
-      'Pi Roam 共享会话可能有多位发言人。离线记录无法确认哪些用户发言来自你本人。':
-      'Shared Pi Roam sessions may include several people. Offline history cannot verify which user messages are yours.']:undefined;
-    const indexDeferred=current.finish({finished,status:localStatus,refreshed,retained});
+    const client=sources[0].clients['pi-roam'];
+    const warnings=roam?.authorOnly?[chineseUI()?
+      '仅包含所选 Pi Roam 发言人的主线用户原话，可能来自共享会话。离线筛选无法验证当前用户身份。':
+      'Only the selected Pi Roam speaker’s main user messages, including shared chats. Offline selection cannot verify account ownership.']:
+      client?.searchable?[chineseUI()?
+        'Pi Roam 共享会话可能有多位发言人。离线记录无法确认哪些用户发言来自你本人。':
+        'Shared Pi Roam sessions may include several people. Offline history cannot verify which user messages are yours.']:undefined;
+    // A mixed scan can succeed for another client even when every Roam
+    // worker failed. Only this instance's results may advance its receipt.
+    const profile=profiles?.get('pi-roam');
+    const access=local && 'roam' in local?local.roam:undefined;
+    const roamStatus:Status=client?.skipped || client?.partial?(client.sessions?'partial':'failed'):'complete';
+    const scan=profile && access && sources[0].source==='local'?
+      {profile,binding:access.binding,status:roamStatus,skipped:client?.skipped??0,partial:client?.partial??0,
+        listingFailed:failures.some(f=>f.source==='local' && f.harness==='pi-roam' && f.reason==='unreadable-source')}:undefined;
+    if(access && access.current()!==access.binding)throw new Error('Roam access changed. Refresh History.');
+    const indexDeferred=current.finish({finished,status:localStatus,refreshed,retained,roam:scan});
     atomic(manifest,JSON.stringify({version:1,started,finished,selected:selection,
       status,complete,partial,sources,sessions,failures,warnings},null,2)+'\n');
     return {directory:root,machine:hostname(),status,complete,partial,sources,web:current.web(),

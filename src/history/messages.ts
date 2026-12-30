@@ -3,9 +3,11 @@ import {desktopMessages,submittedText} from '../desktop-text.ts';
 import {antigravityHumanBody} from '../harnesses/antigravity/steps.ts';
 import {scrubText} from '../paths.ts';
 import {createHash} from 'node:crypto';
+import type {RoamAttribution} from '../harnesses/pi-roam/durable.ts';
 
 export const digest=(...values:string[])=>createHash('sha256').update(JSON.stringify(values)).digest('hex');
-export type Message={id:string;role:'user'|'assistant';time:string|number|null;text:string;sidechain?:true;timeBasis?:'activity'};
+export type RoamLabels=RoamAttribution & {audience:'private'|'shared'|'unknown'};
+export type Message={id:string;role:'user'|'assistant';time:string|number|null;text:string;sidechain?:true;timeBasis?:'activity';roam?:RoamLabels};
 // Keep just the final directory component. A workspace is a search label,
 // never an instruction to traverse another directory.
 export function projectLabel(cwd:unknown){

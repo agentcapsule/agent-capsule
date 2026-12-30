@@ -7,6 +7,7 @@ import type {Entry} from './collect.ts';
 import {digest,historyTitle,type Message} from './messages.ts';
 import {HistoryFileChanged,lineReader,type HistoryLine} from './lines.ts';
 import {webCoverage} from './web-coverage.ts';
+import {roamIndex,type RoamScan} from './roam-index.ts';
 
 export const indexName='index.sqlite';
 export const sessionPath=(source:string,harness:string,profile:string,id:string)=>
@@ -90,6 +91,7 @@ interface Scan {
   // Source -> client -> one profile, or null for every profile.
   refreshed:ReadonlyMap<string,ReadonlyMap<string,string|null>>;
   retained?:ReadonlySet<string>;
+  roam?:RoamScan;
 }
 
 // The index is disposable. JSONL remains the only copy of message text.
@@ -129,6 +131,8 @@ export function beginIndex(root:string,run:string){
     const insert=db.prepare('INSERT INTO messages VALUES(?,?,?,?,?,?,?,?,?)');
     const post=fts&&!rebuild?db.prepare('INSERT INTO pairs(rowid,token) VALUES (?,?)'):undefined;
     const exists=db.prepare('SELECT sha FROM sessions WHERE id=?');
+    let roam:ReturnType<typeof roamIndex>|undefined;
+    const instanceIndex=()=>roam??=roamIndex(db);
     const dropPairs=fts&&!rebuild?db.prepare('DELETE FROM pairs WHERE rowid IN (SELECT rowid FROM messages WHERE sid=?)'):undefined;
     const dropRows=db.prepare('DELETE FROM messages WHERE sid=?');
     const link=db.prepare('INSERT OR REPLACE INTO history_links VALUES(?,?)');
@@ -154,6 +158,7 @@ export function beginIndex(root:string,run:string){
       const title=historyTitle(entry.title);
       if(title)setTitle.run(id,entry.sha256,title);
       else if(old)dropTitle.run(id);
+      if(entry.harness==='pi-roam' && entry.source==='local')instanceIndex().add(id,messages);
       if(old?.sha===entry.sha256)return;
       if(old)clear(id);
       let start=0;
@@ -216,6 +221,7 @@ export function beginIndex(root:string,run:string){
           if(owner===undefined || owner!==null && owner!==row.profile)continue;
           if(scan?.retained?.has(String(row.parent??row.id)))continue;
           if(row.profile)dropProfile.run(row.id);
+          if(row.harness==='pi-roam')instanceIndex().remove(String(row.id));
           clear(String(row.id));
           unlink.run(row.id);
           dropTitle.run(row.id);
@@ -225,6 +231,7 @@ export function beginIndex(root:string,run:string){
       // Imports share this index. Only an actual local collection can refresh
       // its date. Keep this small receipt in the same transaction as the rows.
       if(scan){
+        if(scan.roam)instanceIndex().finish(scan.roam,run,scan.finished);
         db.exec('CREATE TABLE IF NOT EXISTS local_scan (id INTEGER PRIMARY KEY,run TEXT,finished TEXT,status TEXT)');
         db.prepare('INSERT OR REPLACE INTO local_scan VALUES (1,?,?,?)').run(run,scan.finished,scan.status);
       }

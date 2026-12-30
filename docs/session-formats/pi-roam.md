@@ -3,7 +3,7 @@
 | Field | Value |
 | --- | --- |
 | Analyzed Harness Version | 1.11.0 · d9f5a45 · Chord 4 |
-| Spec Revision | 1.2.0 |
+| Spec Revision | 1.3.0 |
 | Last Verified Date | 2026-12-28 |
 | Verification Status | Partial / Preview |
 | Capsule Adapter Entrypoints | [Discovery and capture](../../src/harnesses/pi-roam/adapter.ts), [Chord](../../src/harnesses/pi-roam/chord.ts), [Durable](../../src/harnesses/pi-roam/durable.ts), [archive](../../src/harnesses/pi-roam/archive.ts), [receiver](../../src/harnesses/pi-roam/receiver.ts), [plugin](../../integrations/pi-roam/plugin.json) |
@@ -66,6 +66,8 @@ The versioned text stream contains a header and user or assistant text blocks. A
 
 ### Local History
 
+The local History index uses the Roam sidebar name for the main conversation. If the name is missing or still shows a Capsule recovery key, History uses the first visible user prompt after resets and edits. The title is display metadata for history lookup and the Recap session guide. It stays out of the scan manifest, message text and annual counts.
+
 Select a named instance with `CAPSULE_PI_ROAM_INSTANCE` or set `CAPSULE_PI_ROAM_HOME` for a custom data directory. Replace the IDs below with the History IDs returned by the previous commands.
 
 ```sh
@@ -91,6 +93,80 @@ When all main messages are omitted but an eligible branch remains, the main keep
 The scanner checks up to 256 alternate candidates per main. Alternate paths share an additional budget of 100,000 entries and 128 MiB, including shared prefixes. Incomplete or invalid paths are skipped and reported as gaps. A busy or changed main can keep its last successful result marked as a previous scan. Other instances are unchanged. Retirement removes search entries. Older plaintext files can remain in the local History directory.
 
 Default scans, `--harness all`, SSH and History exports skip Roam. The independent History projection never feeds native handoff. Receivers still get the active text and any current context summary described above. [History tests](../../test/pi-roam-history.test.ts) and [cross-client migration tests](../../test/pi-roam.test.ts) exercise both paths using the same stores.
+
+### Instance-scoped History for trusted local callers
+
+The [read-only interface](../../src/history/roam.ts) uses the same canonical instance as [explicit collection](../../src/history/local.ts). Construct it inside a trusted host. Keep the environment, Capsule home and optional authority out of request data. A call opens a short, read-only SQLite transaction. It never refreshes History, contacts a model or searches another instance.
+
+```ts
+import {roamHistoryScope} from './src/history/roam.ts';
+
+const scope = roamHistoryScope();
+const range = {from: Date.UTC(2026, 0), until: Date.UTC(2027, 0)};
+const {scan, lines, version} = scope.metadata(range);
+```
+
+The interval uses UTC milliseconds with an inclusive start and exclusive end. Omit it to include undated lines. Only locally collected Pi Roam main messages verified in this instance's latest scan qualify. The response contains opaque full History IDs, line numbers, proofs, roles, times, attribution and visible-only flags. Metadata reads no JSONL. These are visible messages, including those with unknown authorship. A caller must apply its own eligibility rules before presenting personal statistics.
+
+The [instance receipt](../../src/history/roam-index.ts) tracks the latest attempt (`finished`), last usable scan (`valid`), status, skipped and partial counts, retained main families and list failures. Partial scans admit only rechecked families. A failed scan returns no lines. General History can still find retained snapshots. A missing or inconsistent mapping, legacy index or unavailable read-only SQLite requires a refresh or a supported runtime. Run `cap recall --local --harness pi-roam` to upgrade an offline index. This leaves other instances alone.
+
+The pinned [input contract](https://github.com/earendil-works/pi/blob/d9f5a45b395f596a66cda82b8e61e053978149e6/apps/roam/plugins/harness/contract.ts#L120-L135) records the person who spoke. [Owner admission](https://github.com/earendil-works/pi/blob/d9f5a45b395f596a66cda82b8e61e053978149e6/apps/roam/src/things/owner-access.ts#L15-L36) and [session access](https://github.com/earendil-works/pi/blob/d9f5a45b395f596a66cda82b8e61e053978149e6/apps/roam/src/api/v1/shared/session-access.ts#L9-L18) are live, caller-specific decisions. The offline reader lacks the authenticated caller and complete membership information. It reports unknown speaker and audience and denies personal text. A display name, sender block, chat digest or This device cannot establish either fact.
+
+An authenticated host can supply `RoamAuthority` to both `roamHistorySource(env, authority)` at explicit collection and `roamHistoryScope(env, home, authority)` at query time. This adapter is a trusted dependency. No page or plugin provides it in this release. Its `current()` must verify the live Owner and supply the canonical instance directory, person ID and an opaque epoch covering all relevant permissions and visibility. It must reject revoked access and advance the epoch on any membership change. Its `audience(session)` must deny inaccessible sessions and only assert private or shared when verified. No account ID, name or epoch is written to the attribution index. A change of principal or epoch requires a new authorized scan.
+
+- Only original structured person inputs can be self or other. Bare `pi.user` and replacements have unknown authorship and origin. Capsule copies in the marker's Durable commit are imported and undated. Later native turns keep their own dates. Only verified numeric message clocks qualify for a time interval. Replacement and suspected registration clocks are excluded.
+- For a selected line call `scope.readPersonal({id, line, proof, version}, range)` using the same trusted scope and interval. Only dated, private, native user input verified as self can return text. The lookup rechecks eligibility, access binding, full ID, byte proof and labels. The version binds the interval, session hashes, visibility and instance scan. Every explicit rescan of this instance invalidates prior selections, even with identical text. Other scans leave them valid.
+- The index describes the last explicit scan. Source edits, resets and deletions become visible on refresh. The host must invalidate access immediately when visibility changes. Keep these identifiers server-side. They do not grant permission or replace short-lived user authorization. [Synthetic scope tests](../../test/pi-roam-scope.test.ts) cover offline and authenticated reads.
+
+### Personal Recap from Pi Roam
+
+Local speaker selection creates a separate snapshot. It never grants access
+to `readPersonal` or supplies the authenticated host's owner binding.
+
+Use the same local Roam instance for both commands. Listing speakers reads
+visible main inputs without saving a History index. It reports a display
+name when available, counts and an instance-specific ID. People can share
+a display name. The ID comes from the canonical instance and the exact
+`author.person` value. Neither the name nor the ID verifies account ownership
+or current membership.
+
+```sh
+cap recall --local --harness pi-roam --list-authors --json
+cap recall --local --harness pi-roam --author <id> --json
+```
+
+Choose your ID explicitly, even if only one person appears. Check the receipt
+status, skipped sessions and unattributed inputs. A single listed speaker
+does not establish who wrote the remaining messages. If collection fails,
+stop and check the source. Never substitute the default mixed History.
+
+From the Recap skill directory, use the receipt's `directory` as `<history>`
+and a new private directory for `<work>`. Adjust the year and time zone.
+
+```sh
+node scripts/history.mjs "<history>" --source local --harness pi-roam --year 2026 --zone Asia/Shanghai --prepare "<work>"
+```
+
+Review the coverage, then follow the Recap skill to write the drafts in
+`<work>`. Assemble with the same History directory used for preparation.
+
+```sh
+node scripts/assemble.mjs "<work>" "<history>"
+```
+
+Only original visible main-path user text with a matching person ID is
+eligible. The session guide uses the selected speaker's first visible prompt
+for its title. Shared sidebar names stay out of this index.
+Copies, replacements, alternate paths, assistant replies and
+automated inputs are excluded. Undated messages remain searchable but do
+not contribute to annual totals. Busy or unreadable workers are skipped.
+Unknown IDs fail without collecting an unfiltered History. The flags cannot
+be combined with other clients, remote collection or export.
+
+Each selection writes a fresh plaintext `$CAPSULE_HOME/pi-roam-*/history`.
+The normal index is untouched. Use only conversations you have permission
+to process. Keep reports and working directories separate, review them
+before sharing and remove each dedicated snapshot when no longer needed.
 
 ### Setup and commands
 
