@@ -169,8 +169,9 @@ export function qoderCliProfiles(home:string,harness:CliClient,ifInstalled=false
   const {variable,directory}=layouts[harness];
   const root=resolve(process.env[variable] || join(home,directory));
   const projects=join(root,'projects');
-  if(ifInstalled && !lstatSync(projects,{throwIfNoEntry:false}))return [];
   const profile=digest(harness,root);
+  // Report the checked root even when it is absent, so a refresh prunes only that profile.
+  if(ifInstalled && !lstatSync(projects,{throwIfNoEntry:false}))return [{profile,absent:true as const,read:()=>[]}];
   return [{profile,*read():Generator<SourceResult>{
     if(!lstatSync(projects).isDirectory() || realpathSync(projects)!==projects)invalid();
     const paths=new Map<string,string|null>();

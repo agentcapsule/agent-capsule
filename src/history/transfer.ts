@@ -138,9 +138,10 @@ export async function exportHistory(path:string|undefined,workspace:string,home=
     if(!refresh && (selected.web.length || selected.indexed.length))recoverInterruptedHistory(home);
     if(!refresh)await write();
     const filter=selected.native.length===historyReaders.length?undefined:selected.native;
+    // The requested office selection decides whether the index counts as fully refreshed.
     const history=refresh?await collectHistory([],home,{
       name:'local',write,profiles:desktop.profiles,absent:desktop.absent,
-    },workspace,filter):undefined;
+    },workspace,filter,undefined,{clients:profileClients,profile:profileId,...(selected.ifInstalled.length?{ifInstalled:selected.ifInstalled}:{})}):undefined;
     const officeAccounts=Object.fromEntries([...accounts].map(([key,ids])=>[key,ids.size]));
     return {action:'export' as const,file,officeAccounts,sessions,partial,skipped,messages,bytes:lstatSync(file).size,encrypted:false,history,web,clients};
   }catch(error){

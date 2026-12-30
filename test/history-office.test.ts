@@ -4,7 +4,7 @@ import {historyFrames} from '../src/history/frames.ts';
 import {importHistory} from '../src/history/transfer.ts';
 import {receiveHistory} from '../src/history/ssh.ts';
 import {spawnSync} from 'node:child_process';
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from '../src/sqlite.ts';
@@ -16,7 +16,7 @@ import {qoderAppDatabase} from '../src/harnesses/qoder/desktop/history.ts';
 
 let home:string,root:string;
 beforeEach(()=>{
-  root=mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'office-'));
+  root=realpathSync(mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'office-')));
   home=join(root,'history-home');
   mkdirSync(join(root,'AppData','Roaming'),{recursive:true});
 });
@@ -223,6 +223,48 @@ for(const installed of [false,true])test(`indexed export refreshes Qoder when ${
     expect(historyStatus(home)).toMatchObject({status:'current',needsRecall:false});
     expect(find('',{harness:'qoder-cli'})).toEqual([]);
   }
+});
+
+test('switching the Qoder CLI configuration root keeps other roots indexed and retires a removed root',()=>{
+  const custom=join(root,'custom'),node=process.env.CAPSULE_NODE24??Bun.which('node')!;
+  const ok=(config:string|undefined,...args:string[])=>{
+    const r=spawnSync(node,[join(import.meta.dir,'../lib/cli.js'),...args,'--json'],{cwd:root,encoding:'utf8',
+      env:{HOME:root,USERPROFILE:root,APPDATA:join(root,'AppData','Roaming'),CAPSULE_HOME:home,PATH:'',
+        ...(config===undefined?{}:{QODER_CONFIG_DIR:config})}});
+    expect(r.status,r.stderr).toBe(0);
+    return JSON.parse(r.stdout);
+  };
+  const pi=join(root,'.pi','agent','sessions','--example--');
+  mkdirSync(pi,{recursive:true});
+  write(join(pi,'old.jsonl'),[{type:'session',version:3,id:'old',cwd:root},{type:'message',id:'a',message:{role:'user',content:'Pi fixture'}}]);
+  qoderCli('.qoder','1.2.5','custom root session',custom);
+  ok(join(custom,'.qoder'),'recall','--local','--harness','qodercli');
+  expect(find('custom root session',{role:'user'})).toHaveLength(1);
+  // The default root was checked and found absent; the custom root was not checked.
+  ok(undefined,'recall','--local','--harness','qodercli');
+  expect(find('custom root session',{role:'user'})).toHaveLength(1);
+  ok(undefined,'recall','export','--index','-o',join(root,'default-root.hcapsule'));
+  expect(find('custom root session',{role:'user'})).toHaveLength(1);
+  qoderCli('.qoder','1.2.5','default root session');
+  ok(undefined,'recall','--local','--harness','qodercli');
+  expect(find('root session',{role:'user'})).toHaveLength(2);
+  // Removing a scanned root retires its own entries only.
+  rmSync(custom,{recursive:true});
+  ok(join(custom,'.qoder'),'recall','--local','--harness','qodercli');
+  expect(find('custom root session',{role:'user'})).toEqual([]);
+  expect(find('default root session',{role:'user'})).toHaveLength(1);
+});
+
+test('an indexed export without Qoder leaves the history scoped',()=>{
+  const pi=join(root,'.pi','agent','sessions','--example--');
+  mkdirSync(pi,{recursive:true});
+  write(join(pi,'old.jsonl'),[{type:'session',version:3,id:'old',cwd:root},{type:'message',id:'a',message:{role:'user',content:'Pi fixture'}}]);
+  const others=localReaders.filter(reader=>reader!=='qoder' && reader!=='qodercli').join(',');
+  const archive=join(root,'others.hcapsule');
+  expect(cli('recall','export','--index','--harness',others,'-o',archive)).toMatchObject({sessions:1});
+  expect(historyStatus(home)).toMatchObject({status:'scoped',needsRecall:true});
+  cli('recall','export','--index','--harness',others+',qoder,qodercli','-o',join(root,'with-qoder.hcapsule'));
+  expect(historyStatus(home)).toMatchObject({status:'current',needsRecall:false});
 });
 
 test('Qoder CLI preserves path-prefixed prompts and excludes command records',()=>{

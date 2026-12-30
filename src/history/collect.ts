@@ -10,7 +10,7 @@ import {readObservation} from '../observation-file.ts';
 import {DatabaseSync} from '../sqlite.ts';
 import {fileBuffers} from '../session-io.ts';
 import {digest,projectLabel,type Gap} from './messages.ts';
-import {beginIndex,checkedIndex,epoch,indexName,sessionPath} from './index.ts';
+import {beginIndex,checkedIndex,epoch,indexName,sessionPath,type Refreshed} from './index.ts';
 import {historyReaders,isProfileClient,isSSHReader,officeName,profileReaders,qoderProfiles,type ProfileClient} from './clients.ts';
 import {officeSource,type OfficeSelection} from './office/local.ts';
 import {readHistory,type SourceResult,type Session,type Problem,type Reuse} from './read.ts';
@@ -25,7 +25,7 @@ export class SourceError extends Error {
 }
 export interface Source {
   profiles?:ReadonlyMap<string,string|null>;
-  absent?:ReadonlySet<ProfileClient>;
+  absent?:ReadonlyMap<ProfileClient,string>;
   name:string;
   read:()=>Iterable<SourceResult>|AsyncIterable<SourceResult>;
 }
@@ -321,16 +321,16 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     // walk. An enumerated source can retire obsolete paths in this case too.
     const finished=new Date().toISOString();
     const profiles=roam?.profiles && desktop?new Map([...desktop.profiles,...roam.profiles]):local?.profiles??desktop?.profiles;
-    const refreshed=new Map<string,ReadonlyMap<string,string|null>>();
+    const refreshed=new Map<string,ReadonlyMap<string,Refreshed>>();
     const remoteProfiles=new Map(remotes.map(source=>[source.name,source.profiles]));
     const retained=new Set<string>();
     for(const report of sources){
       if(sourceFailures.some(reason=>report.issues[reason]))continue;
       const localScan=report.source==='local';
       const accounts=localScan?profiles:remoteProfiles.get(report.source);
-      const clients=new Map<string,string|null>(readers.filter(id=>localScan || isSSHReader(id)).map(id=>[id,null]));
+      const clients=new Map<string,Refreshed>(readers.filter(id=>localScan || isSSHReader(id)).map(id=>[id,null]));
       for(const [client,owner] of accounts??[])clients.set(client,owner);
-      if(localScan)for(const client of local?.absent??desktop?.absent??[])clients.set(client,null);
+      if(localScan)for(const [client,profile] of local?.absent??desktop?.absent??[])clients.set(client,{absent:profile});
       const profile=accounts?.get('pi-roam');
       for(const f of failures){
         if(f.source!==report.source)continue;
@@ -341,9 +341,10 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
       }
       refreshed.set(report.source,clients);
     }
-    const scoped=selected || (desktop && !roam?
-      officeSelection.profile!==undefined || profileReaders.some(client=>!officeSelection.clients.includes(client)):
-      profiles && profileReaders.some(client=>profiles.get(client)!==null && !local?.absent?.has(client)));
+    // A supplied profile source doesn't make a full-scan request; its ownership only allows pruning.
+    const scoped=selected!==undefined || (local && 'read' in local?
+      local.profiles!==undefined || local.absent!==undefined:
+      officeSelection.profile!==undefined || profileReaders.some(client=>!officeSelection.clients.includes(client)));
     const selection=scoped?[...readers,...(profiles?.keys()??[])]:undefined;
     const localStatus=selection && sources[0].status==='complete'?'scoped':sources[0].status;
     const warnings=sources[0].clients['pi-roam']?.searchable?[chineseUI()?
