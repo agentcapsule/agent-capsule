@@ -78,9 +78,9 @@ export function isSSHReader(id:unknown):id is RemoteReader{
 }
 export const historyReaders=ids.filter(isReader);
 export const profileReaders=ids.filter(isProfileClient);
-export const desktopReaders=profileReaders.filter(id=>!isQoderProfile(id));
 export const sshProfileReaders=profileReaders.filter(isSSHReader);
-export const localReaders=[...historyReaders,...desktopReaders,...Object.keys(qoderFamilies) as (keyof typeof qoderFamilies)[]];
+export const localReaders=[...historyReaders,...profileReaders.filter(id=>!isQoderProfile(id)),
+  ...Object.keys(qoderFamilies) as (keyof typeof qoderFamilies)[]];
 export const webClients=ids.filter(isWebClient);
 export const defaultWebClients=webClients;
 export const webFileClients=ids.filter(acceptsWebFile);

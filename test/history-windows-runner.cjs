@@ -130,10 +130,15 @@ async function main(){
   const appScan=run(first,['recall','--local','--harness','qoder'],false,appIndex,redirected);
   assert.equal(appScan.sources[0].clients['qoder-cn-app'].sessions,1);
   const appItems=()=>run(first,['history','--harness','qoder-cn-app'],false,appIndex,redirected).items;
-  function unknownAppData(root){
-    const scan=run(first,['recall','--local','--harness','pi,qoder'],false,appIndex,root);
+  function unknownAppData(location){
+    const scan=run(first,['recall','--local','--harness','pi,qoder'],false,appIndex,location);
     assert.equal(scan.status,'partial','Unavailable APPDATA is not an uninstall');
     assert.equal(scan.sources[0].issues['unreadable-source'],1);
+    const packed=run(first,['recall','export','--index','--harness','pi,qoder','-o',
+      join(root,randomUUID()+'.hcapsule')],false,appIndex,location);
+    assert.equal(packed.sessions,1);
+    assert.equal(packed.history.status,'partial');
+    assert.equal(packed.history.sources[0].issues['unreadable-source'],1);
     const items=appItems();
     assert.equal(items.length,1);
     assert.equal(items[0].retained,true);
@@ -165,14 +170,22 @@ async function main(){
   const piLog=join('.pi','agent','sessions','--demo--','chat.jsonl');
   mkdirSync(dirname(join(second,piLog)),{recursive:true});
   writeFileSync(join(second,piLog),readFileSync(join(first,piLog)));
-  const mixed=run(first,['recall','export','--index','-o',join(root,'different-home.hcapsule')],false,cliIndex,redirected,second);
-  assert(mixed.sessions>0);
-  for(const [,harness] of versions){
-    assert.equal(mixed.history.sources[0].clients[harness],undefined);
-    const items=run(first,['history','--harness',harness],false,cliIndex,redirected).items;
-    assert.equal(items.length,1,'Windows export must not prune '+harness+' from USERPROFILE');
-    assert.equal(items[0].retained,true);
+  for(const [label,shellHome] of [['different-home',second],['empty-home','']]){
+    const mixedArchive=join(root,label+'.hcapsule'),receiver=join(root,label+'-import');
+    const mixed=run(first,['recall','export','--index','-o',mixedArchive],false,cliIndex,redirected,shellHome);
+    assert(mixed.sessions>0);
+    assert.equal(run(second,['recall','import',mixedArchive],false,receiver).imported,mixed.sessions);
+    for(const harness of ['qoder-cn-app',...versions.map(([,client])=>client)]){
+      assert.equal(mixed.history.sources[0].clients[harness].sessions,1,label+' must read '+harness+' from its profile');
+      const items=run(first,['history','--harness',harness],false,cliIndex,redirected).items;
+      assert.equal(items.length,1);
+      assert.equal(items[0].retained,undefined);
+      const restored=run(second,['history','--harness',harness],false,receiver).items;
+      assert.equal(restored.length,1);
+      assert.equal(restored[0].text,items[0].text);
+      assert.equal(restored[0].time,new Date(time).toISOString());
+    }
   }
-  console.log('Windows history passed: launcher, skills, Unicode, archives, lookup, and Qoder index retention.');
+  console.log('Windows history passed: launcher, skills, Unicode, lookup, and Qoder archives and index retention.');
 }
 main().finally(()=>rmSync(root,{recursive:true,force:true}));

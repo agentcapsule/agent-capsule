@@ -5,7 +5,7 @@ import {qoderCliProfiles} from '../../harnesses/qoder/cli/history.ts';
 import {qoderAppProfiles} from '../../harnesses/qoder/desktop/history.ts';
 import type {Source} from '../collect.ts';
 import {digest,historyTitle} from '../messages.ts';
-import type {ProfileClient} from '../clients.ts';
+import {isQoderProfile,type ProfileClient} from '../clients.ts';
 import type {SourceResult} from '../read.ts';
 import {invalid,nativeId,result,snapshot} from './common.ts';
 import {officeDatabase} from './database.ts';
@@ -125,8 +125,10 @@ export function officeSource({clients,profile,ifInstalled}:OfficeSelection,home=
     const optional=ifInstalled?.includes(client)??false;
     let choices:Candidate[];
     try{
-      if(!isAbsolute(home))invalid();
-      choices=readers[client](realpathSync(home),optional);
+      // A shell HOME override is not a Windows Qoder profile root.
+      const sourceHome=process.platform==='win32' && isQoderProfile(client)?homedir():home;
+      if(!isAbsolute(sourceHome))invalid();
+      choices=readers[client](realpathSync(sourceHome),optional);
     }catch{sources.set(client,undefined);continue;}
     if(optional && !choices.length && !profile){absent.add(client);continue;}
     const matches=profile?choices.filter(c=>c.profile.startsWith(profile)):choices;
