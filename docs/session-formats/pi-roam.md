@@ -92,6 +92,38 @@ The scanner checks up to 256 alternate candidates per main. Alternate paths shar
 
 Default scans, `--harness all`, SSH and History exports skip Roam. The independent History projection never feeds native handoff. Receivers still get the active text and any current context summary described above. [History tests](../../test/pi-roam-history.test.ts) and [cross-client migration tests](../../test/pi-roam.test.ts) exercise both paths using the same stores.
 
+### Separate speakers for Recap
+
+Use the same local Roam instance for both commands. Listing speakers reads
+visible main inputs without saving a History index. It reports a display
+name when available, counts and an instance-specific ID. People can share
+a display name. The ID comes from the canonical instance and the exact
+`author.person` value. Neither the name nor the ID verifies account ownership
+or current membership.
+
+```sh
+cap recall --local --harness pi-roam --list-authors --json
+cap recall --local --harness pi-roam --author <id> --json
+```
+
+Choose one listed ID at a time. Use a separate output directory for each
+person, even if they shared every conversation. Check the receipt status,
+skipped sessions and unattributed inputs. Pass that receipt's `directory`
+to the Recap history script for both preparation and assembly. Restrict the
+source to local Pi Roam. Never substitute the default mixed History on error.
+
+Only original visible main-path user text with a matching person ID is
+eligible. Copies, replacements, alternate paths, assistant replies and
+automated inputs are excluded. Undated messages remain searchable but do
+not contribute to annual totals. Busy or unreadable workers are skipped.
+Unknown IDs fail without collecting an unfiltered History. The flags cannot
+be combined with other clients, remote collection or export.
+
+Each selection writes a fresh plaintext `$CAPSULE_HOME/pi-roam-*/history`.
+The normal index is untouched. Use only conversations you have permission
+to process. Keep reports and working directories separate, review them
+before sharing and remove each dedicated snapshot when no longer needed.
+
 ### Setup and commands
 
 Pi Roam 1.11.0 requires Node.js 26.15.1 or newer. For a named Pi, select its name for setup and load. In the example below, replace `work` with your Pi name and use a fresh destination directory.

@@ -6,7 +6,7 @@ import {SessionChangedError,stamp} from '../../session-io.ts';
 import {entries} from '../session-files.ts';
 import {serverTables,snapshot,workerTables,type Snapshot} from './chord.ts';
 import {activeTranscript,check,decode,id} from './durable.ts';
-import {readWorker,readWorkerHistory} from './worker.ts';
+import {readWorker,readWorkerHistory,readWorkerInputs} from './worker.ts';
 
 const serverPath=(instance:string)=>join(instance,'server','store.sqlite');
 const sessionPattern=/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/;
@@ -169,4 +169,9 @@ export function readRoamHistory(path:string){
     return {...result,partial:before.partial || result.partial};
   });
   return {id,workspace,...value};
+}
+
+export function readRoamInputs(path:string){
+  const {id,value}=readStable(path,false,undefined,(source,before)=>readWorkerInputs(source,before.main));
+  return {id,...value};
 }

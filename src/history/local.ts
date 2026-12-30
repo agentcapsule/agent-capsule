@@ -14,10 +14,15 @@ export function collectLocalRoam(selection:ReturnType<typeof collectionSelection
   return collectHistory([],undefined,roamHistorySource(),workspace,selection.native,undefined,selection.office);
 }
 
-export function roamHistorySource(env=process.env):Source{
+export function roamProfile(env=process.env){
   const harness='pi-roam';
   const {instance}=roamTarget(harnessHome(harness,env),env);
-  const profile=digest(harness,instance);
+  return {instance,profile:digest(harness,instance)};
+}
+
+export function roamHistorySource(env=process.env):Source{
+  const harness='pi-roam';
+  const {instance,profile}=roamProfile(env);
   return {name:'local',profiles:new Map([[harness,profile]]),*read():Generator<SourceResult>{
     let mains;
     try{mains=listMain(instance,true);}
