@@ -31,9 +31,14 @@ export const posixGroups = {
 export const windowsGroups = {
   '--quality': units,
   '--core': store,
-  '--migration': migration,
+  '--migration': [...migration, 'chat-surface-matrix'],
   '--history': piHistory,
   '--platform': platform,
+};
+
+export const windowsOffline = {
+  cases: ['t3code-receiver', 'regression-corpus'],
+  pattern: 'T3 offline |RC-003 .* in the pi(-roam)? native|RC-001/007 .* in-place move',
 };
 
 export const windowsIdentity = {

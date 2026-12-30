@@ -45,7 +45,7 @@ After building, run `bun run check:pr` for all five groups on your host, or run 
 | --- | --- | --- | --- |
 | Quality | `bun run check:quality` | Static checks, units, harness boundaries, README examples and workflows | Static checks and units |
 | Core | `bun run test:core` | Store integrity, recovery, sharing, cache, CLI and onboarding | Store integrity, recovery and sharing |
-| Migration | `bun run test:migration` | Indexed sessions, paths, session formats, client matrix and portable regressions | Indexed sessions and paths |
+| Migration | `bun run test:migration` | Indexed sessions, paths, session formats, client matrix and portable regressions | Indexed sessions, paths, client matrix, offline receivers and in-place moves |
 | History | `bun run test:history` | Collection, reads, indexing, transfers, office and web imports, Pi and Pi Roam history | Pi and Pi Roam history, native CLI history and Skills |
 | Platform | `bun run test:platform` | Filesystem, launchers, session discovery and sandbox paths | Filesystem, launchers, session discovery and file identity |
 
@@ -64,6 +64,8 @@ The separate `windows-rebuild` job uses a disposable Windows Server 2025 runner 
 The [archive smoke test](scripts/migration-smoke.mjs) covers all 16 combinations of Codex, Claude Code, Pi and DSH, including recapture. DSH checks stop at the plugin queue. Record Wine runs separately from native Windows results and distinguish reopening a conversation from sending a model turn. Keep the [benchmark matrix](docs/MIGRATION-MATRIX.md) reproducible from its frozen reports.
 
 For the full Linux or macOS suite, prepare the pinned runtimes with `bun run dev:setup`, build the DSH native addon and set `CAPSULE_CODEX_BIN` as described in the [regression corpus guide](test/regression-corpus/README.md) and [native CI job](.github/workflows/ci.yml).
+
+Edit [the shared Recall guide](skills/agent-capsule/recall/README.md) and run `bun scripts/sync-recall.ts` to refresh the standalone Skill and marketplace copies. Commit those files together. `bun run check:static` checks that the copies match. Keep client-specific permissions in the Skill or plugin entry point.
 
 ## Before opening a PR
 

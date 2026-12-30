@@ -8,7 +8,7 @@
 
 选一句[安装提示词](../README.zh-CN.md#安装和更新)发给 Agent，默认安装正式版。原生 Windows 迁移、办公聊天汇总和网页批量采集需要 1.4 或更高版本。
 
-需要权限时点「允许」，常用的话可以为 cap 选「始终允许」或开启当前会话的自动执行模式。装好后按提示新开对话，试试下面任意一句。
+按提示授予所需权限。装好后可以直接说你想做什么。
 
 | 客户端 | 第一句可以怎么问 |
 | --- | --- |
@@ -20,13 +20,27 @@
 
 还没有对话可以试？用下面的[审稿样例](#体验样例)。更新时，直接问「帮我查一下 cap 有没有新版」。
 
+### 其他 Agent
+
+只要 Agent 能在本机运行 cap，就可以在当前对话里[汇总和回查聊天](#日常汇总与回查)，也可以请它写年终信。读写这个客户端自己的会话需要[原生支持](MIGRATION-MATRIX.md)。
+
+客户端支持 Skill 时，可以让 Agent 安装[通用 Skill](../skills/agent-capsule)。手动导入时，把 [SKILL.md](../skills/agent-capsule/SKILL.md) 和 [recall/README.md](../skills/agent-capsule/recall/README.md) 按原目录结构放在 `agent-capsule/` 下，用客户端的导入功能安装，或复制到它指定的技能目录。只支持单文件导入时，选 `SKILL.md` 即可。已有旧版时，沿用原来的安装方式和目录更新，保留自定义文件。
+
+按需重新加载，在新对话的技能列表中确认 `agent-capsule`。
+
+客户端不支持 Skill 时，Agent 默认把两份文档保存在 `~/.config/agents/skills/agent-capsule/`。如果你指定只装在当前项目，则保存在项目根目录下的 `.agents/skills/agent-capsule/`。新对话里可以让 Agent 直接读取其中的 `SKILL.md`。
+
+要验证 Agent 能否调用 cap，问它「帮我查一下本机的 Agent Capsule 版本」。
+
 ### 在终端里
 
 [原生 Windows](#原生-windows) 请按下方 PowerShell 步骤操作。macOS、Linux 或 WSL 下，[一行安装命令](../README.zh-CN.md#安装和更新)会依次安装 CLI、用 `cap setup` 配置客户端，再用 `cap doctor` 检查结果。DSH 提示 `locked` 时，先退出桌面版，再运行 `cap setup --dsh-profile desktop`。只配置 Pi 用 `pi install npm:agent-capsule`，只配置 Antigravity 用 `cap setup --antigravity`。
 
 用 `cap update --check` 检查当前渠道的更新，运行 `cap update` 确认升级。手动升级后重跑 `cap setup`。若 npm 超时，在安装命令的第一个 `&&` 前加上 `--registry=https://registry.npmmirror.com` 再试。[安装与更新细节](../INSTALL.md)
 
-[Pi Roam](../integrations/pi-roam/README.md) 只迁移文字，[T3 Code](session-formats/t3code.md#receive-in-t3-code) 通过 Codex 或 Claude Code 接收会话。用 `cap move --help` 查看可用目标。
+在运行会话的电脑上用 `cap setup --pi-roam` 配置 [Pi Roam](../integrations/pi-roam/README.md)。面板支持迁移文字。要回查聊天，启用 **Home folder skills**，在对话里提及 `@cap`。旧版只装了面板时，按[其他 Agent](#其他-agent) 的步骤导入通用 Skill。
+
+[T3 Code](session-formats/t3code.md#receive-in-t3-code) 通过 Codex 或 Claude Code 接收会话。用 `cap move --help` 查看可用目标。
 
 ## 日常汇总与回查
 
@@ -48,7 +62,7 @@ cap history --session SESSION_ID
 
 **按月浏览**　`cap history --since 2026-03-01 --until 2026-04-01` 列出 3 月有消息的会话，按 UTC 计算，不含 4 月 1 日和无日期的消息。每条结果显示可用的会话标题和当月消息预览。加 `--json` 后，用 `nextOffset` 的值作为下一页的 `--offset`，直到返回 `null`。各页的会话条数相加就是总数，单条结果里的 `count` 表示当月消息数。
 
-**汇总范围**　默认扫描本机的 Codex、Claude Code、Pi、DSH、Antigravity，以及 WorkBuddy、千问办公和百度搭子个人版。跳过未安装的客户端，办公助手默认收录所有本机账号。桌面环境下，结果还会附上一个 5 分钟内有效的[网页收集链接](#导入网页聊天)。想加上 ChatGPT 或 Gemini 再点开，浏览器不会自行弹出。
+**汇总范围**　默认扫描本机的 Codex、Claude Code、Pi、DSH、Antigravity，以及 WorkBuddy、千问办公和百度搭子个人版。跳过未安装的客户端，办公助手默认收录所有本机账号。桌面环境下，结果还会附上一个 5 分钟内有效的[网页收集链接](#导入网页聊天)。链接默认选中 ChatGPT、Gemini 和豆包。点开后才会启动网页收集。
 
 ### 办公助手
 
@@ -153,20 +167,33 @@ Pi Roam 需要在本机显式选择。只收集 Roam 时运行 `cap recall --loc
 
 ## 导入网页聊天
 
-**在 Agent 里**，点开本机汇总结果里的链接，也可以说「用 cap 收集 ChatGPT 和 Gemini 的网页聊天」。只在 Mac 的 Safari 登录时，可以说「用 Safari，只收 Gemini 网页端近一年的聊天」。已有官方 ZIP 的话，直接告诉 Agent 文件位置，请它导入，无需解压。
+**在 Agent 里**，点开本机汇总结果里的链接，也可以说「用 cap 收集 ChatGPT、Gemini 和豆包的网页聊天」。只在 Mac 的 Safari 登录时，可以说「用 Safari，只收 Gemini 网页端近一年的聊天」。已有官方 ZIP 的话，直接告诉 Agent 文件位置，请它导入，无需解压。
 
-**在终端里**，用 `cap recall --harness chatgpt,gemini` 主动打开浏览器，或运行 `cap recall` 选择网站和时间范围。已有 ZIP 时，在下载目录运行 `cap recall import "export.zip"`，把文件名换成自己的。
+**DeepSeek 网页版**
+
+1. 打开 [DeepSeek](https://chat.deepseek.com/)，点左下角头像 → **系统设置** → **数据管理**。
+2. 在「导出所有历史对话」一栏点 **导出**，稍等片刻。按钮变成 **下载** 后，点它保存 ZIP。已有「下载」按钮时可直接点击。
+3. 回到当前对话，说「请导入这个 DeepSeek 网页 ZIP，接着做回顾」。给出本机文件路径，或附上 ZIP，无需解压。记录私密时优先用本机路径。也可以先用已有记录继续，稍后再补。
+
+在终端运行 `cap recall import "deepseek.zip" --harness deepseek`，文件名换成实际路径。已解压时可直接导入 `chat_sessions` 目录或旧版 `conversations.json`。用 `cap history --harness deepseek` 查看网页记录，`dsh` 对应本机 DeepSeek Harness。
+
+**在终端里**，用 `cap recall --harness chatgpt,gemini,doubao-web` 主动打开浏览器，或运行 `cap recall` 选择网站和时间范围。已有 ZIP 时，在下载目录运行 `cap recall import "export.zip"`，把文件名换成自己的。
 
 ### 从浏览器收集
 
 | 想收集的内容 | 命令 |
 | --- | --- |
-| 两个网站，使用浏览器扩展 | `cap recall --harness chatgpt,gemini` |
+| ChatGPT、Gemini 和豆包，使用浏览器扩展 | `cap recall --harness chatgpt,gemini,doubao-web` |
+| 豆包网页版，使用浏览器扩展（试用） | `cap recall --harness doubao-web` |
 | 仅 ChatGPT 近一年，使用浏览器扩展 | `cap recall --harness chatgpt --web-range year` |
-| 两个网站，使用 Mac 上的 Safari | `cap recall --safari` |
+| ChatGPT 和 Gemini，使用 Mac 上的 Safari | `cap recall --safari` |
 | 仅 Gemini 近一年，使用 Safari | `cap recall --safari --harness gemini --web-range year` |
 
 两种方式都支持 `--web-range`。默认 `since` 首次收集侧栏可见的全部会话，以后只保存新增或变化的内容。`year` 只收过去 12 个月有日期的消息，`all` 重新读取全部可见会话。扩展和 Safari 各自记录进度，写入同一份 History。
+
+扩展、来源菜单直接回车和 `cap recall --harness all` 默认选中 ChatGPT、Gemini 和豆包。只想收集**豆包网页版**时，单独选择 `doubao-web`。豆包工作和 CLI 文件继续用 `doubao` 导入。
+
+收集完成后，用 `cap history --harness doubao-web` 检索。
 
 #### Chrome、Chromium、Edge 和 Brave
 
@@ -183,7 +210,9 @@ Pi Roam 需要在本机显式选择。只收集 Roam 时运行 `cap recall --loc
      - macOS 按 Cmd + Shift + G，粘贴后按回车，确认选择 `extension` 文件夹。
      - Linux 桌面按 Ctrl + L，粘贴后按回车，确认选择 `extension` 文件夹。
 
-安装后引导页会自动继续。授权访问所选网站，按提示登录。保持收集页和工作窗口打开，直到浏览器显示结果。
+从本机汇总链接进入时，回到引导页，勾选要收集的网站，点「开始收集」。如果已在命令里指定网站，安装后会自动继续。授权访问所选网站，按提示登录。保持收集页和工作窗口打开，直到浏览器显示结果。
+
+使用官方 ZIP 时，无需安装扩展。在「导入官方 ZIP」里点网站名称，按提示导出。回到刚才的对话，把 ZIP 交给 Agent。Agent 在这台电脑上时，发本机路径即可，也可以直接附上原始 ZIP，无需解压。
 
 扩展在后台分批写入 History。本机正忙或暂时没收到回执时，扩展会继续读其他会话并自动重试。某条会话格式异常时，其余会话仍可入库。网站要求暂停时，扩展先处理其他网站。轮到该网站时若还需等待超过 15 秒，页面会提示下次可收集的时间。
 
@@ -202,7 +231,7 @@ Pi Roam 需要在本机显式选择。只收集 Roam 时运行 `cap recall --loc
 
 #### 核对结果与迁移
 
-浏览器会保留 ChatGPT 和 Gemini 侧栏可见的会话标题。ChatGPT 官方导出也可以提供标题。Gemini Takeout 按活动记录提问，无法还原原会话名。旧记录缺少标题时，可以用新版扩展或 Safari 重新收集。
+浏览器会保留 ChatGPT、Gemini 和豆包侧栏可见的会话标题。ChatGPT 官方导出也可以提供标题。Gemini Takeout 按活动记录提问，无法还原原会话名。旧记录缺少标题时，可以用新版扩展或 Safari 重新收集。
 
 用 `cap history --status` 查看每个网站的消息数和日期覆盖情况。等收集完成后，用 `cap recall export --harness chatgpt,gemini -o web.hcapsule` 导出两个网站的历史，包括此前收录的记录。文件未加密，请私下传输。
 

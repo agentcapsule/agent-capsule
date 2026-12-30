@@ -35,6 +35,8 @@ For a pending or aborted turn, follow the active parent chain to the latest assi
 
 Select a leaf and walk its parents before assembling the prompt. A `compaction` has a summary and `firstKeptEntryId`. A `context_edit` can change the contribution of earlier entries. A branch summary belongs to a path. Reading the last N physical lines cannot reconstruct any of these operations reliably. The linear fast path hands complex trees to the indexed projector. Built-in upstream operations include `projectContextEntry`, `convertToLlm` and `getCurrentSystemMessage`. Capture needs a completed assistant checkpoint. After import, every synthesized entry (including `session_info`) becomes the parent of the next one.
 
+For a private `-c text` save without `--turns`, an empty assistant response with `stopReason: "error"` followed by an identical resubmission of the text prompt counts as a failed attempt. The saved view keeps the retry, reports the number of skipped attempts and retains the source turn numbers. Distinct questions and incomplete tool rounds still require a valid checkpoint. Explicit turn selection uses the original turn numbers.
+
 ### Offline History
 
 `cap recall --local --harness pi` follows the last persisted entry and its parents, matching the path Pi reopens from disk. A selection held only in a running client is invisible until it writes an entry. A metadata entry can select a path without contributing text. A missing parent marks the result partial and ends the walk. Edits and omissions affect only their own descendants. History retains authored turns across compaction and leaves out summaries, tool records and thinking.

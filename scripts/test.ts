@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process';
 import {existsSync, mkdtempSync, readdirSync, realpathSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
-import {portable, posixGroups, testFiles, units, windowsGroups, windowsIdentity} from './test-suites.ts';
+import {portable, posixGroups, testFiles, units, windowsGroups, windowsIdentity, windowsOffline} from './test-suites.ts';
 
 const root=resolve(import.meta.dir,'..');
 const requested=process.argv[2]??'--all';
@@ -24,6 +24,7 @@ if (mode === '--unit' || windows) {
   if (mode === '--unit') runSynthetic(units);
   else if (Object.hasOwn(windowsGroups, mode)) {
     runSynthetic(windowsGroups[mode as keyof typeof windowsGroups]);
+    if (mode === '--migration') runSynthetic(windowsOffline.cases, ['-t', windowsOffline.pattern]);
     if (mode === '--history') runDirect(['node', 'test/history-windows-runner.cjs']);
     if (mode === '--platform') runSynthetic(windowsIdentity.cases, ['-t', windowsIdentity.pattern]);
   } else throw new Error('The sandbox corpus requires Linux or macOS. Run bun run check:pr on Windows.');
