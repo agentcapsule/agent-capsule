@@ -1,4 +1,4 @@
-import {chmodSync,lstatSync,mkdirSync,realpathSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
+import {chmodSync,closeSync,constants,fstatSync,lstatSync,mkdirSync,openSync,readSync,realpathSync,renameSync,unlinkSync,writeFileSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {hostname} from 'node:os';
 import {join} from 'node:path';
@@ -72,11 +72,34 @@ function directory(parent:string,name:string){
   return path;
 }
 
-function atomic(path:string,body:string){
+type Backup={path:string;backup:string;published:boolean};
+type Journal={backups:Backup[];created:string[]};
+
+function atomic(path:string,body:string,journal?:Journal){
   const temp=path+'.'+randomUUID()+'.tmp';
+  let replacement:Backup|undefined;
   try{
     writeFileSync(temp,body,{flag:'wx',mode:0o600});
+    if(journal){
+      if(lstatSync(path,{throwIfNoEntry:false})){
+        // Copy rollback bytes without taking the published pathname away from readers.
+        const backup=path+'.'+randomUUID()+'.prev';
+        const original=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+        try{
+          const state=fstatSync(original);
+          if(!state.isFile() || state.nlink!==1 || process.getuid && state.uid!==process.getuid())throw new Error('Unsafe history file');
+          const fd=openSync(backup,'wx',0o600);
+          replacement={path,backup,published:false};
+          journal.backups.push(replacement);
+          try{
+            const bytes=Buffer.allocUnsafe(64*1024);
+            for(let n;(n=readSync(original,bytes,0,bytes.length,null));)writeFileSync(fd,bytes.subarray(0,n));
+          }finally{closeSync(fd);}
+        }finally{closeSync(original);}
+      }else journal.created.push(path);
+    }
     renameSync(temp,path);
+    if(replacement)replacement.published=true;
   }finally{if(lstatSync(temp,{throwIfNoEntry:false}))unlinkSync(temp);}
 }
 
@@ -98,7 +121,7 @@ export function prepareSession(root:string,source:string,session:Session){
   return {entry,path,body};
 }
 
-function saveSession(root:string,source:string,session:Session):Entry{
+function saveSession(root:string,source:string,session:Session,journal?:Journal):Entry{
   const {entry,path,body}=prepareSession(root,source,session);
   const state=lstatSync(path,{throwIfNoEntry:false});
   let unchanged=false;
@@ -107,7 +130,7 @@ function saveSession(root:string,source:string,session:Session):Entry{
     for(const block of fileBuffers(path))hash.update(block);
     unchanged=hash.digest('hex')===entry.sha256;
   }
-  if(!unchanged)atomic(path,body);
+  if(!unchanged)atomic(path,body,journal);
   return entry;
 }
 
@@ -208,22 +231,53 @@ export function recoverInterruptedHistory(home=capsuleHome(),notice?:()=>void){
   }finally{lock.close();}
 }
 
-export async function withHistory<T>(home:string,work:(root:string,folder:string,started:string,index:ReturnType<typeof beginIndex>)=>Promise<T>){
+export async function withHistory<T>(home:string,work:(root:string,folder:string,started:string,index:ReturnType<typeof beginIndex>)=>Promise<T>,
+  settleFiles?:(failure:unknown)=>void){
   mkdirSync(home,{mode:0o700,recursive:true});
   const root=directory(home,'history');
   const lock=lockHistory(root);
-  let index:ReturnType<typeof beginIndex>|undefined;
+  let index:ReturnType<typeof beginIndex>|undefined,failure:unknown;
   try{
     const folder=directory(root,'sessions');
     index=beginIndex(root,new Date().toISOString());
     return await work(root,folder,index.run,index);
-  }finally{try{index?.close();}finally{lock.close();}}
+  }catch(error){failure=error;throw error;}
+  finally{
+    // A rollback must finish before another writer can publish its files.
+    try{settleFiles?.(failure);}finally{try{index?.close();}finally{lock.close();}}
+  }
 }
 
 export type RecallProgress={stage:Harness|'start'|'ssh'|'finish';sessions:number};
 export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),local?:Source|LocalWriter,workspace=process.cwd(),selected?:readonly Harness[],
   notify?:(update:RecallProgress)=>void,office?:OfficeSelection):Promise<Receipt>{
-  return withHistory(home,async(root,folder,started,current)=>{
+  const journal:Journal={backups:[],created:[]};
+  let committed=false;
+  const settleFiles=(failure:unknown)=>{
+    const failed:{path:string;backup?:string;error:unknown}[]=[];
+    const remove=(path:string)=>{
+      try{unlinkSync(path);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')failed.push({path,error});}
+    };
+    if(committed){
+      for(const {backup} of journal.backups)remove(backup);
+      if(failed.length)process.stderr.write('Could not remove '+failed.length+' history backup file(s).\n');
+      return;
+    }
+    for(const {path,backup,published} of [...journal.backups].reverse()){
+      if(!published){remove(backup);continue;}
+      try{renameSync(backup,path);}catch(error){failed.push({path,backup,error});}
+    }
+    for(const path of journal.created)remove(path);
+    if(failed.length){
+      const message=failure instanceof Error?failure.message:String(failure);
+      const files=failed.map(({path,backup})=>displayText(path)+(backup?' (backup: '+displayText(backup)+')':''));
+      const recovery='Save any listed .prev backups first. After fixing the I/O error, rerun Recall for the affected source ' +
+        '(cap recall --local for local history) with the same configuration. This refreshes the index from current logs, not from backups.';
+      throw new AggregateError([failure,...failed.map(({error})=>error)],
+        [message+' Could not restore '+failed.length+' history file(s).',...files,recovery].join('\n'),{cause:failure});
+    }
+  };
+  return withHistory<Receipt>(home,async(root,folder,started,current)=>{
     const sessions:Entry[]=[],failures:(Problem&{source:string})[]=[];
     let stage:RecallProgress['stage']='start',last=0;
     function announce(next:RecallProgress['stage']){
@@ -245,7 +299,7 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
             failures.push({...result,source:source.name});
             report.issues[result.reason]=(report.issues[result.reason]??0)+1;
           }else{
-            const entry=saveSession(folder,source.name,result);
+            const entry=saveSession(folder,source.name,result,journal);
             // Match the default history query. Internal jobs and sidechains
             // must not extend the date range shown for a user's chats.
             for(const message of result.messages){
@@ -353,12 +407,13 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
       'Pi Roam 共享会话可能有多位发言人。离线记录无法确认哪些用户发言来自你本人。':
       'Shared Pi Roam sessions may include several people. Offline history cannot verify which user messages are yours.']:undefined;
     const indexDeferred=current.finish({finished,status:localStatus,refreshed,retained});
+    committed=true;
     atomic(manifest,JSON.stringify({version:1,started,finished,selected:selection,
       status,complete,partial,sources,sessions,failures,warnings},null,2)+'\n');
     return {directory:root,machine:hostname(),status,complete,partial,sources,web:current.web(),
       ...(warnings?{warnings}:{}),
       ...(indexDeferred?{indexDeferred:true}:{})};
-  });
+  },settleFiles);
 }
 
 export function canBrowse(source:SourceReport){
