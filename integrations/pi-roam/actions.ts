@@ -21,7 +21,8 @@ interface SessionRow {
 export function sessionOptions({sessions,truncated}:{sessions:SessionRow[];truncated:boolean}){
   return {truncated,sessions:sessions.map(row=>({
     id:row.id,
-    preview:row.skipped || row.firstMessage || row.title || '',
+    preview:row.skipped || row.firstMessage || '',
+    title:!row.skipped && row.title && row.title!=='History only · '+(row.firstMessage??'')?row.title:undefined,
     compacted:!!row.hasCompactionContext,
     project:row.skipped || row.association==='history-only'?'':basename(row.workspace),
     historyOnly:row.association==='history-only',

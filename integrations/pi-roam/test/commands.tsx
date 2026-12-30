@@ -25,7 +25,7 @@ for(const label of ['Sessions','Save','Export','Inspect','Load']){
         if(args.action==='sessions')return JSON.stringify({sessions:[
           {id:'busy@default:1',preview:'Worker is busy',unavailable:true,project:''},
           {id:'one@default:1',preview:'Find a hotel',project:'travel'},
-          {id:'two@default:23',preview:'Grow herbs',project:'garden'},
+          {id:'two@default:23',title:'Balcony garden',preview:'Grow herbs',project:'garden'},
         ]});
         if(args.action==='save')return JSON.stringify({image:'a'.repeat(64)});
         return 'Receipt for '+label;
@@ -48,17 +48,18 @@ for(const label of ['Sessions','Save','Export','Inspect','Load']){
       await page.user.click(item);
       if(label==='Save'||label==='Sessions'){
         const list={action:'sessions',value:'picker'};
-        await page.screen.findByText('Grow herbs');
+        await page.screen.findByText('Balcony garden');
         assert.deepEqual(calls,[list]);
         assert.equal(page.screen.getByRole('option',{name:/Worker is busy/}).getAttribute('aria-disabled'),'true');
-        await page.user.keyboard('garden');
+        await page.user.keyboard(label==='Save'?'herbs':'balcony');
         await waitFor(()=>assert.equal(page.screen.queryByText('Find a hotel'),null));
-        await page.user.click(page.screen.getByText('Grow herbs'));
+        await page.user.click(page.screen.getByText('Balcony garden'));
+        await page.screen.findByText('Grow herbs');
         await page.screen.findByText('two@default:23');
         assert.deepEqual(calls,[list]);
         await page.user.click(page.screen.getByRole('button',{name:'Back to sessions'}));
         await page.user.click(await page.screen.findByRole('button',{name:'Refresh'}));
-        await page.user.click(await page.screen.findByText('Grow herbs'));
+        await page.user.click(await page.screen.findByText('Balcony garden'));
         await page.user.click(await page.screen.findByRole('button',{name:'Capsule Save'}));
         await page.screen.findByText('Saved to Capsule');
         assert.deepEqual(calls,[list,list,{action:'save',value:'two@default:23'}]);

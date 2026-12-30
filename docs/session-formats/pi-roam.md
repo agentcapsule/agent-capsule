@@ -110,7 +110,7 @@ If the server is stopped, start it when ready instead of running apply. With no 
 
 Named instances load the plugin under `$XDG_CONFIG_HOME/pi/server/<name>/plugins` on Linux (default `~/.config/pi/server/<name>/plugins`), `~/.config/pi/server/<name>/plugins` on macOS, or `%USERPROFILE%\.config\pi\server\<name>\plugins` on Windows. A custom Pi uses its own `plugins` folder. Setup also installs the local Capsule launcher and protects independently edited files. Doctor's `integrations.piRoamPlugin` checks installed files and the launcher. Apply or restart to activate a changed plugin.
 
-Open the Roam command palette with Ctrl+K (Cmd+K on macOS) and search for Capsule. These owner actions call the local CLI directly and consume no model tokens. Both Sessions and Save let you filter up to 500 recent conversations by message, project or ID. Select a row to see its details. Busy or unavailable sessions show the reason and cannot be saved. Refresh after the session settles.
+From the Roam home screen, open Coding. Click Search or press Ctrl+K (Cmd+K on macOS) and search for Capsule. These owner actions call the local CLI directly and consume no model tokens. Both Sessions and Save let you filter up to 500 recent conversations by sidebar name, message preview, project or ID. A readable sidebar name stays visible after compaction even when no user prompt remains in the active context. Select a row to see its details. Busy or unavailable sessions show the reason and cannot be saved. Refresh after the session settles.
 
 | Command | Input and result |
 | --- | --- |

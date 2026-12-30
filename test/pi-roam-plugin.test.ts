@@ -63,12 +63,12 @@ test('Roam picker identifies compacted and blocked sessions without sending priv
   const base={workspace:join('private-root','garden'),session:'private-store',completedAtMs:10};
   const result=sessionOptions({truncated:true,sessions:[
     {...base,id:'one@default:1',firstMessage:'Grow herbs',updatedAtMs:15},
-    {...base,id:'two@default:3',hasCompactionContext:true},
-    {...base,id:'three@default:1',skipped:'Worker is busy'},
+    {...base,id:'two@default:3',title:'Weekend plans',hasCompactionContext:true},
+    {...base,id:'three@default:1',title:'private-title',skipped:'Worker is busy'},
   ]});
   expect(result).toMatchObject({truncated:true,sessions:[
     {id:'one@default:1',preview:'Grow herbs',project:'garden',updated:15,unavailable:false},
-    {preview:'',compacted:true,project:'garden',updated:10},
+    {title:'Weekend plans',preview:'',compacted:true,project:'garden',updated:10},
     {preview:'Worker is busy',unavailable:true},
   ]});
   expect(JSON.stringify(result)).not.toContain('private-');

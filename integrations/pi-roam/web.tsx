@@ -11,14 +11,14 @@ const labels={
 };
 const copy={
   loading:'Looking for sessions…',empty:'No sessions in this Pi.',noMatch:'No matches. Try a different search.',
-  search:'Search above by message, project or ID',refresh:'Refresh',back:'Back to sessions',
+  search:'Search above by title, message, project or ID',refresh:'Refresh',back:'Back to sessions',
   limit:'Showing recent sessions. Older conversations may be missing.',sessionId:'Session ID',
   reference:'Local Capsule name or image ID',working:'Working…',saved:'Saved to Capsule',details:'Save details',
   compacted:'Compacted conversation',conversation:'Conversation',history:'History only',
 };
 const messages=capsulePlugin.messages({en:{...labels,...copy},zh:{...labels,
   loading:'正在查找会话…',empty:'当前实例没有会话',noMatch:'未找到匹配项，请换个关键词',
-  search:'在上方搜索消息、项目或会话 ID',refresh:'刷新',back:'返回会话列表',
+  search:'在上方搜索标题、消息、项目或会话 ID',refresh:'刷新',back:'返回会话列表',
   limit:'仅列出最近的会话，较早的会话可能未显示。',sessionId:'会话 ID',
   reference:'本地 Capsule 名称或镜像 ID',working:'处理中…',saved:'已保存到 Capsule',details:'保存详情',
   compacted:'已压缩的会话',conversation:'会话',history:'仅历史记录',
@@ -47,7 +47,7 @@ function Panel({action}:{action:Action}){
   const query=useCommandMenuQuery().trim().toLowerCase();
   const translate=useMessageText();
   const text=(key:keyof typeof copy)=>translate(messages.message(key));
-  const title=(item:Choice)=>item.preview || text(item.compacted?'compacted':'conversation');
+  const title=(item:Choice)=>item.title || item.preview || text(item.compacted?'compacted':'conversation');
   const picker=action==='sessions'||action==='save';
   const [list,setList]=useState<List>();
   const [selected,select]=useState<Choice>();
@@ -70,7 +70,7 @@ function Panel({action}:{action:Action}){
   },[held,picker,run,refresh]);
   if(!held)return <p style={stack}>{hold.kind==='loading'?'Opening Capsule…':'Capsule requires a Pi owner.'}</p>;
   if(picker && !selected){
-    const matches=list?.sessions.filter(item=>[title(item),item.project,item.id].some(s=>s.toLowerCase().includes(query)));
+    const matches=list?.sessions.filter(item=>[title(item),item.preview,item.project,item.id].some(s=>s.toLowerCase().includes(query)));
     return <>
       <div style={{...bar,padding:'10px 14px'}}>
         <small role="status">{error || text(!list?'loading':!list.sessions.length?'empty':!matches?.length?'noMatch':'search')}</small>
@@ -97,6 +97,7 @@ function Panel({action}:{action:Action}){
   }}>
     {selected?<div style={{display:'grid',gap:6,minWidth:0}}>
       <strong>{title(selected)}</strong>
+      {selected.title && selected.preview && selected.preview!==selected.title && <span>{selected.preview}</span>}
       <small>{description(selected,text('history'))}</small>
       <details open={action==='sessions'}><summary>{text('sessionId')}</summary><code>{selected.id}</code></details>
     </div>:<label style={{display:'grid',gap:8,minWidth:0}}>{text('reference')}

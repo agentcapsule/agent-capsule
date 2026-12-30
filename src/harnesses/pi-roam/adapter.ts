@@ -6,7 +6,7 @@ import {scrubText} from '../../paths.ts';
 import {portableWorkspace} from '../../portable-paths.ts';
 import {MAX_SESSION_RECORD_BYTES,SessionChangedError,stamp,writeJsonRows} from '../../session-io.ts';
 import {harnessDialects} from '../tool-catalog.ts';
-import type {HarnessAdapter,SessionRecord} from '../types.ts';
+import type {HarnessAdapter,IndexedSession,SessionRecord} from '../types.ts';
 import type {SaveOptions} from '../../image.ts';
 import {check} from './durable.ts';
 import {instances,listMain,readMain} from './source.ts';
@@ -50,7 +50,7 @@ export const piRoamAdapter:HarnessAdapter<'pi-roam'>={
   *files(home,includeSkipped){
     for(const instance of instances(home)){
       try{
-        for(const item of listMain(instance))yield {session:item.session,modified:item.modified,
+        for(const item of listMain(instance))yield {session:item.session,modified:item.modified,title:item.title,
           record:{harness:'pi-roam',id:item.id,revision:''}};
       }catch{
         if(includeSkipped)yield {session:join(instance,'server','store.sqlite'),modified:0,
@@ -58,7 +58,7 @@ export const piRoamAdapter:HarnessAdapter<'pi-roam'>={
       }
     }
   },
-  async discover(session,workspace,roots,includeSkipped,indexed){
+  async discover(session,workspace,roots,includeSkipped,indexed?:IndexedSession & {title?:string}){
     const base={harness:'pi-roam' as const,session,version:'Chord 4',completedAtMs:indexed?.modified??0};
     try{
       check(indexed?.record.revision!=='unsupported','unsupported or unreadable server store');
@@ -70,7 +70,7 @@ export const piRoamAdapter:HarnessAdapter<'pi-roam'>={
       const firstMessage=preview(0);
       return {...base,id:source.id,workspace:workspaceOf(source),nativeCwd:workspaceOf(source),
         completedAtMs:source.modified,firstMessage,lastMessage:preview(-1),
-        title:source.workspace?undefined:'History only · '+firstMessage,
+        title:indexed?.title??(source.workspace?undefined:'History only · '+firstMessage),
         hasCompactionContext:!!source.transcript!.messages[0]?.capsuleCompactionContext,
         association:!source.workspace?'history-only':!workspace || source.workspace===workspace?'cwd':'worktree'};
     }catch(error){
