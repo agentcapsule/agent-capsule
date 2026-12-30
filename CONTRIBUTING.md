@@ -4,22 +4,17 @@ Start with the [architecture and source map](docs/ARCHITECTURE.md). Search [exis
 
 ## Choose a base and PR target
 
-| Work | Start from | Open the PR against |
-| --- | --- | --- |
-| 1.4 refactoring, integrations and development tooling | `upstream/next/1.4` | `next/1.4` |
-| 1.3 maintenance, including 1.3.1 and any 1.3.2 fixes | `upstream/dev` | `dev` |
+Start 1.4 changes from `upstream/dev` and target `dev` in your pull request. `main` tracks releases.
 
-`main` tracks releases. Maintainers bring fixes from `dev` into `next/1.4` through reviewed sync PRs. Keep this synchronization one-way. Land shared maintenance fixes on `dev` first.
-
-Clone your fork as `origin`. Add the upstream remote once. For a 1.4 change, run the following after the collaboration branch is published.
+Clone your fork as `origin` and add the upstream remote once.
 
 ```sh
 git remote add upstream https://github.com/agentcapsule/agent-capsule.git
-git fetch upstream next/1.4
-git switch --no-track -c feat/short-description upstream/next/1.4
+git fetch upstream dev
+git switch --no-track -c feat/short-description upstream/dev
 ```
 
-For maintenance, substitute `dev` for `next/1.4` in both branch commands. Keep each commit focused and use Conventional Commits. Push the topic branch to your fork and select the matching upstream base in GitHub.
+Keep each commit focused and use Conventional Commits. Push the topic branch to your fork and select the matching upstream base in GitHub.
 
 ## Build on Windows, Linux or macOS
 
@@ -51,6 +46,8 @@ The separate `windows-rebuild` job uses a disposable Windows Server 2025 runner 
 The [archive smoke test](scripts/migration-smoke.mjs) covers all 16 combinations of Codex, Claude Code, Pi and DSH, including recapture. DSH checks stop at the plugin queue. Record Wine runs separately from native Windows results and distinguish reopening a conversation from sending a model turn. Keep the [benchmark matrix](docs/MIGRATION-MATRIX.md) reproducible from its frozen reports.
 
 Use Linux or macOS for the sandbox suite. Install ripgrep and enable the system sandbox. Linux also needs `bwrap` and `socat`. For the full suite, prepare the pinned runtimes with `bun run dev:setup`, build the DSH native addon and set `CAPSULE_CODEX_BIN` as described in the [regression corpus guide](test/regression-corpus/README.md) and [native CI job](.github/workflows/ci.yml).
+
+Edit [the shared Recall guide](skills/agent-capsule/recall/README.md) and run `bun scripts/sync-recall.ts` to refresh the standalone Skill and marketplace copies. Commit those files together. `bun run check:static` checks that the copies match. Keep client-specific permissions in the Skill or plugin entry point.
 
 ## Before opening a PR
 

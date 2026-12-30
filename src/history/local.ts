@@ -3,14 +3,15 @@ import {listMain,locator,readRoamHistory} from '../harnesses/pi-roam/source.ts';
 import type {HistoryPath} from '../harnesses/pi-roam/durable.ts';
 import {roamTarget} from '../harnesses/pi-roam/target.ts';
 import {SessionChangedError} from '../session-io.ts';
-import type {Source} from './collect.ts';
+import {collectHistory,type Source} from './collect.ts';
+import type {collectionSelection} from './harness-scope.ts';
 import type {SourceResult} from './read.ts';
 import {digest,projectLabel,Transcript,type RoamLabels} from './messages.ts';
-import {officeSource} from './office/local.ts';
 
 // Explicit profile scans never participate in default collection or SSH.
-export function localHistorySource(choice:Parameters<typeof officeSource>[0]|'pi-roam'):Source{
-  return choice==='pi-roam'?roamHistorySource():officeSource(choice);
+export function collectLocalRoam(selection:ReturnType<typeof collectionSelection>,workspace=process.cwd()){
+  if(!selection.roam)throw new Error('Select Pi Roam explicitly for a local scan.');
+  return collectHistory([],undefined,roamHistorySource(),workspace,selection.native,undefined,selection.office);
 }
 
 // Supplied only by an authenticated, instance-bound host. The opaque epoch
@@ -47,9 +48,12 @@ export function roamHistorySource(env=process.env,authority?:RoamAuthority):Sour
     try{mains=listMain(instance,true);}
     catch{yield {harness,reason:'unreadable-source'};return;}
     for(const main of mains){
-      const id=digest(profile,main.id);
+      // A worker owns one History family even when setMain changes the
+      // conversation. Still pin the exact selection while reading below.
+      const {sessionId}=locator(main.session);
+      const id=digest(profile,sessionId);
       try{
-        const audience=authority?.audience(locator(main.session).sessionId)??'unknown';
+        const audience=authority?.audience(sessionId)??'unknown';
         if(audience!=='private' && audience!=='shared' && audience!=='unknown'){
           yield {harness,id,reason:'permission-denied'};
           continue;

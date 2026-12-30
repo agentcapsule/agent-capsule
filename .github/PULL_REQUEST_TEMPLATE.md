@@ -17,7 +17,7 @@
 
 ## Checklist
 
-- [ ] The base and target match the change (`next/1.4` for 1.4 work or `dev` for 1.3 maintenance).
+- [ ] The base and target match the change (`dev` for 1.4 development).
 - [ ] Rebuilt `lib/` locally where applicable (`bun run build` or `CAPSULE_DEV_SETUP_SKIP_DEPS=1 bun run build`).
 - [ ] `bun run check` passes with zero findings from `bun scripts/check-public-paths.ts`.
 - [ ] Relevant sandboxed tests pass using strictly synthetic data; diff and any `.capsule` fixtures contain no absolute paths, credentials, or real sessions (and pass `cap audit`).

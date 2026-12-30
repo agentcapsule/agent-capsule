@@ -3,6 +3,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {hostname} from 'node:os';
 import {join} from 'node:path';
 import {capsuleHome} from '../capsule-paths.ts';
+import {HistoryBusy} from './browser-failure.ts';
 import {displayText} from '../cli-ui.ts';
 import {harnessCatalog,isHarness,type Harness} from '../harnesses/catalog.ts';
 import {readObservation} from '../observation-file.ts';
@@ -10,7 +11,8 @@ import {DatabaseSync} from '../sqlite.ts';
 import {fileBuffers} from '../session-io.ts';
 import {digest,gaps,projectLabel,type Gap} from './messages.ts';
 import {beginIndex,checkedIndex,epoch,indexName,sessionPath} from './index.ts';
-import {historyReaders,isSSHReader} from './clients.ts';
+import {desktopReaders,historyReaders,isProfileClient,isSSHReader,officeName} from './clients.ts';
+import {officeSource,type OfficeSelection} from './office/local.ts';
 import {readHistory,type SourceResult,type Session,type Problem,type Reuse} from './read.ts';
 import {chineseUI,webImportHint,webLines,type WebCoverage} from './web-coverage.ts';
 
@@ -22,20 +24,20 @@ export class SourceError extends Error {
   constructor(readonly reason:Failure){super(reason);}
 }
 export interface Source {
-  profiles?:ReadonlyMap<string,string>;
+  profiles?:ReadonlyMap<string,string|null>;
   roam?:{binding:string;current:()=>string};
   name:string;
   read:()=>Iterable<SourceResult>|AsyncIterable<SourceResult>;
 }
 // A combined export streams each local record to the archive and the index
 // under the same history lock. It never re-reads a changing native log.
-type LocalWriter={name:'local';write:(accept:(row:SourceResult)=>void,db:DatabaseSync)=>Promise<void>};
+type LocalWriter={name:'local';profiles?:Source['profiles'];write:(accept:(row:SourceResult)=>void,db:DatabaseSync)=>Promise<void>};
 type Status='complete'|'partial'|'failed';
 interface SourceReport {
   first?:string;
   last?:string;
   source:string;
-  clients:Partial<Record<Session['harness'],{sessions:number;messages:number;skipped:number;partial:number;searchable:boolean}>>;
+  clients:Partial<Record<Session['harness'],{sessions:number;messages:number;skipped:number;partial:number;searchable:boolean;accounts?:number;profileIds?:string[]}>>;
   status:Status;
   complete:number;
   partial:number;
@@ -49,6 +51,8 @@ export interface Entry extends Omit<Session,'messages'> {
   sha256:string;
 }
 export interface Receipt {
+  indexDeferred?:boolean;
+  warnings?:string[];
   directory:string;
   machine:string;
   status:Status;
@@ -168,7 +172,7 @@ function lockHistory(root:string,create=true){
   catch(error){
     lock.close();
     if(error instanceof Error && /database is locked|SQLITE_BUSY|SQLITE_LOCKED/i.test(error.message))
-      throw new Error('Could not lock history. Check for another running collection.');
+      throw new HistoryBusy();
     throw error;
   }
   return lock;
@@ -217,7 +221,7 @@ export async function withHistory<T>(home:string,work:(root:string,folder:string
 
 export type RecallProgress={stage:Harness|'start'|'ssh'|'finish';sessions:number};
 export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),local?:Source|LocalWriter,workspace=process.cwd(),selected?:readonly Harness[],
-  notify?:(update:RecallProgress)=>void):Promise<Receipt>{
+  notify?:(update:RecallProgress)=>void,office?:OfficeSelection):Promise<Receipt>{
   return withHistory(home,async(root,folder,started,current)=>{
     const sessions:Entry[]=[],failures:(Problem&{source:string})[]=[];
     let stage:RecallProgress['stage']='start',last=0;
@@ -231,9 +235,10 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     const run=async (source:Source|LocalWriter)=>{
       const report:SourceReport={source:source.name,status:'complete',complete:0,partial:0,issues:{},clients:{}};
       sources.push(report);
+      const accounts=new Map<string,Set<string>>();
       try{
         const accept=(result:SourceResult)=>{
-          const client=report.clients[result.harness]??={sessions:0,messages:0,skipped:0,partial:0,searchable:false};
+          const client:NonNullable<SourceReport['clients'][Session['harness']]>=report.clients[result.harness]??={sessions:0,messages:0,skipped:0,partial:0,searchable:false};
           if('reason' in result){
             client.skipped++;
             failures.push({...result,source:source.name});
@@ -251,10 +256,21 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
               if(!report.first || date<report.first)report.first=date;
               if(!report.last || date>report.last)report.last=date;
             }
+            if(source.name==='local' && isProfileClient(result.harness)){
+              const ids=accounts.get(result.harness)??new Set<string>();
+              if(!ids.has(result.profile)){
+                ids.add(result.profile);
+                accounts.set(result.harness,ids);
+                client.accounts=ids.size;
+                (client.profileIds??=[]).push(result.profile.slice(0,12));
+              }
+            }
             client.sessions++;
             client.messages+=entry.count;
             current.add(entry,result.messages);
-            sessions.push(entry);
+            // Keep free-form conversation titles out of the machine scan receipt.
+            const {title,...metadata}=entry;
+            sessions.push(metadata);
             announce(stage);
             for(const gap of result.gaps)report.issues[gap]=(report.issues[gap]??0)+1;
             if(result.gaps.length){report.partial++;client.partial++;}
@@ -273,7 +289,22 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
       if(Object.keys(report.issues).length || report.partial)
         report.status=report.complete+report.partial?'partial':'failed';
     };
-    await run(local??{name:'local',read:()=>readHistory(process.env,workspace,selected && !selected.includes('codex')?undefined:previousRollouts(root),selected,announce)});
+    // Only an explicit local selection can add a Roam instance to a scan.
+    // All selected clients publish under the same lock, run ID and source.
+    const roam=local && 'read' in local && local.profiles?.has('pi-roam')?local:undefined;
+    const readers=selected??(roam?[]:historyReaders);
+    const desktop=local?(roam && office?.clients.length?officeSource(office):undefined):
+      officeSource(office??{clients:selected?[]:desktopReaders});
+    function* ordinaryLocal(){
+      if(readers.length)yield* readHistory(process.env,workspace,readers.includes('codex')?previousRollouts(root):undefined,readers,announce);
+      if(desktop)yield* desktop.read();
+    }
+    if(roam && (readers.length || desktop)){
+      await run({name:'local',async *read(){
+        yield* ordinaryLocal();
+        yield* roam.read();
+      }});
+    }else await run(local??{name:'local',read:ordinaryLocal});
     if(remotes.length)announce('ssh');
     // Bound open connections. A slow machine does not stall other readers.
     let next=0;
@@ -289,43 +320,56 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     // A damaged tail is a partial conversation, not an incomplete directory
     // walk. An enumerated source can retire obsolete paths in this case too.
     const finished=new Date().toISOString();
-    const profiles=local && 'profiles' in local ? local.profiles : undefined;
+    const profiles=roam?.profiles && desktop?new Map([...desktop.profiles,...roam.profiles]):local?.profiles??desktop?.profiles;
     const refreshed=new Map<string,ReadonlyMap<string,string|null>>();
     const retained=new Set<string>();
-    const readers=selected??historyReaders;
     for(const report of sources){
       const localScan=report.source==='local';
       const accounts=localScan?profiles:undefined;
-      const incomplete=Object.keys(report.issues).some(reason=>
-        !gaps.includes(reason as Gap) && (accounts!==undefined || reason!=='no-visible-text'));
-      if(incomplete){
-        // A Roam server enumeration identifies each main independently.
-        // A busy worker keeps its last snapshot, without reviving a reset
-        // or archived fork in another worker. Never prune on a failed list.
-        const profile=accounts?.get('pi-roam');
-        if(!profile || accounts?.size!==1 || report.issues['unreadable-source'])continue;
-        const skipped=failures.filter(f=>f.source===report.source);
-        if(!skipped.length || skipped.some(f=>!f.id || f.harness!=='pi-roam'))continue;
-        for(const f of skipped)retained.add(digest(sessionPath(report.source,f.harness,profile,f.id!)));
+      // Local desktop scopes own all accounts (null) or one resolved profile.
+      // Never forward those account keys to a remote refresh.
+      const clients=new Map<string,string|null>(readers.filter(id=>localScan || isSSHReader(id)).map(id=>[id,null]));
+      for(const [client,owner] of accounts??[])clients.set(client,owner);
+      const profile=accounts?.get('pi-roam');
+      if(profile){
+        // A busy worker retains only its family. A failed enumeration keeps
+        // the affected client's index, without freezing the other clients.
+        for(const f of failures){
+          if(f.source!==report.source)continue;
+          if(f.harness==='pi-roam' && f.id && f.reason!=='unreadable-source')
+            retained.add(digest(sessionPath(report.source,f.harness,profile,f.id)));
+          else if(f.reason!=='no-visible-text' || isProfileClient(f.harness) || f.harness==='pi-roam')
+            clients.delete(f.harness);
+        }
+      }else{
+        const officeFailure=failures.some(problem=>problem.source===report.source && isProfileClient(problem.harness));
+        if(Object.keys(report.issues).some(reason=>
+          !gaps.includes(reason as Gap) && (officeFailure || reason!=='no-visible-text')))continue;
       }
-      // Only a full enumeration can retire records. Profile readers own
-      // exactly one account per client. Default readers own all their profiles.
-      const clients=localScan?readers:readers.filter(isSSHReader);
-      refreshed.set(report.source,accounts??new Map(clients.map(id=>[id,null])));
+      refreshed.set(report.source,clients);
     }
-    const selection=profiles?[...profiles.keys()]:selected;
+    const scoped=selected || profiles && (profiles.size!==desktopReaders.length || desktopReaders.some(client=>profiles.get(client)!==null));
+    const selection=scoped?[...readers,...(profiles?.keys()??[])]:undefined;
     const localStatus=selection && sources[0].status==='complete'?'scoped':sources[0].status;
+    const client=sources[0].clients['pi-roam'];
+    const warnings=client?.searchable?[chineseUI()?
+      'Pi Roam 共享会话可能有多位发言人。离线记录无法确认哪些用户发言来自你本人。':
+      'Shared Pi Roam sessions may include several people. Offline history cannot verify which user messages are yours.']:undefined;
+    // A mixed scan can succeed for another client even when every Roam
+    // worker failed. Only this instance's results may advance its receipt.
     const profile=profiles?.get('pi-roam');
     const access=local && 'roam' in local?local.roam:undefined;
-    const [report]=sources;
-    const roam=profile && access && profiles?.size===1 && report.source==='local'?
-      {profile,binding:access.binding,status:report.status,skipped:report.clients['pi-roam']?.skipped??0,
-        partial:report.partial,listingFailed:!!report.issues['unreadable-source']}:undefined;
+    const roamStatus:Status=client?.skipped || client?.partial?(client.sessions?'partial':'failed'):'complete';
+    const scan=profile && access && sources[0].source==='local'?
+      {profile,binding:access.binding,status:roamStatus,skipped:client?.skipped??0,partial:client?.partial??0,
+        listingFailed:failures.some(f=>f.source==='local' && f.harness==='pi-roam' && f.reason==='unreadable-source')}:undefined;
     if(access && access.current()!==access.binding)throw new Error('Roam access changed. Refresh History.');
-    current.finish({finished,status:localStatus,refreshed,retained,roam});
+    const indexDeferred=current.finish({finished,status:localStatus,refreshed,retained,roam:scan});
     atomic(manifest,JSON.stringify({version:1,started,finished,selected:selection,
-      status,complete,partial,sources,sessions,failures},null,2)+'\n');
-    return {directory:root,machine:hostname(),status,complete,partial,sources,web:current.web()};
+      status,complete,partial,sources,sessions,failures,warnings},null,2)+'\n');
+    return {directory:root,machine:hostname(),status,complete,partial,sources,web:current.web(),
+      ...(warnings?{warnings}:{}),
+      ...(indexDeferred?{indexDeferred:true}:{})};
   });
 }
 
@@ -335,13 +379,14 @@ export function canBrowse(source:SourceReport){
 
 export function sourceCoverage(row:SourceReport){
   const ready:string[]=[],gaps:string[]=[];
+  const chinese=chineseUI();
   for(const [id,client] of Object.entries(row.clients)){
-    const name=isHarness(id)?harnessCatalog[id].displayName:id;
+    const label=isHarness(id)?harnessCatalog[id].displayName:isProfileClient(id)?officeName(id,chinese):id;
+    const name=client.accounts?label+' ('+client.accounts+(chinese?' 个本地账号':client.accounts===1?' local account':' local accounts')+')':label;
     if(client.searchable)ready.push(name);
     if(client.partial || client.skipped)gaps.push(name);
   }
   const first=row.first?.slice(0,10),last=row.last?.slice(0,10);
-  const chinese=chineseUI();
   const dates=first && last?(first===last?first:first+(chinese?' 至 ':' to ')+last):'';
   const result=ready.join(', ') || (row.status==='failed'?(chinese?'不可用':'Unavailable'):
     row.complete+row.partial?(chinese?'仅有内部记录':'Internal activity only'):(chinese?'没有可读取的聊天':'No readable chats'));
@@ -354,8 +399,12 @@ export function historyText(receipt:Receipt,command='cap',suggestWeb=true){
   const chinese=chineseUI();
   return [(chinese?'本机历史 · ':'History on ')+displayText(receipt.machine)+' · '+displayText(receipt.directory),
     ...receipt.sources.map(row=>(row.source==='local'?(chinese?'本机':'This computer'):row.source.replace(/^ssh:/,''))+' · '+sourceCoverage(row)),
+    ...(receipt.warnings??[]),
     ...webLines(receipt.web),
+    receipt.indexDeferred && (chinese?'部分历史文件不可用，已暂缓重建全文索引。请重新收集对应来源。':
+      'Full-text indexing deferred. Run recall again for sources with missing or changed history files.'),
     receipt.sources.some(canBrowse)||Object.keys(receipt.web).length?
+      command==='/cap'?(chinese?'现在可以直接问我之前聊过什么。':'You can now ask about earlier chats.'):
       (chinese?'可用 '+command+' history 检索已有聊天。':'Ask about earlier chats now or browse with '+command+' history.'):'',
     suggestWeb && receipt.status!=='failed' && webImportHint(command,receipt.web),
   ].filter(Boolean).join('\n');

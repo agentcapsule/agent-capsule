@@ -1,7 +1,7 @@
 {
   "name": "agent-capsule",
   "version": "1.3.1",
-  "description": "Collect, search and package chat history across Codex, Claude Code, DeepSeek Harness, Pi and Antigravity, or move coding sessions between clients.",
+  "description": "Move coding sessions between agents and computers. Collect and search chats from coding clients, office apps, ChatGPT and Gemini.",
   "type": "module",
   "bin": {
     "capsule": "lib/bin.cjs",
@@ -29,7 +29,8 @@
   "pi": {
     "extensions": [
       "./lib/pi.js"
-    ]
+    ],
+    "skills": []
   },
   "dsh": {
     "bundle": {
@@ -40,6 +41,8 @@
     "lib",
     "examples/quickstart",
     "integrations/browser",
+    "skills/agent-capsule/SKILL.md",
+    "skills/agent-capsule/recall/README.md",
     "skills/codex/SKILL.md",
     "skills/codex/recall/README.md",
     "skills/claude/SKILL.md",
@@ -80,13 +83,13 @@
     "test": "bun scripts/test.ts",
     "test:unit": "bun scripts/test.ts --unit",
     "check": "bun run check:static && bun scripts/test.ts --check",
-    "check:static": "tsc --noEmit && bun scripts/check-session-format-docs.ts && bun scripts/check-public-docs.ts && bun scripts/check-public-paths.ts",
+    "check:static": "tsc --noEmit && bun scripts/sync-recall.ts --check && bun scripts/check-session-format-docs.ts && bun scripts/check-public-docs.ts && bun scripts/check-public-paths.ts",
     "test:corpus": "bun scripts/test.ts --corpus",
     "capsule": "bun src/cli.ts",
     "cap": "bun src/cli.ts",
     "preinstall": "node scripts/check-platform.cjs",
     "postinstall": "node scripts/refresh-skills.cjs",
-    "version": "node scripts/package-badge.mjs && git add docs/assets/readme/package.svg",
+    "version": "node scripts/sync-version.mjs --stage",
     "release:pack": "node scripts/pack-public.mjs"
   },
   "engines": {

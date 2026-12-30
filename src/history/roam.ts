@@ -6,7 +6,7 @@ import {checkedIndex,sessionPath} from './index.ts';
 import {roamBinding,roamHistoryProfile,type RoamAuthority} from './local.ts';
 import {digest,type RoamLabels} from './messages.ts';
 import {roamMains,roamRoster,type RoamScan} from './roam-index.ts';
-import {lineReader} from './search.ts';
+import {lineReader} from './lines.ts';
 
 /** UTC epoch milliseconds, inclusive start and exclusive end. */
 export interface RoamRange {from?:number;until?:number}

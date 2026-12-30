@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {resolve,join} from 'node:path';
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
+import {pageScript,pollScript} from '../src/history/safari-page.js';
 import {crc32} from 'node:zlib';
 
 // One uncompressed synthetic member for the browser file chooser.
@@ -29,12 +30,12 @@ const root=mkdtempSync(join(tmpdir(),'cap-browser-check-'));
 const folder=join(root,"extension");
 cpSync(resolve('integrations/browser'),folder,{recursive:true});
 const manifest=JSON.parse(readFileSync(join(folder,'manifest.json')));
-// Automation has no toolbar click. Grant the two fixture hosts to a
+// Automation has no toolbar click. Grant the fixture hosts to a
 // disposable copy, never the installed extension or a signed-in profile.
 delete manifest.optional_host_permissions;
 manifest.permissions.push(...manifest.optional_permissions);
 delete manifest.optional_permissions;
-manifest.host_permissions=['https://chatgpt.com/*','https://gemini.google.com/*'];
+manifest.host_permissions=['https://chatgpt.com/*','https://gemini.google.com/*','https://www.doubao.com/*'];
 writeFileSync(join(folder,'manifest.json'),JSON.stringify(manifest));
 const chrome=spawn(process.env.CHROME || 'google-chrome',[
   '--headless=new','--user-data-dir='+root,'--no-first-run','--no-default-browser-check','--disable-background-networking',
@@ -61,7 +62,7 @@ chrome.stdio[4].setEncoding('utf8');chrome.stdio[4].on('data',s=>{
     else for(const f of listeners)f(m);
   }
 });
-const deadline=setTimeout(()=>chrome.kill(),500000);
+const deadline=setTimeout(()=>chrome.kill(),600000);
 const finish=once(chrome,'exit').then(()=>{
   clearTimeout(deadline);
   rmSync(root,{recursive:true,force:true});
@@ -109,9 +110,12 @@ try{
     }
     throw Error('Timeout: '+condition+'\n'+await page.evaluate('document.body.innerText'));
   };
+  // The test opens each URL in its own isolated Chrome profile. Model a
+  // desktop for the receiver without dispatching URLs to a system browser.
+  const desktop={HOME:root,DISPLAY:':fixture',PATH:root};
   const direct=async page=>{
     const cli=spawn(process.execPath,['lib/cli.js','recall','--web','--json'],{
-      env:{HOME:root,CAPSULE_HOME:join(root,'direct')},stdio:['ignore','pipe','pipe'],
+      env:{...desktop,CAPSULE_HOME:join(root,'direct')},stdio:['ignore','pipe','pipe'],
     });
     let out='',err='';
     cli.stdout.on('data',chunk=>out+=chunk);
@@ -129,7 +133,7 @@ try{
   const mock={};
   const verificationPages=new Set();
   const limitedPages=new Set();
-  const paths=['https://chatgpt.com/*','https://gemini.google.com/*'];
+  const paths=['https://chatgpt.com/*','https://gemini.google.com/*','https://www.doubao.com/*'];
   const intercept=sessionId=>send('Fetch.enable',{patterns:paths.map(urlPattern=>({urlPattern}))},sessionId);
   listeners.push(async m=>{
     if(m.method==='Target.attachedToTarget' && m.params.waitingForDebugger){
@@ -145,7 +149,8 @@ try{
       const url=m.params.request.url;
       // A resource that never completes keeps Chrome's status at loading.
       if(url==='https://chatgpt.com/slow-image')return;
-      const body=mock[url]??'';
+      const body=typeof mock[url]==='function'?mock[url](m.params.request):mock[url]??'';
+      if(body===null)return send('Fetch.failRequest',{requestId:m.params.requestId,errorReason:'ConnectionReset'},m.sessionId);
       await send('Fetch.fulfillRequest',{requestId:m.params.requestId,responseCode:limitedPages.has(url)?429:verificationPages.has(url)?403:body?200:404,
         responseHeaders:[{name:'Content-Type',value:'text/html; charset=utf-8'}],
         body:Buffer.from(body).toString('base64')},m.sessionId);
@@ -158,7 +163,7 @@ try{
   const webHome=join(root,'web-history');
   const inHistory=(home,...args)=>{
     const r=spawnSync(process.execPath,['lib/cli.js',...args,'--json'],{encoding:'utf8',
-      env:{HOME:root,CAPSULE_HOME:home,PATH:process.env.PATH},timeout:15000});
+      env:{...desktop,CAPSULE_HOME:home},timeout:15000});
     assert.equal(r.status,0,r.stderr);
     return JSON.parse(r.stdout);
   };
@@ -176,7 +181,9 @@ try{
   const steps=await job.evaluate('Array.from(document.querySelectorAll("#install ol > li"), li => li.innerText)');
   assert.match(steps[0],/extensions\//);
   assert.match(steps[1],/turn on Developer mode/i);
-  assert.match(steps[2],/Show folder|Load unpacked/);
+  assert.match(steps[2],/Show folder.*entire extension folder/s);
+  assert.match(steps[2],/Copy folder path.*Load unpacked.*folder picker/s);
+  assert.ok(await job.evaluate('["show","copy"].every(id => document.getElementById(id).getClientRects().length > 0)'));
   assert.equal(await job.evaluate('document.getElementById("path").textContent'),launch.directory);
   assert.match(await job.evaluate('document.querySelector("header").textContent'),/ChatGPT \(Web\).*Gemini \(Web\)/);
   mock['https://chatgpt.com/']='<nav><a href="/c/select">Select</a></nav>';
@@ -205,6 +212,8 @@ try{
   assert.equal(await job.evaluate('document.getElementById("sources").hidden'),true);
   assert.equal(await job.evaluate('document.getElementById("sidebarLog").download'),'capsule-sidebar.json');
   assert.equal(webCli('history','cli-test').items.length,2);
+  for(const client of ['chatgpt','gemini'])
+    assert.equal(webCli('history','cli-test','--harness',client).items[0].title,'Select');
   assert.equal(webCli('history','cli-test-first','--until','2026-01-01').items[0].time,'2025-12-31T17:00:00.000Z');
   assert.equal(webCli('history','cli-test-second','--since','2026-01-01').items[0].time,'2026-01-01');
   assert.equal(webCli('history','epoch time').items[0].time,'2026-01-01T00:00:00.000Z');
@@ -248,6 +257,254 @@ try{
   await waitFor(job,'document.getElementById("sources")?.disabled===false');
   assert.equal(await job.evaluate('document.getElementById("run").hidden'),true);
   await send('Target.closeTarget',{targetId:job.targetId});
+  // The Doubao sidebar renders both links and virtual rows with string IDs.
+  // Use the real extension's CLI ticket, isolated fetch and local receiver.
+  const doubao='https://www.doubao.com';
+  const longId='9123456789123456789';
+  mock[doubao+'/chat/']='<div data-testid="flow_chat_sidebar">'+
+    '<div data-testid="conversation-list-v2-item" data-conversation-id="'+longId+'">'+
+    '<span class="flex-1">合成会话</span><button>Menu</button></div>'+
+    '<a href="/chat/'+longId+'">Duplicate</a>'+
+    '<a href="/work/15"><div data-testid="conversation-list-v2-item" data-conversation-id="15">Work</div></a>'+
+    '<div data-testid="conversation-list-v2-item" data-conversation-id="16"><a href="/chat/17">Mismatch</a></div>'+
+    '<div data-testid="archived-section-visible"><a href="/chat/12">Private</a></div>'+
+    '<a hidden href="/chat/13">Hidden</a><a href="/work/123">Work</a></div>'+
+    '<main><a href="/chat/14">Message link</a></main>';
+  mock[doubao+'/chat/'+longId]=mock[doubao+'/chat/'];
+  const endpoint=doubao+'/im/chain/single?aid=497858&device_platform=web&version_code=20800&doubao_device_platform=web'+
+    '&real_aid=497858&pkg_type=release_version&samantha_web=1&web_platform=browser&use-olympus-account=1';
+  const pages=[],attempts=[];
+  mock[endpoint]=request=>{
+    assert.equal(request.method,'POST');
+    const query=JSON.parse(request.postData).uplink_body.pull_singe_chain_uplink_body;
+    assert.equal(query.conversation_id,longId);
+    attempts.push(query.anchor_index);
+    if(attempts.length===2)return null; // Disconnect after the first complete page.
+    if(attempts.length===3)assert.equal(query.limit,20);
+    pages.push(query.anchor_index);
+    const overlap={message_id:'2',index_in_conv:2,sender_type:2,create_time:1767225600,
+      content_block:[{content:{text_block:{text:'答复'}}}]};
+    const first=query.anchor_index===Number.MAX_SAFE_INTEGER;
+    const messages=first?[{message_id:'3',index_in_conv:3,user_type:1,content:'没有日期'},overlap]:
+      [overlap,{message_id:'1',index_in_conv:1,sender_type:1,create_time:'1767225599',content:'{"text":"合成提问"}'}];
+    return JSON.stringify({downlink_body:{pull_singe_chain_downlink_body:{messages,has_more:first}}});
+  };
+  const guide=webCli('recall','--local').browser;
+  assert.equal(guide.standby,true);
+  const doubaoPage=await createPage(guide.url);
+  await waitFor(doubaoPage,'document.getElementById("start")?.hidden===false');
+  assert.equal(await doubaoPage.evaluate('document.querySelectorAll("#exports a").length'),3);
+  assert.deepEqual(await doubaoPage.evaluate('Array.from(document.querySelectorAll("#sites input:checked"),el=>el.value)'),['chatgpt','gemini','doubao-web']);
+  await doubaoPage.evaluate('for (const el of document.querySelectorAll("#sites input:checked")) el.click()');
+  assert.ok(await doubaoPage.evaluate('document.getElementById("start").disabled'));
+  assert.deepEqual(await workTabs(),[]);
+  assert.equal(pages.length,0);
+  await doubaoPage.evaluate('document.querySelector("#sites input[value=doubao-web]").click();document.getElementById("start").click()');
+  await waitFor(doubaoPage,'location.pathname==="/auto.html" && document.getElementById("stop")?.hidden===true',400);
+  await waitFor(doubaoPage,'!!document.getElementById("sidebarLog")',300);
+  assert.match(await doubaoPage.evaluate('document.querySelector("main > p").textContent'),/^Doubao ·/);
+  assert.deepEqual(pages,[Number.MAX_SAFE_INTEGER,2]);
+  assert.equal(await doubaoPage.evaluate('document.getElementById("found").textContent'),'1');
+  assert.equal(await doubaoPage.evaluate('document.querySelectorAll("#dates a,#exports input").length'),0);
+  const [doubaoHit]=webCli('history','--harness','doubao-web').items;
+  assert.deepEqual(attempts,[Number.MAX_SAFE_INTEGER,2,2]);
+  const retry=await doubaoPage.evaluate('fetch(document.getElementById("sidebarLog").href).then(r=>r.json()).then(log=>log.sites[0].doubao)');
+  assert.deepEqual(retry,{readType3:1,retryLaterPage:1,retryFetch:1,recovered:1});
+  assert.equal(doubaoHit.title,'合成会话');
+  assert.deepEqual(webCli('history','--session',doubaoHit.id).items.map(m=>m.text),['合成提问','答复','没有日期']);
+  assert.equal(webCli('history','--status','--year','2026').annual.clients['doubao-web'].messages,1);
+  await doubaoPage.evaluate('document.getElementById("finish").click()');
+  await send('Target.closeTarget',{targetId:doubaoPage.targetId});
+  console.log('Doubao sidebar scope, overlapping pages, dates, titles and History passed');
+  {
+    const url=doubao+'/chat/'+longId;
+    await chat.call('Page.navigate',{url});
+    await waitFor(chat,'!!document.querySelector("[data-conversation-id]")');
+    const ext=await createPage('chrome-extension://'+id+'/popup.html');
+    await pause(200);
+    await send('Target.activateTarget',{targetId:chat.targetId});
+    await ext.evaluate('import("./popup.js?client=doubao-web").then(()=>true)');
+    await ext.evaluate('document.getElementById("single").click()');
+    await waitFor(ext,'!!document.getElementById("save").download');
+    const single=await download(ext,'doubao-web.capchat');
+    assert.equal(single.data.title,'合成会话');
+    assert.equal(single.imported.imported,1);
+    const source=await ext.evaluate('chrome.tabs.query({url:'+JSON.stringify(url)+'}).then(([tab])=>tab.id)');
+    const batch=await createPage('chrome-extension://'+id+'/batch.html#'+source);
+    await waitFor(batch,'!!document.querySelector("#choices input")');
+    assert.equal(await batch.evaluate('document.querySelectorAll("#choices input").length'),1);
+    await batch.evaluate('document.getElementById("all").click();document.getElementById("read").click()');
+    await waitFor(batch,'!document.getElementById("result").hidden');
+    const result=await download(batch,'chats.capchat');
+    assert.deepEqual(result.data.chats,[single.data]);
+    assert.equal(result.imported.duplicates,1);
+    for(const page of [batch,ext])await send('Target.closeTarget',{targetId:page.targetId});
+    await chat.call('Page.navigate',{url:'about:blank'});
+    console.log('Doubao single preview, batch selection, download and re-import passed');
+  }
+  // Keep one receiver across signed-out and ready sites. The fixtures only
+  // change the work tabs, with no extension reload or second collection.
+  {
+    const home=join(root,'login-history');
+    const cli=(...args)=>inHistory(home,...args);
+    const launch=cli('recall','--harness','chatgpt,gemini').browser;
+    const path=join(launch.directory,'manifest.json');
+    const manifest=JSON.parse(readFileSync(path,'utf8'));
+    manifest.host_permissions=manifest.optional_host_permissions;
+    delete manifest.optional_host_permissions;
+    writeFileSync(path,JSON.stringify(manifest));
+    await send('Extensions.loadUnpacked',{path:launch.directory});
+    const gpt='https://chatgpt.com/', gem='https://gemini.google.com/app', dou=doubao+'/chat/';
+    const signedOut='<button data-testid="login-button">Log in</button>';
+    const sidebar='<nav><a href="/c/resume">Example</a></nav>';
+    const worker=async url=>{
+      const tabs=(await send('Target.getTargets')).targetInfos.filter(t=>t.type==='page' && t.url===url);
+      assert.equal(tabs.length,1);
+      return attachPage(tabs[0].targetId);
+    };
+    const waiting='document.getElementById("state")?.textContent.includes("Waiting for sign-in")';
+    const finished='!!document.getElementById("sidebarLog")';
+    const signIn=async(url,html)=> (await worker(url)).evaluate('document.body.innerHTML='+JSON.stringify(html));
+    const close=async page=>{
+      await page.evaluate('document.getElementById("finish")?.click()');
+      await send('Target.closeTarget',{targetId:page.targetId});
+    };
+    let reads=0,opens=0;
+    mock[gpt]=()=>{opens++;return signedOut};
+    mock[gpt+'c/resume']='<main><div data-message-author-role="user"><div class="markdown">after-signin</div></div></main>';
+    mock[gem]='<nav><a href="/app/download">Get app</a><a href="/app/abc">Example</a></nav>'+
+      '<button hidden>Sign in</button><user-query><button>Sign in</button></user-query>';
+    mock[gem+'/abc']=()=>{reads++;return '<model-response><message-content>before-signin</message-content></model-response>'};
+    const page=await createPage(launch.url);
+    await waitFor(page,waiting,160);
+    await waitFor(page,'document.getElementById("receipt").textContent.includes("1 new")');
+    assert.match(await page.evaluate('document.getElementById("state").textContent'),/ChatGPT/);
+    assert.equal(await page.evaluate('document.getElementById("stop").hidden || !!document.getElementById("finish")'),false);
+    assert.equal(cli('history','before-signin').items.length,1);
+    // The login button can disappear while the verification form is open.
+    await signIn(gpt,'<div role="dialog"><input autocomplete="one-time-code"></div>'+sidebar);
+    await pause(3300);
+    assert.ok(await page.evaluate(waiting));
+    await signIn(gpt,sidebar);
+    await waitFor(page,finished,180);
+    assert.equal(cli('history','after-signin').items.length,1);
+    assert.deepEqual([opens,reads],[1,1]);
+    assert.equal(await page.evaluate('document.getElementById("read").textContent'),'2');
+    assert.equal(await page.evaluate('document.getElementById("warnings").textContent'),'');
+    await close(page);
+    console.log('Signed-out first site, live History receipt and automatic sign-in resume passed');
+
+    // A signed-out Gemini page can advertise the download as an /app/ link.
+    // Resume whichever site signs in first, and retain its selected account.
+    // The real Gemini rail can stay mounted across login and verification.
+    // A localized account label and an empty home page give no other ready signal.
+    mock[gem]=`<nav><a href="/app/download">Get app</a></nav>
+      <a data-test-id="sign-in-button">Sign in</a>
+      <button aria-label="Open sidebar" onclick="window.wrong=true;document.querySelector('nav').replaceChildren()">Other</button>
+      <form><button type="button" data-test-id="side-nav-menu-button" aria-expanded="false" onclick="window.wrong=true">Other</button></form>
+      <main><chat-app-side-nav-menu-button><side-nav-sparkle-button>
+        <button data-test-id="side-nav-sparkle-button" aria-expanded="false">Menu</button>
+      </side-nav-sparkle-button></chat-app-side-nav-menu-button></main>
+      <script>
+        window.opens=0;
+        document.querySelector('side-nav-sparkle-button button').onclick=function(){
+          window.opens++;
+          setTimeout(()=>{
+            this.ariaExpanded='true';
+            document.querySelector('nav').innerHTML='<a href="/u/2/app/abc">Selected</a><a href="/u/1/app/xyz">Other</a>';
+          },2500);
+        };
+      </script>`;
+    mock[dou]='<main aria-hidden="true"><button data-testid="to_login_button">登录</button></main><div role="dialog">Promotion</div>';
+    const all=await createPage(cli('recall','--harness','chatgpt,gemini,doubao-web').browser.url);
+    await waitFor(all,waiting);
+    assert.ok(await all.evaluate('document.getElementById("chatgptPause").hidden'));
+    assert.match(await all.evaluate('document.getElementById("state").textContent'),/ChatGPT.*Gemini.*Doubao/);
+    assert.equal(await all.evaluate('document.getElementById("found").textContent'),'0');
+    const account='https://gemini.google.com/u/2/app';
+    let resumedReads=0;
+    mock[account+'/abc']=()=>{resumedReads++;return '<model-response><message-content>second-first</message-content></model-response>'};
+    const gemTab=await worker(gem);
+    const clicks=()=>gemTab.evaluate('[window.opens,!!window.wrong]');
+    assert.deepEqual(await clicks(),[0,false]);
+    await gemTab.evaluate(`history.replaceState(null,"","/u/2/app");
+      document.querySelector('[data-test-id="sign-in-button"]').outerHTML=
+        '<a aria-label="Compte Google"></a><div role="dialog"><input autocomplete="one-time-code"></div>'`);
+    await pause(2300);
+    assert.ok(await all.evaluate(waiting));
+    assert.deepEqual(await clicks(),[0,false]);
+    await gemTab.evaluate('document.querySelector("[role=dialog]").remove();history.replaceState(null,"","/app?authuser=2")');
+    await pause(2000);
+    assert.deepEqual(await clicks(),[0,false]);
+    await gemTab.evaluate('history.replaceState(null,"","/u/2/app")');
+    await waitFor(gemTab,'window.opens===1',55);
+    await waitFor(gemTab,'!!document.querySelector("nav a[href*=abc]")');
+    assert.deepEqual(await clicks(),[1,false]);
+    await waitFor(all,'document.getElementById("receipt").textContent.includes("1 new")',180);
+    await waitFor(all,waiting);
+    assert.doesNotMatch(await all.evaluate('document.getElementById("state").textContent'),/Gemini/);
+    await all.evaluate('document.getElementById("stop").click()');
+    await waitFor(all,finished);
+    assert.match(await all.evaluate('document.getElementById("state").textContent'),/Stopped/);
+    const warning=await all.evaluate('document.getElementById("warnings").textContent');
+    assert.match(warning,/ChatGPT.*incomplete.*Doubao.*incomplete/);
+    assert.doesNotMatch(warning,/Gemini/);
+    assert.equal(resumedReads,1);
+    assert.equal(cli('history','second-first').items.length,1);
+    const log=await all.evaluate('fetch(document.getElementById("sidebarLog").href).then(r=>r.json())');
+    assert.deepEqual(log.sites.map(s=>s.reason),['login','settled','login']);
+    assert.equal(log.sites[1].found,1);
+    assert.doesNotMatch(JSON.stringify(log),/second-first|https?:|\/u\/|sign-in-button/);
+    await close(all);
+
+    // A session can expire between two conversations. Flush the prefix,
+    // then continue at the interrupted item without replaying the prefix.
+    let prefix=0;
+    mock[gpt]='<nav><a href="/c/before">First</a><a href="/c/again">Next</a></nav>';
+    const message=text=>'<main><div data-message-author-role="user"><div class="markdown">'+text+'</div></div></main>';
+    mock[gpt+'c/before']=()=>{prefix++;return message('prefix-kept')};
+    mock[gpt+'c/again']=signedOut;
+    const single=await createPage(cli('recall','--harness','chatgpt').browser.url);
+    await waitFor(single,waiting,200);
+    await waitFor(single,'document.getElementById("receipt").textContent.includes("1 new")');
+    await signIn(gpt+'c/again',message('resumed-tail'));
+    await waitFor(single,finished,200);
+    assert.equal(prefix,1);
+    assert.equal(await single.evaluate('document.getElementById("read").textContent'),'2');
+    assert.equal(await single.evaluate('document.getElementById("missed").textContent'),'0');
+    assert.equal(cli('history','resumed-tail').items.length,1);
+    await close(single);
+    mock[gpt]=signedOut;
+    const cancelled=await createPage(cli('recall','--harness','chatgpt').browser.url);
+    await waitFor(cancelled,waiting);
+    await send('Target.closeTarget',{targetId:(await worker(gpt)).targetId});
+    await waitFor(cancelled,finished);
+    assert.equal(await cancelled.evaluate('document.getElementById("state").textContent'),'Stopped');
+    assert.match(await cancelled.evaluate('document.getElementById("warnings").textContent'),/ChatGPT.*incomplete/);
+    await close(cancelled);
+
+    // A 401 can leave a fully mounted conversation on screen. Don't
+    // retry it until the page actually transitions through sign-in.
+    let attempts=0;
+    const list='<div data-testid="flow_chat_sidebar"><a href="/chat/513">Example</a></div>';
+    mock[dou]=mock[dou+'513']=list;
+    mock[endpoint]=()=>++attempts===1 ? JSON.stringify({code:401,message:'登录状态验证失败'}) :
+      JSON.stringify({code:0,message:'登录成功',downlink_body:{pull_singe_chain_downlink_body:{has_more:false,
+        messages:[{message_id:'1',index_in_conv:1,sender_type:1,content:'signed-back-in'}]}}});
+    const expired=await createPage(cli('recall','--harness','doubao-web').browser.url);
+    await waitFor(expired,waiting,160);
+    await pause(2000);
+    assert.equal(attempts,1);
+    assert.ok(await expired.evaluate(waiting));
+    await signIn(dou+'513','<button data-testid="to_login_button">登录</button>');
+    await pause(2200);
+    await signIn(dou+'513',list);
+    await waitFor(expired,finished,200);
+    assert.equal(attempts,2);
+    assert.equal(cli('history','signed-back-in').items.length,1);
+    await close(expired);
+    console.log('All sites signed out, out-of-order sign-in, partial stop and single-site resume passed');
+  }
   // Count conversation navigations, not just saved batches. Missing
   // revision evidence must read the page even with an unchanged title.
   const detail='https://chatgpt.com/c/annually';
@@ -269,7 +526,7 @@ try{
     assert.equal(await page.evaluate('document.getElementById("missed").textContent'),'0');
     assert.equal(await page.evaluate('document.getElementById("warnings").textContent'),'');
     const log=await page.evaluate('fetch(document.getElementById("sidebarLog").href).then(r=>r.json())');
-    assert.doesNotMatch(JSON.stringify(log),/annually|annual-first|https?:|[a-f0-9]{32}/);
+    assert.doesNotMatch(JSON.stringify(log),/annually|annual-first|Same title|https?:|[a-f0-9]{32}/);
     const sent=await page.evaluate('Number(document.getElementById("messages").textContent)');
     await page.evaluate('document.getElementById("finish").click()');
     await send('Target.closeTarget',{targetId:page.targetId});
@@ -277,6 +534,7 @@ try{
   };
   assert.deepEqual(await collectYear(),[1,0,1]);
   assert.equal(webCli('history','year-excluded').items.length,0);
+  assert.equal(webCli('history','annual-first').items[0].title,'Same title');
   const startVisits=visits;
   assert.ok(startVisits>0);
   assert.deepEqual(await collectYear(),[0,1,0]);
@@ -391,18 +649,16 @@ try{
     for(const term of ['saved-retry','saved-tail','during-cooldown'])assert.equal(webCli('history',term).items.length,1);
     await resumed.evaluate('document.getElementById("finish").click()');
     await send('Target.closeTarget',{targetId:resumed.targetId});
-    // A 429 without a clock must back off. Stop must interrupt the timer.
+    // Preserve the 429 backoff but do not sit idle for a minute.
     limitedPages.add(site);
     const before=requests.length;
     const denied=await createPage(webCli('recall','--harness','chatgpt','--web-range','year').browser.url);
-    await waitFor(denied,'document.getElementById("chatgptPause")?.textContent.includes("resume")');
+    await waitFor(denied,'!!document.getElementById("sidebarLog")');
     assert.ok(await denied.evaluate('Number(localStorage.getItem("capsule.retryAfter.chatgpt"))-Date.now()>55000'));
-    await denied.evaluate('document.getElementById("stop").click()');
-    await waitFor(denied,'document.getElementById("stop").hidden',30);
-    assert.match(await denied.evaluate('document.getElementById("state").textContent'),/Stopped/);
+    assert.match(await denied.evaluate('document.getElementById("state").textContent'),/Site paused/);
     assert.deepEqual(requests.slice(before),['']);
     assert.deepEqual(await workTabs(),[]);
-    await denied.evaluate('localStorage.removeItem("capsule.retryAfter.chatgpt")');
+    await denied.evaluate('localStorage.removeItem("capsule.retryAfter.chatgpt");document.getElementById("finish").click()');
     await send('Target.closeTarget',{targetId:denied.targetId});
     limitedPages.delete(site);
     // Repeated pauses during discovery share one retry budget and one
@@ -434,6 +690,7 @@ try{
     };</script>`;
   mock['https://gemini.google.com/app']=`<nav><a href="/app/${marker}">${marker}</a>
     <a href="/u/2/app/other">Other</a><div hidden><a href="/app/no">Hidden</a></div></nav>`;
+  mock[doubao+'/chat/']='<div data-testid="flow_chat_sidebar"><a href="/chat/123">Example</a></div>';
   const diag=await createPage(diagnostic.url);
   await waitFor(diag,'!!document.getElementById("sidebarLog")',320);
   const fileLog=join(root,'capsule-sidebar.json');
@@ -442,13 +699,25 @@ try{
   assert.doesNotMatch(rawLog,/private-unique|https?:|chrome-extension:|[a-f0-9]{32}|[a-p]{32}/);
   const log=JSON.parse(rawLog);
   assert.equal(log.mode,'diagnose');
-  assert.deepEqual(log.sites.map(s=>[s.site,s.found,s.reason]),[['chatgpt',11,'settled'],['gemini',1,'settled']]);
+  assert.deepEqual(log.sites.map(s=>[s.site,s.found,s.reason]),[['chatgpt',11,'settled'],['gemini',1,'settled'],['doubao-web',1,'settled']]);
   assert.ok(log.sites[0].samples.some(point=>point.found===10&&point.recheck));
   assert.ok(log.sites[1].samples.some(point=>point.hidden>0&&point.otherAccount>0));
   assert.equal(navigated,false);
   assert.equal(await diag.evaluate('document.querySelector("#pack")===null'),true);
   assert.equal(await fetch(diagnostic.url).then(()=>false,()=>true),true);
+  // A paused diagnostic still closes its read-only ticket before offering
+  // the log. No ZIP or archive action can use this receiver.
+  await diag.evaluate('for (const site of ["chatgpt","gemini","doubao-web"]) localStorage.setItem("capsule.retryAfter."+site,String(Date.now()+60000))');
   await send('Target.closeTarget',{targetId:diag.targetId});
+  const pausedCheck=webCli('recall','diagnose-web').browser;
+  const pausedDiag=await createPage(pausedCheck.url);
+  await waitFor(pausedDiag,'!!document.getElementById("sidebarLog")');
+  const reasons=await pausedDiag.evaluate('fetch(document.getElementById("sidebarLog").href).then(r=>r.json()).then(log=>log.sites.map(s=>s.reason))');
+  assert.deepEqual(reasons,['rateLimited','rateLimited','rateLimited']);
+  assert.equal(await pausedDiag.evaluate('document.querySelector("#exports")===null'),true);
+  assert.equal(await fetch(pausedCheck.url).then(()=>false,()=>true),true);
+  await pausedDiag.evaluate('for (const site of ["chatgpt","gemini","doubao-web"]) localStorage.removeItem("capsule.retryAfter."+site)');
+  await send('Target.closeTarget',{targetId:pausedDiag.targetId});
   console.log('Sidebar-only diagnostic, late pagination, automatic download and privacy passed');
   await send('Extensions.uninstall',{id:jobId});
   // With no pre-granted host access the only action is browser consent.
@@ -472,6 +741,43 @@ try{
   assert.equal(await permission.evaluate('document.getElementById("run").hidden'),true);
   await send('Target.closeTarget',{targetId:permission.targetId});
   console.log('CLI site choice, first install, background import, shutdown, reload and permission refusal passed');
+  // Run the exact JavaScript sent through Safari Apple Events in a plain
+  // document, with no extension APIs or live accounts. Exercise the async
+  // result handoff, a sidebar transition and both sites' mounted clocks.
+  {
+    for(const client of ['chatgpt','gemini']){
+      const g=client==='gemini',site=g?'https://gemini.google.com':'https://chatgpt.com';
+      const url=site+(g?'/app':'/'),path=g?'/app/ab12':'/c/example';
+      const body=g?'<user-query data-timestamp="1767225600"><div class="query-text">test</div></user-query>':
+        '<div data-message-author-role="user" data-timestamp="1767225600"><div class="markdown">test</div></div>';
+      mock[url]='<nav><a href="'+path+'">Example</a></nav><main></main><script>'+
+        'document.querySelector("a").onclick=e=>{e.preventDefault();history.pushState(null,"",e.target.href);'+
+        'document.querySelector("main").innerHTML='+JSON.stringify(body)+'}</script>';
+      await chat.call('Page.navigate',{url});
+      await waitFor(chat,'!!document.querySelector("main") && !!document.querySelector("nav")');
+      const key=crypto.randomUUID();
+      const task=async(action,target)=>{
+        const taskId=crypto.randomUUID();
+        let answer=await chat.evaluate(pageScript(action,taskId,site,key,target));
+        for(let n=0;n<100 && answer==='pending';n++){
+          await pause(100);
+          answer=await chat.evaluate(pollScript(taskId));
+        }
+        assert.equal(await chat.evaluate(pollScript(taskId)),'changed');
+        return JSON.parse(answer);
+      };
+      const scan=await task('sidebar');
+      assert.equal(scan.reason,'settled');
+      assert.deepEqual(scan.items.map(row=>row.url),[site+path]);
+      assert.equal((await task('navigate',site+path)).opened,true);
+      const result=await task('read',site+path);
+      assert.equal(result.client,client);
+      assert.equal(result.messages[0].postedAt,'2026-01-01T00:00:00.000Z');
+      await chat.evaluate('document.querySelector("main").innerHTML="<div role=alert>Too many requests</div>"');
+      assert.equal((await task('read',site+path)).error,'rateLimited');
+    }
+    console.log('Safari page scripts in offline Chromium: sidebar, navigation, date extraction and pause passed');
+  }
   // A virtual timeline can render a reply before mounting its prompt.
   // Repaint the whole viewport, including a repeated prompt and two
   // distinct bubbles in one turn. A disconnected page must stay a gap.
@@ -541,13 +847,13 @@ try{
   })()`);
   assert.deepEqual(clockRows,['2025-12-31T23:59:59.998Z','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.001Z',null,null]);
   const gemHome='https://gemini.google.com/u/3/app';
-  const api=gemHome+'/batchexecute?rpcids=hNvQHb';
+  let api=gemHome+'/batchexecute?rpcids=MaZiqc%2ChNvQHb';
   const activity=(chat,id,s,n=0)=>[['c_'+chat,'r_'+id],null,null,null,[s,n]];
-  mock[api]=JSON.stringify([['wrb.fr','hNvQHb',JSON.stringify([[
+  mock[api]=JSON.stringify([['wrb.fr','MaZiqc','{}'],['wrb.fr','hNvQHb',JSON.stringify([[
     activity('abc','1f',1767225599,999999999),activity('other','2f',1767225600),
     activity('abc','3f',1767225600,1000000000),activity('abc','4f',1767225601),activity('abc','4f',1767225602),
   ]])]]);
-  mock[gemHome]=`<nav><a href="${gemHome}/abc">selected</a></nav>
+  mock[gemHome]=`<nav><a href="${gemHome}/abc/">selected</a></nav>
     <infinite-scroller></infinite-scroller><script>
     window.before=window.fetch;
     document.querySelector('a').onclick=async e=>{
@@ -581,6 +887,7 @@ try{
   // would miss the activity clock. Late rendering also changes the text
   // of a previously visible turn while earlier messages are prepended.
   const older=gemHome+'/def';
+  api=gemHome+'/batchexecute?rpcids=hNvQHb';
   mock[api]=JSON.stringify([['wrb.fr','hNvQHb',JSON.stringify([[
     activity('def','a1',1767225600),activity('def','a2',1767225601),
   ]])]]);
@@ -748,6 +1055,7 @@ try{
       '<div data-message-author-role="tool"><div class="markdown">hidden</div></div>'+
       '<div hidden data-message-author-role="user"><div class="whitespace-pre-wrap">hidden</div></div></main>';
     mock[base+'first']=body+'<a href="in-body">not a sidebar</a><nav>'+
+      '<a href="first"><span class="conversation-title">First title</span><span>Other controls</span></a>'+
       '<a href="second?ignored">Second</a><a href="second">duplicate</a><a href="moved">Moved</a>'+
       '<a href="https://example.org/c/other">External</a><a href="/u/5/app/other">Other account</a></nav>';
     mock[base+'second']=body.replace('response<button>', 'second<button>').replace('response<span ', 'second<span ');
@@ -762,6 +1070,7 @@ try{
     await waitFor(ext,'!!document.getElementById("save").download');
     const single=await download(ext,client+'.capchat');
     assert.deepEqual(single.data.messages.map(m=>m.text),['你好','response','继续']);
+    assert.equal(single.data.title,'First title');
     assert.equal(single.imported.imported,1);
     const source=await ext.evaluate('chrome.tabs.query({url:'+JSON.stringify(base+'first')+'}).then(([tab])=>tab.id)');
     const batch=await createPage('chrome-extension://'+id+'/batch.html#'+source);
@@ -796,6 +1105,7 @@ try{
     console.log(client, 'mock permissions passed');
     const result=await download(batch,'chats.capchat');
     assert.equal(result.data.chats.length,2);
+    assert.deepEqual(result.data.chats.map(chat=>chat.title),['First title','Second']);
     assert.equal(result.data.chats[1].messages[1].text,'second');
     assert.equal(result.imported.imported,1);
     assert.equal(result.imported.duplicates,1);
@@ -869,6 +1179,9 @@ try{
   cpSync(join(root,'.config','google-chrome','NativeMessagingHosts',host),join(nativeDir,host));
   const auto=await createPage('chrome-extension://'+id+'/auto.html');
   await waitFor(auto,'document.getElementById("sources")?.disabled===false');
+  const selectedSites='Array.from(document.querySelectorAll(".sites input:checked"),e=>e.id)';
+  assert.deepEqual(await auto.evaluate(selectedSites),['chatgpt','gemini','doubao-web']);
+  await auto.evaluate('document.getElementById("doubao-web").click()');
   const ready=await auto.evaluate('chrome.runtime.sendNativeMessage("com.agentcapsule.history",{format:"capsule.browser.ping.v1"}).catch(e=>e.message)');
   assert.deepEqual(ready,{ready:true});
   const base='https://chatgpt.com/c/';
@@ -924,7 +1237,7 @@ try{
   assert.equal(await auto.evaluate('localStorage.getItem("capsule.checkpoint.v2.chatgpt.import")'),null);
   assert.ok(await auto.evaluate('localStorage.getItem("capsule.checkpoint.v2.gemini.import")'));
   console.log('One-click file mode passed');
-  // The remembered shortcut runs only for the clicked site. A reload of
+  // Narrow the default selection to the site with a remembered destination. A reload of
   // the progress tab cannot repeat a collection or a download.
   await chat.call('Page.navigate',{url:base+'first'});
   await waitFor(chat,'document.body?.innerText.includes("automatic first")');
@@ -932,6 +1245,9 @@ try{
   await pause(200);
   await send('Target.activateTarget',{targetId:chat.targetId});
   await shortcut.evaluate('import("./popup.js?quick").then(()=>true)');
+  assert.deepEqual(await shortcut.evaluate(selectedSites),['chatgpt','gemini','doubao-web']);
+  await shortcut.evaluate('document.getElementById("gemini").click(); document.getElementById("doubao-web").click()');
+  assert.deepEqual(await shortcut.evaluate(selectedSites),['chatgpt']);
   assert.equal(await shortcut.evaluate('document.getElementById("destination").value'),'download');
   assert.equal(await shortcut.evaluate('document.getElementById("range").value'),'all');
   assert.equal(await shortcut.evaluate('document.getElementById("manual").hidden'),true);
@@ -975,21 +1291,34 @@ try{
 
   const mode = to => auto.evaluate('document.getElementById("destination").value="'+to+'";document.getElementById("destination").dispatchEvent(new Event("change",{bubbles:true}))');
   await mode("import");
-  // Once the site shows a sidebar, resume without handling credentials.
-  mock['https://chatgpt.com/']='<p>Sign in</p><script>setTimeout(()=>{document.body.innerHTML=\'<nav><a href="/c/third">Ready</a></nav>\'},10500)</script>';
+  // Shorten only the extension's page idle timer. Both user prompts below
+  // outlast it, while the independent deadline for each prompt stays intact.
+  const idleLimit = (original,shorter) => auto.evaluate(`
+    window.realTimeout ??= window.setTimeout;
+    window.setTimeout = (fn,ms,...args) => window.realTimeout(fn,ms===${original}?${shorter}:ms,...args);`);
+  await idleLimit(35000,11000);
+  mock['https://chatgpt.com/']='<p>Sign in</p><script>setTimeout(()=>{document.body.innerHTML=\'<nav><a href="/c/third">Ready</a></nav>\'},13000)</script>';
   await auto.evaluate('document.getElementById("confirm").click()');
-  await waitFor(auto,'document.getElementById("state").textContent.includes("Sign in")',160);
+  await waitFor(auto,'document.getElementById("state").textContent.includes("Waiting for the sidebar")',160);
   await waitFor(auto,'!document.getElementById("sources").disabled',350);
+  await auto.evaluate('window.setTimeout=window.realTimeout');
   assert.equal(await auto.evaluate('document.getElementById("read").textContent'),'1');
   assert.match(await auto.evaluate('document.getElementById("receipt").textContent'),/1 duplicates/);
-  console.log('Simulated sign-in and automatic resume passed');
+  console.log('Plain text sign-in mention stays on the slow sidebar path');
   const confirm = async () => {
     await auto.evaluate('document.getElementById("confirm").click()');
     await waitFor(auto,'!document.getElementById("sources").disabled',350);
   };
   const range = () => auto.evaluate('document.getElementById("range").value');
   assert.equal(await range(),'since');
+  // A changed sidebar title must reach History exactly once even when
+  // the conversation body and site revision stay unchanged.
+  assert.equal(run('history','automatic third').items[0].title,'Ready');
   mock['https://chatgpt.com/']='<nav><a href="/c/third">Same chat</a></nav>';
+  await confirm();
+  assert.equal(await auto.evaluate('document.getElementById("messages").textContent'),'1');
+  assert.match(await auto.evaluate('document.getElementById("receipt").textContent'),/1 duplicates/);
+  assert.deepEqual(run('history','automatic third').items.map(item=>item.title),['Same chat']);
   await confirm();
   assert.equal(await auto.evaluate('document.getElementById("messages").textContent'),'0');
   assert.match(await auto.evaluate('document.getElementById("filtered").textContent'),/Unchanged chats 1/);
@@ -1031,13 +1360,13 @@ try{
   await confirm();
   await auto.evaluate('chrome.runtime.sendNativeMessage=window.originalNative');
   assert.match(await auto.evaluate('document.getElementById("warnings").textContent'),/not be confirmed/);
-  assert.match(await auto.evaluate('document.getElementById("state").textContent'),/Import interrupted/);
+  assert.match(await auto.evaluate('document.getElementById("state").textContent'),/Check unsaved chats/);
   assert.ok(await auto.evaluate('Number(localStorage.getItem("capsule.retryAfter.chatgpt"))>Date.now()'));
   await auto.evaluate('localStorage.removeItem("capsule.retryAfter.chatgpt")');
   assert.equal(await auto.evaluate('localStorage.getItem("capsule.checkpoint.v2.chatgpt.import")'),last);
   assert.equal(await auto.evaluate('localStorage.getItem("capsule.checkpoint.v2.chatgpt.import.partial")'),null);
   assert.equal(await auto.evaluate(`document.querySelectorAll('#files a[download$=".capchat"]').length`),1);
-  console.log('Interrupted batch without an import receipt remains downloadable and eligible for retry');
+  console.log('Batch without an import receipt remains downloadable and eligible for retry');
   // A run of mismatches stops the affected site before walking the entire list.
   mock['https://chatgpt.com/']='<nav>'+[1,2,3,4,5].map(i=>'<a href="/c/wrong'+i+'">Test</a>').join('')+'</nav>';
   for(let i=1;i<=5;i++)mock[base+'wrong'+i]=mock[base+'moved'];
@@ -1082,11 +1411,13 @@ try{
   // A verification page can also replace a conversation after discovery.
   mock[home]='<nav><a href="/c/verify" target="_blank">Verify</a></nav>';
   verificationPages.add(base+'verify');
+  await idleLimit(20000,4000);
   mock[base+'verify']=`<div id="challenge-form">Please wait</div><script>
-    setTimeout(()=>{document.body.innerHTML='${message("verification-finished")}'},2600)</script>`;
+    setTimeout(()=>{document.body.innerHTML='${message("verification-finished")}'},5600)</script>`;
   await auto.evaluate('document.getElementById("confirm").click()');
   await waitFor(auto,'document.getElementById("state").textContent.includes("verification")',120);
   await waitFor(auto,'!document.getElementById("sources").disabled',200);
+  await auto.evaluate('window.setTimeout=window.realTimeout');
   verificationPages.delete(base+'verify');
   assert.equal(run('history','verification-finished','--harness','chatgpt').items.length,1);
   console.log('Sidebar routing, delayed transcript replacement and verification resume passed');
@@ -1155,6 +1486,28 @@ try{
   assert.equal(await chat.evaluate('location.pathname'),'/c/next');
   verificationPages.delete(home);
   console.log('Explicit use of a signed-in sidebar preserves the original tab');
+  // A broken first site must neither block the second nor give it the
+  // first site's progress. A stale reply must not affect the next run.
+  const beforeRecovery=await auto.evaluate('localStorage.getItem("capsule.checkpoint.v2.chatgpt.import")');
+  mock[home]='<nav><a href="/c/recover">First</a></nav>';
+  mock[base+'recover']=message('unsent-synthetic');
+  mock['https://gemini.google.com/app']='<nav><a href="/app/abc123">Second</a></nav>';
+  mock['https://gemini.google.com/app/abc123']='<model-response><message-content>healthy-synthetic</message-content></model-response>';
+  await auto.evaluate(`document.getElementById("gemini").click();
+    chrome.runtime.sendNativeMessage=(host,data)=>data.chats?.[0]?.client==='chatgpt' ?
+      new Promise(()=>{}) : window.originalNative(host,data)`);
+  await confirm();
+  await auto.evaluate('chrome.runtime.sendNativeMessage=window.originalNative');
+  assert.equal(await auto.evaluate('document.getElementById("read").textContent'),'2');
+  assert.equal(await auto.evaluate('localStorage.getItem("capsule.checkpoint.v2.chatgpt.import")'),beforeRecovery);
+  assert.equal(run('history','healthy-synthetic','--harness','gemini').items.length,1);
+  const pending=await auto.evaluate(`fetch(document.querySelector('#files a[download$=".capchat"]').href).then(r=>r.json())`);
+  assert.deepEqual(pending.chats.map(c=>c.client),['chatgpt']);
+  const reportData=await auto.evaluate('fetch(document.getElementById("sidebarLog").href).then(r=>r.json())');
+  assert.equal(reportData.sites[0].imports.unconfirmed,1);
+  assert.equal(reportData.sites[1].imports.ok,1);
+  assert.doesNotMatch(JSON.stringify(reportData),/synthetic|abc123|https?:|[a-f0-9]{32}/);
+  console.log('A stalled import preserved recoverable data and the next site reached History');
   // Closing the popup should stop the automatic read and restore the
   // original position, even if the site is still waiting on a response.
   const abortURL='https://chatgpt.com/c/interrupt';

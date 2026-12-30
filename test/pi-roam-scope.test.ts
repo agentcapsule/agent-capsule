@@ -3,6 +3,7 @@ import {readFileSync,renameSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {marker} from '../integrations/pi-roam/history.ts';
 import {collectHistory} from '../src/history/collect.ts';
+import {supportsPairs} from '../src/history/index.ts';
 import {roamHistorySource,type RoamAuthority} from '../src/history/local.ts';
 import {digest} from '../src/history/messages.ts';
 import {roamHistoryScope} from '../src/history/roam.ts';
@@ -73,6 +74,33 @@ test('confine metadata and line reads to one canonical instance, native main and
   for(const key of ['sql','profile','path','session','include-internal'])
     expect(()=>first.scope.metadata({...year,[key]:'unsafe'})).toThrow('UTC');
   expect(JSON.stringify(before)).not.toMatch(/private-|same prompt|same answer|project|sqlite|jsonl|sample|sender|access-generation/);
+});
+
+test('a deferred search index still commits a fresh, isolated Roam snapshot',async()=>{
+  const a=fixture(),b=fixture();
+  const first=setup(a,undefined,host(a).authority),other=setup(b,first.root,host(b).authority);
+  await first.refresh();
+  await other.refresh();
+  const stale=first.reference(),peer=other.reference();
+  const [session]=searchHistory([],{session:peer.id},first.root).items;
+  const path=join(first.root,'history',session.path);
+  const db=new DatabaseSync(join(first.root,'history','index.sqlite'));
+  try{
+    if(!supportsPairs(db))return;
+    db.exec('UPDATE state SET fts=0');
+  }finally{db.close();}
+  renameSync(path,path+'.moved');
+  try{
+    a.worker.append(14,10,input(from,person,'refreshed prompt'));
+    expect((await first.refresh()).indexDeferred).toBeTrue();
+    expect(first.scope.readPersonal(first.reference(),year)).toBe('refreshed prompt');
+    expect(()=>first.scope.readPersonal(stale,year)).toThrow('Refresh');
+    expect(()=>first.scope.readPersonal(peer,year)).toThrow('Refresh');
+    expect(searchHistory(['refreshed'],{session:stale.id},first.root).items).toHaveLength(1);
+  }finally{renameSync(path+'.moved',path);}
+  expect((await first.refresh()).indexDeferred).toBeUndefined();
+  expect(other.scope.readPersonal(peer,year)).toBe('same prompt');
+  expect(searchHistory(['prompt'],{},first.root).items).toHaveLength(2);
 });
 
 test('metadata needs no JSONL, while evidence verifies each selected line and the fresh mapping',async()=>{

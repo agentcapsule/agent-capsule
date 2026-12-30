@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {collectHistory} from '../src/history/collect.ts';
+import {collectHistory,type Entry} from '../src/history/collect.ts';
 import {readHistory} from '../src/history/read.ts';
 import {digest,piMessages,Transcript} from '../src/history/messages.ts';
 import {searchHistory,searchText} from '../src/history/search.ts';
@@ -72,6 +72,24 @@ test('Pi recall keeps the active ancestry by default and makes each alternate re
   }
 });
 
+test('renaming a Pi session preserves its active path and alternate links across repeat imports',async()=>{
+  const {home,env,write,collect}=fixture(),receiver=join(home,'receiver');
+  for(const name of ['First','Renamed']){
+    write([message('u',null,'question'),{type:'session_info',id:'info',parentId:'u',name},
+      message('a','info','alternate','assistant'),message('b','info','current','assistant')]);
+    await collect();
+    const pack=await exportHistory(name+'.hcapsule',home,home,env,false,'pi');
+    const receipt=await importHistory(pack.file,false,receiver);
+    if(name==='Renamed')expect(receipt).toMatchObject({imported:0,duplicates:2});
+    for(const root of [home,receiver]){
+      const mains=searchHistory([],{},root).items;
+      expect(mains).toMatchObject([{title:name,count:2}]);
+      expect(searchHistory(['alternate'],{branches:mains[0].id},root).items).toMatchObject([{mainId:mains[0].id}]);
+      expect(historyStatus(root,new Date(),2026).annual?.clients.pi).toMatchObject({sessions:1,messages:2});
+    }
+  }
+});
+
 test('Pi branch lookup isolates roots, omits edited turns and never joins a missing parent',async()=>{
   const {home,write,collect}=fixture();
   write([message('first',null,'private prefix'),message('old','first','old turn'),
@@ -104,6 +122,42 @@ test('Pi edits keep the original message identity and flat logs remain linear',(
   expect([...flat.messages.values()].map(m=>m.text)).toEqual(['legacy','reply']);
   expect(flat.piBranches).toBeUndefined();
 });
+
+test('one local History manifest locates Pi and Codex turns without treating Pi branches as main lines',()=>{
+  const {home,env,write}=fixture();
+  const state=join(home,'.capsule'),codex=join(home,'.codex'),dir=join(codex,'sessions','2026','03','02');
+  mkdirSync(dir,{recursive:true});
+  const id='019c0288-ddeb-7a35-b684-c2248396acda';
+  writeFileSync(join(dir,'rollout-2026-03-02T00-00-00-'+id+'.jsonl'),[
+    {type:'session_meta',payload:{id,cwd:home}},
+    {type:'event_msg',timestamp:time,payload:{type:'user_message',message:'Codex prompt'}},
+  ].map(row=>JSON.stringify(row)+'\n').join(''));
+  const boundary=Date.parse('2025-12-31T16:30:00Z');
+  const first={...fork[0],message:{role:'user',content:'first prompt',timestamp:boundary}};
+  write([first,...fork.slice(1)]);
+  const run=spawnSync('node',[join(import.meta.dir,'../lib/cli.js'),'recall','--local','--harness','pi,codex','--json'],
+    {cwd:home,encoding:'utf8',timeout:15000,env:{...env,USERPROFILE:home,CAPSULE_HOME:state,CODEX_HOME:codex,
+      PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,CAPSULE_NO_UPDATE_CHECK:'1'}});
+  expect(run.status,run.stderr).toBe(0);
+  const {directory,status}=JSON.parse(run.stdout);
+  const manifest=JSON.parse(readFileSync(join(directory,'manifest.json'),'utf8'));
+  expect(manifest).toMatchObject({version:1,status:'complete'});
+  expect(status).toBe(manifest.status);
+  const sessions:Entry[]=manifest.sessions;
+  expect(sessions.map(s=>s.harness).sort()).toEqual(['codex','pi','pi']);
+  const rows=(s:Entry)=>readFileSync(join(directory,s.path),'utf8').trim().split('\n').map(line=>JSON.parse(line));
+  const branch=sessions.find(s=>s.harness==='pi' && s.linkedParent)!;
+  expect(rows(branch).every(m=>m.sidechain===true)).toBe(true);
+  const result=searchHistory([],{source:'local',role:'user'},state);
+  expect(result.indexedAt).toBe(manifest.started);
+  expect(result.items.map(m=>m.text).sort()).toEqual(['Codex prompt','current approach','first prompt']);
+  for(const hit of result.items){
+    const session=sessions.find(s=>s.source===hit.source && s.harness===hit.harness && s.path===hit.path)!;
+    const row=rows(session)[hit.line-1];
+    expect(row).toMatchObject({role:'user',text:hit.text,time:hit.text==='first prompt'?boundary:time});
+    expect(row.sidechain).toBeUndefined();
+  }
+},20000);
 
 test('Pi imports link branches to the matching main version across conflicts and retries',async()=>{
   const {home,env,write}=fixture();

@@ -104,6 +104,75 @@ test('an independent graph audit only needs reads and never publishes a seal',()
   expect(hasVerifiedGraph(source,first)).toBe(false);
 });
 
+test('a paged inventory survives idle store cleanup and a newer publication',async()=>{
+  const {source:s,first,blob}=fixture();
+  const image=s.image(first);
+  const messages=Array.from({length:270},(_,i)=>s.putJson({role:'user',content:'page '+i}));
+  const root=s.putJson({...image,view:{...image.view,messages}});
+  s.publish('main',root,null);
+  const expected=[...s.reachable(root)].sort();
+  const graph=withStoreActivity(s.root,()=>verifiedGraph(s,root));
+  const ids=graph.ids()[Symbol.iterator]();
+  const firstId=ids.next().value;
+  await withStoreActivity(s.root,async()=>{
+    expect(graph.has(blob)).toBe(true);
+    await Promise.resolve();
+    expect(withStoreActivity(s.root,()=>s.fsck().valid)).toBe(true);
+  });
+  // Publishing a different root extends the SQL database while the previous
+  // request is paused. Its inventory must resume beyond the first 256 IDs.
+  const next=s.putJson({...image,branch:'other'});
+  s.publish('main',next,root);
+  const seen=[firstId];
+  for(let row=ids.next();!row.done;row=ids.next())seen.push(row.value);
+  expect(seen.sort()).toEqual(expected);
+  expect(graph.has(next)).toBe(false);
+  expect(graph.has(blob)).toBe(true);
+});
+
+test.if(process.platform==='win32')('Windows releases idle graph handles after rejection and rejects a replaced database',async()=>{
+  const {source:s,first,blob}=fixture();
+  const graph=verifiedGraph(s,first);
+  const seal=join(s.root,'.graph-v1.sqlite');
+  await expect(withStoreActivity(s.root,async()=>{
+    expect(graph.has(blob)).toBe(true);
+    throw new Error('cancelled');
+  })).rejects.toThrow('cancelled');
+  renameSync(seal,seal+'.old');
+  writeFileSync(seal,readFileSync(seal+'.old'));
+  expect(()=>graph.has(blob)).toThrow('Graph seal changed');
+  expect(hasVerifiedGraph(s,first)).toBe(false);
+});
+
+test.if(process.platform==='win32')('Node can rebuild and release a changed seal without exiting',()=>{
+  const {source:s,first}=fixture();
+  s.publish('main',first,null);
+  const result=spawnSync('node',['--input-type=module','-e',`
+    import assert from 'node:assert/strict';
+    import {appendFileSync,renameSync,writeFileSync,statSync} from 'node:fs';
+    import {join} from 'node:path';
+    import {Store} from './lib/index.js';
+    const store=new Store(process.argv[1]), seal=join(store.root,'.graph-v1.sqlite');
+    assert.equal(store.fsck().seal.status,'verified');
+    // Node 22.13 on Server 2025 can report a different volume ID by path.
+    // Recreate the legacy stamp and require every other field to match too.
+    const marker=join(store.root,'.graph-v1.stamp');
+    const st=statSync(seal,{bigint:true});
+    const legacy=[st.dev,st.ino,st.size,st.ctimeNs,st.mtimeNs,st.mode];
+    writeFileSync(marker,legacy.join('/'));
+    assert.equal(store.fsck().seal.status,'verified');
+    writeFileSync(marker,legacy.with(1,st.ino+1n).join('/'));
+    assert.equal(store.fsck().seal.status,'changed');
+    writeFileSync(marker,legacy.join('/'));
+    appendFileSync(seal,'changed');
+    assert.equal(store.fsck().seal.status,'changed');
+    store.validateReachable(store.readRef('main'));
+    assert.equal(store.fsck().seal.status,'verified');
+    renameSync(seal,seal+'.retired');
+  `,s.root],{cwd:resolve(import.meta.dir,'..'),encoding:'utf8',timeout:10000});
+  expect(result.status,result.error?.message??result.stderr).toBe(0);
+},15000);
+
 test('legacy local v1 images keep their checked full-copy path',()=>{
   const f=fixture();
   const original = f.source.image(f.first);
@@ -211,6 +280,16 @@ test('a changed delta authority cannot vouch for a removed or corrupt loose obje
   expect(s.readRef('main')).toBe(next);
 });
 
+// Windows reports an exit code instead of SIGKILL. Record the exact cut point
+// synchronously so a startup failure cannot count as a successful interruption.
+const interrupt=`function interrupt(){fs.writeSync(1,point);process.kill(process.pid,'SIGKILL');}`;
+function expectInterrupted(child:ReturnType<typeof spawnSync>,point:string) {
+  expect(child.error).toBeUndefined();
+  expect(child.stdout.toString(),child.stderr.toString()).toBe(point);
+  if(process.platform==='win32')expect(child.status).toBe(1);
+  else expect(child.signal).toBe('SIGKILL');
+}
+
 test('process death on either side of the tail marker switch preserves the prior ref', () => {
   for (const point of ['before','after']) {
     const f=fixture(), s=f.source;
@@ -220,10 +299,11 @@ test('process death on either side of the tail marker switch preserves the prior
     writeFileSync(script,`
       const fs=require('node:fs'), rename=fs.renameSync;
       const marker=process.argv[3], point=process.argv[4];
+      ${interrupt}
       fs.renameSync=function(from,to) {
-        if (to===marker && point==='before') process.kill(process.pid,'SIGKILL');
+        if (to===marker && point==='before') interrupt();
         const result=rename(from,to);
-        if (to===marker && point==='after') process.kill(process.pid,'SIGKILL');
+        if (to===marker && point==='after') interrupt();
         return result;
       };
       require('node:module').syncBuiltinESMExports();
@@ -238,7 +318,7 @@ test('process death on either side of the tail marker switch preserves the prior
       [...(process.env.AGENT_GO_NODE24?['--experimental-transform-types']:[]),script,
         resolve(import.meta.dir,'../src/store.ts'),join(s.root,'.graph-v1.stamp'),point,s.root,next,f.first],
       {encoding:'utf8',timeout:10000});
-    expect({signal:child.signal,error:child.signal==='SIGKILL'?'':child.stderr}).toEqual({signal:'SIGKILL',error:''});
+    expectInterrupted(child,point);
     expect(s.readRef('main')).toBe(f.first);
     expect(hasVerifiedGraph(s,f.first)).toBe(true);
     expect(hasVerifiedGraph(s,next)).toBe(point==='after');
@@ -261,14 +341,15 @@ test('large graph journals recover interrupted appends, detect bit changes and r
   writeFileSync(script,`
     const fs=require('node:fs'), write=fs.writeSync, flush=fs.fdatasyncSync;
     const point=process.argv[3];
+    ${interrupt}
     fs.writeSync=function(fd,b,offset,len,pos){
-      if (point==='body' && ArrayBuffer.isView(b) && len===68 && b.readUInt32LE()>0) process.kill(process.pid,'SIGKILL');
+      if (point==='body' && ArrayBuffer.isView(b) && len===68 && b.readUInt32LE()>0) interrupt();
       return write.apply(this,arguments);
     };
     fs.fdatasyncSync=function(fd) {
-      if(point==='beforeflush')process.kill(process.pid,'SIGKILL');
+      if(point==='beforeflush')interrupt();
       const result=flush(fd);
-      if(point==='flushed')process.kill(process.pid,'SIGKILL');
+      if(point==='flushed')interrupt();
       return result;
     };
     require('node:module').syncBuiltinESMExports();
@@ -279,7 +360,7 @@ test('large graph journals recover interrupted appends, detect bit changes and r
       [...(process.env.AGENT_GO_NODE24?['--experimental-transform-types']:[]),script,
         resolve(import.meta.dir,'../src/store.ts'),point,s.root,next,prior],
       {encoding:'utf8',timeout:10000});
-    expect({signal:child.signal,error:child.signal==='SIGKILL'?'':child.stderr}).toEqual({signal:'SIGKILL',error:''});
+    expectInterrupted(child,point);
     expect(s.readRef('main')).toBe(prior);
     expect(hasVerifiedGraph(s,prior)).toBe(true);
     expect(hasVerifiedGraph(s,next)).toBe(point!=='body');

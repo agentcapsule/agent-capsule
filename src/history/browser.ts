@@ -1,8 +1,10 @@
-import {digest,Transcript} from './messages.ts';
+import {digest,historyTitle,Transcript} from './messages.ts';
 import type {Session} from './read.ts';
+import {isWebClient} from './clients.ts';
+import {InvalidPreview} from './browser-failure.ts';
 
 export const previewLimit=64*1024**2;
-const invalid=()=>new Error('Invalid Capsule chat preview. No changes imported.');
+const invalid=()=>new InvalidPreview();
 
 export function* browserChats(bytes:Buffer|undefined){
   if(!bytes || bytes.length>previewLimit)throw invalid();
@@ -11,14 +13,22 @@ export function* browserChats(bytes:Buffer|undefined){
   catch{throw invalid();}
   const chats=data?.format==='capsule.browser.batch.v1'?data.chats:[data];
   if(!Array.isArray(chats)||!chats.length||chats.length>100)throw invalid();
-  for(const chat of chats)yield browserChat(chat);
+  for(const [index,chat] of chats.entries()){
+    let session:Session;
+    try{session=browserChat(chat);}
+    catch(error){
+      if(error instanceof InvalidPreview)throw new InvalidPreview(index);
+      throw error;
+    }
+    yield session;
+  }
 }
 
 // A preview is a partial snapshot. The download time and message order say
 // nothing about when someone posted a message.
 function browserChat(data:Record<string,unknown>):Session{
   const {client,conversation,messages,positions}=data??{};
-  if(data?.format!=='capsule.browser.v1'||(client!=='chatgpt'&&client!=='gemini')||
+  if(data?.format!=='capsule.browser.v1'||!isWebClient(client)||
     typeof conversation!=='string'||!/^[a-f0-9]{64}$/.test(conversation)||
     !Array.isArray(messages)||!messages.length||messages.length>10000)throw invalid();
   const out=new Transcript();
@@ -49,5 +59,5 @@ function browserChat(data:Record<string,unknown>):Session{
   }
   if(!out.messages.size)throw invalid();
   const profile=digest('browser',client);
-  return {harness:client,profile,id:digest(profile,conversation),messages:[...out.messages.values()],gaps:[...out.gaps]};
+  return {harness:client,profile,id:digest(profile,conversation),title:historyTitle(data.title),messages:[...out.messages.values()],gaps:[...out.gaps]};
 }

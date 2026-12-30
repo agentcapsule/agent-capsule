@@ -8,9 +8,9 @@ import {prepareRemote} from '../ssh-remote.ts';
 import {remotePrefix} from '../ssh-login.ts';
 import {SourceError,type Source} from './collect.ts';
 import {configuredHosts,resolveHostSelection,validHost,type RecallScope} from './hosts.ts';
-import {gaps,projectLabel,timestamp,type Message} from './messages.ts';
+import {gaps,historyTitle,projectLabel,timestamp,type Message} from './messages.ts';
 import {problems,type Problem,type SourceResult} from './read.ts';
-import {isHistoryClient,isSSHReader} from './clients.ts';
+import {isWebClient,isProfileClient,isHistoryClient,isSSHReader} from './clients.ts';
 
 // The wire format follows the initiating CLI, even if the host is newer.
 // Keep readable history available if package installation or setup fails.
@@ -48,7 +48,7 @@ export async function* receiveHistory(input:AsyncIterable<Uint8Array>,origin?:(d
     if(++count>1000000)invalid();
     if(frame.op==='issue'){
       const reason=frame.reason as Problem['reason'];
-      if(!isHarness(harness)||!problems.includes(reason))return invalid();
+      if(!isHarness(harness) && !isProfileClient(harness) || !problems.includes(reason))return invalid();
       yield {harness,reason,...(frame.id===undefined?{}:{id:hashField(frame.id)})};
       continue;
     }
@@ -56,7 +56,7 @@ export async function* receiveHistory(input:AsyncIterable<Uint8Array>,origin?:(d
     if(frame.op!=='begin'||seen.has(id)||!Array.isArray(frame.gaps)||frame.gaps.length>gaps.length||
        !frame.gaps.every(gap=>gaps.includes(gap)&&gap!=='date-filtered'))return invalid();
     if(frame.dateFiltered!==undefined){
-      if(!origin||frame.dateFiltered!==true||!['chatgpt','gemini'].includes(harness)||
+      if(!origin||frame.dateFiltered!==true||!isWebClient(harness)||
          !frame.gaps.includes('visible-only')||frame.gaps.length>=gaps.length)return invalid();
       frame.gaps.push('date-filtered');
     }
@@ -83,7 +83,7 @@ export async function* receiveHistory(input:AsyncIterable<Uint8Array>,origin?:(d
         ...(row.sidechain===true?{sidechain:true}:{})});
     }
     const project=projectLabel(frame.project);
-    yield {harness,id,profile,gaps:frame.gaps,messages,...(project?{project}:{}),
+    yield {harness,id,profile,gaps:frame.gaps,messages,title:historyTitle(frame.title),...(project?{project}:{}),
       ...(frame.linkedParent!==undefined && (harness==='antigravity'||harness==='pi' && messages.every(m=>m.sidechain))
         ?{linkedParent:hashField(frame.linkedParent)}:{}),
       ...(frame.subagent===true?{subagent:true}:{})};

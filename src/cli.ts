@@ -14,14 +14,14 @@ import {cliVerb,parseCliArgs,validateFlags,CliUsageError} from './cli-args.ts';
 import { join, resolve } from 'node:path';
 import {homedir} from 'node:os';
 import {selectMembers,chooseReceiver,selectMany,customizeCapture,selectCliSession,browseSessionsInteractive} from './cli-selection.ts';
-import {selectRecallSources,guideWebImport,webRangeLabel} from './cli-recall.ts';
+import {selectRecallSources,guideWebImport} from './cli-recall.ts';
 import {interactiveRecall} from './cli-recall-progress.ts';
 import {hasStoredRef} from './load-source.ts';
 import {prepareLoad} from './operations/load.ts';
 import type {DesktopOptions} from './desktop-restore.ts';
 import {saveSelection,selectedSession} from './operations/save.ts';
 import {commandVerb,capturesCaller,saveUsage} from './command-verbs.ts';
-import {isCancelled,confirmCapture,confirmShare,type Preview} from './cli-confirm.ts';
+import {Cancelled,isCancelled,confirmCapture,confirmShare,type Preview} from './cli-confirm.ts';
 import {CliProgress} from './cli-progress.ts';
 import {resultText} from './cli-result.ts';
 import {progress} from './progress.ts';
@@ -32,15 +32,18 @@ import * as render from './cli-render.ts';
 import {terminal,displayText,type Display} from './cli-ui.ts';
 import {renderMainHelp,commandHelp} from './cli-help.ts';
 import {collectHistory,historyText,recoverInterruptedHistory} from './history/collect.ts';
-import {localHistorySource} from './history/local.ts';
+import {collectLocalRoam} from './history/local.ts';
 import {historyOutput} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
-import {transferHistory,transferText,upgradeBrowserHistory} from './history/transfer.ts';
+import {transferHistory,transferText} from './history/transfer.ts';
 import {receiveBrowser} from './history/receive-browser.ts';
-import {chineseUI,webClients,webSource} from './history/web-coverage.ts';
-import {collectionSelection,harnessScope} from './history/harness-scope.ts';
-import {historyReaders} from './history/clients.ts';
-import {browserDirectory,launchBrowser,isWebRange} from './history/browser-launch.ts';
+import {chineseUI,webClients,webZipSources} from './history/web-coverage.ts';
+import {collectionSelection} from './history/harness-scope.ts';
+import {defaultWebClients,isSafariClient,historyReaders,localReaders} from './history/clients.ts';
+import {browserPlan,startBrowser} from './history/browser-recall.ts';
+import {isHistoryBusy} from './history/browser-failure.ts';
+import {browserDirectory,desktopAvailable,launchBrowser,isWebRange} from './history/browser-launch.ts';
+import {collectSafari,safariReceipt} from './history/safari.ts';
 import {connectBrowser} from './history/browser-setup.ts';
 import {configuredHosts,listedHosts,hostListText,recallScope,recallUsage,numberedUsage} from './history/hosts.ts';
 import {querySessions,sessionsText,selectedSessionsText} from './cli-sessions.ts';
@@ -154,7 +157,7 @@ try {
   if(command==='recall'){
     if(argument==='diagnose-web'){
       if(positionals.length!==2)throw new CliUsageError('Usage: cap recall diagnose-web [--json]');
-      const browser=await launchBrowser(webClients,'diagnose');
+      const browser=await launchBrowser(defaultWebClients,'diagnose');
       await printOutput(values.json?JSON.stringify({browser}):[
         chineseUI()?'正在检查网页侧栏。浏览器会下载诊断日志，不会打开会话或写入历史。':
           'Checking web sidebars. The browser will download a log without opening chats or writing to History.',
@@ -178,8 +181,8 @@ try {
       process.exit(0);
     }
     const explicit=values.harness!==undefined || values.profile!==undefined ? collectionSelection(values) : undefined;
-    if(explicit?.local){
-      const receipt=await collectHistory([],undefined,localHistorySource(explicit.local));
+    if(explicit?.roam){
+      const receipt=await collectLocalRoam(explicit);
       await printOutput(values.json?JSON.stringify(receipt):historyText(receipt,'cap',false));
       process.exit(receipt.status==='failed'?1:0);
     }
@@ -187,7 +190,26 @@ try {
     if(requested!==undefined && (!isWebRange(requested) ||
         tokens.filter(t=>t.kind==='option' && t.name==='web-range').length!==1))
       throw new CliUsageError('Choose one --web-range since, year or all.');
-    const scope=recallScope(tokens.filter(t=>t.kind!=='option'||(t.name!=='harness' && t.name!=='web-range')));
+    if(values.safari){
+      const safari=(explicit?.web??webClients).filter(isSafariClient);
+      if(explicit?.native.length || explicit?.office.clients.length || explicit && safari.length!==explicit.web.length || tokens.filter(t=>t.kind==='option' && t.name==='safari').length!==1)
+        throw new CliUsageError('Use cap recall --safari [--harness chatgpt,gemini] [--web-range since|year|all].');
+      if(process.platform!=='darwin' || !desktopAvailable())
+        throw new CliUsageError(chineseUI()?'请在 Mac 桌面上的终端运行 --safari。':'Run --safari in a desktop terminal on the Mac.');
+      const controller=new AbortController();
+      const stop=()=>controller.abort(new Cancelled());
+      process.once('SIGINT',stop);
+      process.once('SIGTERM',stop);
+      const result=await collectSafari(safari,requested??'since',{
+        signal:controller.signal,notify:text=>{if(!values.json)process.stderr.write(text+'\n');},
+      }).finally(()=>{
+        process.off('SIGINT',stop);
+        process.off('SIGTERM',stop);
+      });
+      await printOutput(values.json?JSON.stringify(result):safariReceipt(result));
+      process.exit(result.complete?0:1);
+    }
+    const scope=recallScope(tokens.filter(t=>t.kind!=='option'||!['harness','profile','web-range'].includes(t.name!)));
     if(!scope)throw new CliUsageError('Usage: cap '+recallUsage+' or cap '+numberedUsage+' [--json]');
     if(scope==='list'){
       const list=listedHosts();
@@ -195,39 +217,40 @@ try {
       process.exit(0);
     }
     const picking=scope==='choose' && interactive && !explicit;
-    const recover=()=>recoverInterruptedHistory(undefined,()=>{if(interactive)process.stderr.write(chineseUI()?
-      '正在检查上次收集留下的历史库日志…\n':'Checking the previous History transaction…\n');});
-    if(picking)recover();
-    const chosen=picking?await selectRecallSources(configuredHosts(),err,requested):undefined;
+    const recover=()=>{
+      try{
+        recoverInterruptedHistory(undefined,()=>{if(interactive)process.stderr.write(chineseUI()?
+          '正在检查上次收集留下的历史库日志…\n':'Checking the previous History transaction…\n');});
+      }catch(error){
+        // A live writer owns this journal. Defer the read without touching
+        // its transaction. The actual collection still requires a lock.
+        if(isHistoryBusy(error))return false;
+        throw error;
+      }
+      return true;
+    };
+    const chosen=picking?await selectRecallSources(configuredHosts(),err,requested,recover()):undefined;
     const range=requested??chosen?.range;
     const selection=scope==='choose'?chosen?.hosts??[]:scope;
-    // Scripted machine scans keep their offline default. A desktop selection
-    // or an explicit harness list can also request a browser collection.
-    const {native,web}=explicit??(chosen && !chosen.readers.length ? {native:[],web:[]} :
-      harnessScope(chosen?.readers.join(',')??historyReaders.join(',')));
+    const {native,web,office}=explicit??(chosen && !chosen.readers.length ? {native:[],web:[],office:{clients:[]}} :
+      collectionSelection({harness:(chosen?.readers??localReaders).join(',')}));
     if(range && !web.length)throw new CliUsageError('Choose a web source with --web-range, e.g. --harness chatgpt,gemini.');
     if(!native.length && (!Array.isArray(selection)||selection.length))
       throw new CliUsageError('Choose at least one native harness for SSH collection.');
     const filter=native.length===historyReaders.length?undefined:native;
+    const implicit=chosen?chosen.implicit && range==='since' && !requested:!explicit;
+    const plan=browserPlan(web,implicit || (String(values.harness).toLowerCase()==='all' && !range),range);
     if(!picking && !native.length && web.length)recover();
-    const receipt=!native.length?undefined:interactive?
-      await interactiveRecall({selection,filter},err,web.length>0):
-      await collectHistory(sshSources(selection,filter),undefined,undefined,process.cwd(),filter);
+    const receipt=!native.length && !office.clients.length?undefined:interactive?
+      await interactiveRecall({selection,filter,office},err,!!plan && !plan.standby):
+      await collectHistory(sshSources(selection,filter),undefined,undefined,process.cwd(),filter,undefined,office);
     // Release the index lock before opening a browser or waiting for files.
-    if(web.length && interactive)process.stderr.write(chineseUI()?'正在启动网页收集…\n':'Starting browser collection…\n');
-    if(web.length)await upgradeBrowserHistory();
-    const browser=web.length?await launchBrowser(web,range):undefined;
+    const {browser,browserError,text:link}=await startBrowser(plan);
     if(receipt||browser){
-      const result=browser?{...receipt,browser}:receipt;
-      const chinese=chineseUI();
-      const text=[receipt && historyText(receipt,'cap',!chosen && !browser && !filter),
-        browser && browser.sites.map(site=>webSource(site,chinese)).join(' + ')+
-          (range?' · '+webRangeLabel(range,chinese):'')+' · '+(browser.opened?
-          (chinese?'正在打开收集页面…':'Opening collection…'):(chinese?'请在本机浏览器打开':'Open on this computer')),
-        browser?.url,browser && (chinese?'首次安装使用此文件夹 · ':'Extension folder · ')+displayText(browser.directory),
-        browser && (chinese?'请等待浏览器收集完成，用 cap history --status 查看日期覆盖情况。':
-          'Wait for the browser to finish. Check date coverage with cap history --status.')].filter(Boolean).join('\n');
-      await printOutput(values.json?JSON.stringify(result):text);
+      const offer=!!receipt && receipt.status!=='failed' && (!chosen || chosen.implicit) &&
+        (!explicit || String(values.harness).trim().toLowerCase()==='all');
+      const text=[receipt && historyText(receipt,'cap',offer),link].filter(Boolean).join('\n');
+      await printOutput(values.json?JSON.stringify({...receipt,browser,browserError,webZipSources:offer?webZipSources:undefined}):text);
     }
     for(const client of chosen?.web??[])await guideWebImport(client);
     process.exit(receipt?.status==='failed'?1:0);
@@ -317,12 +340,12 @@ try {
         process.exit(0);
       }
       const {directory}=browserDirectory();
-      const steps=chineseUI()?['打开 Chrome、Edge 或 Brave 的扩展管理页。',
+      const steps=chineseUI()?['打开 Chrome、Chromium、Edge 或 Brave 的扩展管理页。',
         '打开「开发者模式」（Edge 中叫「开发人员模式」）。',
-        '点击「加载未打包的扩展程序」（Edge 中叫「加载解压缩的扩展」），选择上面的文件夹。',
-        '运行 cap recall 选择来源，浏览器会自动连接。']:['Open the extensions page in Chrome, Edge or Brave.',
+        '把整个 extension 文件夹拖入扩展管理页，或点「加载未打包的扩展程序」（Edge 叫「加载解压缩的扩展」），在文件夹选择框中粘贴上方路径并确认。',
+        '运行 cap recall 选择来源，浏览器会自动连接。']:['Open the extensions page in Chrome, Chromium, Edge or Brave.',
         'Turn on Developer mode.',
-        'Choose Load unpacked and select the folder above.',
+        'Drag the entire extension folder onto the extensions page, or click Load unpacked and paste the path above into the folder picker. Confirm the folder.',
         'Run cap recall to collect selected sources. The browser will connect automatically.'];
       await printOutput(values.json?JSON.stringify({directory,steps}):[displayText(directory),...steps].join('\n'));
       process.exit(0);

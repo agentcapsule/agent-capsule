@@ -45,6 +45,9 @@ jobs:
           bun .github/release-notes.ts
       - name: Run cross-platform unit tests
         run: bun run test:unit
+      - &store-checks
+        name: Verify SQLite handle release, recovery and sharing
+        run: bun test test/graph-seal.test.ts test/store-maintenance.test.ts test/sharing-store.test.ts
       - name: Test core, CLI, documented examples and session formats
         env:
           AGENT_GO_TEST_TMP: ${{ runner.temp }}
@@ -99,23 +102,17 @@ jobs:
         run: bun run check
       - name: Verify Windows paths, session selection and client discovery
         run: bun test test/windows-sessions.test.ts test/host-fs.test.ts test/indexed-migration.test.ts test/migration-paths.test.ts test/windows-launchers.test.ts test/windows-rebuild.test.ts
-      - name: Verify Pi and Pi Roam history, conversions, registration and rollback
-        run: |
-          bun test test/pi-history.test.ts test/pi-roam-history.test.ts test/pi-roam-scope.test.ts test/pi-roam-publication.test.ts
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          bun test test/pi-roam.test.ts -t 'every receiver|load queues text'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          bun test test/t3code-receiver.test.ts test/regression-corpus.test.ts -t 'T3 offline |RC-003 .* in the pi(-roam)? native|RC-001/007 .* in-place move'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          bun test test/chat-surface-matrix.test.ts
       - name: Check file replacement, streaming writes and capture revision
         run: >-
           bun test test/stream-files.test.ts test/session-stream.test.ts test/stat-cache.test.ts
           -t "same-size replacement|pathname replacement|source file identity checks|source observations are versioned"
+      - *store-checks
       - name: Verify packaged commands and PowerShell resume
         run: ./scripts/windows-smoke.ps1
       - name: Verify Windows history and Skills
         run: node test/history-windows-runner.cjs
+      - name: Verify Pi and Pi Roam History
+        run: bun test test/pi-history.test.ts test/pi-roam-history.test.ts test/pi-roam-durable.test.ts test/pi-roam-scope.test.ts
       - *send
       - name: Restore on Windows through a batch launcher
         run: node scripts/migration-smoke.mjs receive outgoing

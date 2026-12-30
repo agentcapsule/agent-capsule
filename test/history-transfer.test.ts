@@ -109,15 +109,20 @@ test('collection and export suggest separate web imports only in human receipts'
   for(const command of ['cap','/cap']){
     const archive=transferText(exported,command);
     const packed=transferText(indexed,command);
-    expect(packed).toContain(command+' history. No import needed here.');
+    expect(packed).toContain(command==='cap'?'cap history. No import needed here.':'ask about earlier chats here. No import needed here.');
     expect(archive).not.toContain('No import needed');
     for(const [text,path] of [[archive,file],[packed,indexed.file]]){
       expect(text).toContain(path);
       expect(text).toContain(byteSize(statSync(path).size));
       expect(text).toContain('unencrypted');
-      expect(text).toContain(command+' recall import "<path to .hcapsule>"');
+      expect(text).toContain(command==='cap'?'cap recall import "<path to .hcapsule>"':'agent on that device');
     }
     for(const text of [historyText(collected,command),historyText({...collected,status:'partial'},command),archive,packed]){
+      if(command==='/cap'){
+        expect(text).toContain('chats');
+        expect(text).not.toMatch(/\/cap |--[a-z]/);
+        continue;
+      }
       expect(text).toContain('conversations.json');
       expect(text).toContain('MyActivity.json');
       expect(text).toContain('prompts only');
@@ -245,4 +250,11 @@ test('one indexed export refreshes local history and leaves earlier files and ot
   await expect(exportHistory(empty,root,source,{HOME:join(root,'absent')},true)).rejects.toThrow('No readable');
   expect(existsSync(empty)).toBeFalse();
   expect(searchHistory(['new decision'],{},source).items).toHaveLength(1);
+});
+
+test('byte sizes promote when rounding reaches the next unit',()=>{
+  expect(byteSize(1024**2-1)).toBe('1.0 MiB');
+  expect(byteSize(1024**2-51)).toBe('1.0 MiB');
+  expect(byteSize(1024**2-52)).toBe('1023.9 KiB');
+  expect(byteSize(1024**2/2)).toBe('512.0 KiB');
 });

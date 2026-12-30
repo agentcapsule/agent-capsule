@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {closeSync,constants,createReadStream,createWriteStream,lstatSync,mkdirSync,openSync,statfsSync,unlinkSync,writeFileSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
 import {pipeline} from 'node:stream/promises';
@@ -16,13 +16,14 @@ import type {DatabaseSync} from '../sqlite.ts';
 import {webImportHint,webLines,type WebCoverage} from './web-coverage.ts';
 import {historyFrames} from './frames.ts';
 import {digest} from './messages.ts';
-import {readHistory,type SourceResult} from './read.ts';
+import {readHistory,type Session,type SourceResult} from './read.ts';
 import {receiveHistory} from './ssh.ts';
 import {readAgentsView} from './agentsview.ts';
 import {browserChats,previewLimit} from './browser.ts';
 import {readWebFiles,type WebClient} from './web.ts';
+import {officeSource} from './office/local.ts';
 import {officeArchive} from './office/archive.ts';
-import {acceptsWebFile,historyReaders,isOfficeSelector,isWebClient} from './clients.ts';
+import {type WebHistoryClient,acceptsTranscriptFile,acceptsWebFile,isWebHistoryClient,webClients,historyReaders,isOfficeClient,isProfileClient,officeName,isOfficeSelector,isWebClient} from './clients.ts';
 import {officeFile} from './office/file.ts';
 
 const suffix='.hcapsule';
@@ -43,11 +44,25 @@ function deviceId(home:string){
   return bytes.toString('hex');
 }
 
+// Indexed copies lack local project labels and can have a different field order.
+// Compare the portable transcript without retaining message bodies across sessions.
+function officeVersion(session:Session){
+  const hash=createHash('sha256');
+  hash.update(JSON.stringify([session.harness,session.profile,[...session.gaps].sort()]));
+  for(const {id,role,time,text} of session.messages)hash.update(JSON.stringify([id,role,time,text]));
+  return hash.digest('hex');
+}
+
 export async function exportHistory(path:string|undefined,workspace:string,home=capsuleHome(),env=process.env,index=false,scope='all',profile?:unknown){
   const selected=harnessScope(scope);
   const profileId=selectedProfile(selected,profile);
-  if(index && selected.indexed.length)throw new Error('Office export uses the existing index. Omit --index.');
-  const clients=selected.indexed.length?[...selected.native,...selected.web,...selected.indexed]:undefined;
+  const all=scope.trim().toLowerCase()==='all';
+  const clients=all?undefined:[...selected.native,...selected.web,...selected.indexed];
+  // A named office snapshot remains usable offline. Full exports and indexed
+  // refreshes read desktop databases once, alongside the programming clients.
+  const fresh=all || index || selected.native.length>0;
+  const desktop=officeSource({clients:fresh?selected.indexed.filter(isProfileClient):[],profile:profileId},env.HOME);
+  const indexedOffices=all?[...selected.indexed,'doubao' as const]:selected.indexed;
   if(path===undefined){
     const prefix=clients?.every(isOfficeSelector)?'office-':'chats-';
     const name=prefix+new Date().toISOString().replace(/[:.]/g,'-')+suffix;
@@ -59,27 +74,39 @@ export async function exportHistory(path:string|undefined,workspace:string,home=
   const device=deviceId(home);
   const web:WebCoverage={};
   let sessions=0,partial=0,skipped=0,messages=0;
+  const accounts=new Map<string,Set<string>>();
+  const officeVersions=new Map<string,string>();
+  function include(result:SourceResult){
+    if('reason' in result){skipped++;return true;}
+    if(isOfficeClient(result.harness)){
+      const version=officeVersion(result),previous=officeVersions.get(result.id);
+      if(previous===version)return false;
+      if(previous!==undefined)throw new Error('Multiple versions of one office session. Export a single version before transferring.');
+      officeVersions.set(result.id,version);
+      const ids=accounts.get(result.harness)??new Set<string>();
+      ids.add(result.profile);
+      accounts.set(result.harness,ids);
+    }
+    sessions++;messages+=result.messages.length;
+    if(result.gaps.length)partial++;
+    return true;
+  }
   function* indexed(db?:DatabaseSync){
     yield* webSnapshot(home,selected.web,db,web);
-    if(selected.indexed.length)yield* officeArchive(home,selected.indexed,profileId);
+    if(indexedOffices.length)yield* officeArchive(home,indexedOffices,profileId,db,fresh);
   }
   function* local(accept?:(row:SourceResult)=>void,db?:DatabaseSync){
-    // Indexed rows retain their original identity. Only freshly scanned
-    // native sessions go through the local writer.
-    for(const result of indexed(db)){
-      sessions++;messages+=result.messages.length;
-      if(result.gaps.length)partial++;
-      yield result;
+    for(const result of indexed(db))if(include(result))yield result;
+    function* scan(){
+      yield* readHistory(env,workspace,undefined,selected.native);
+      yield* desktop.read();
     }
-    if(!selected.native.length)return;
-    for(const result of readHistory(env,workspace,undefined,selected.native)){
-      if('reason' in result)skipped++;
-      else {
-        sessions++;messages+=result.messages.length;
-        if(result.gaps.length)partial++;
-      }
+    for(const result of scan()){
+      // --index still needs every local observation, even if an imported
+      // copy already supplied the one permitted archive entry for this ID.
+      const emit=include(result);
       accept?.(result);
-      yield result;
+      if(emit)yield result;
     }
   }
   function* bounded(accept?:(row:SourceResult)=>void,db?:DatabaseSync){
@@ -88,6 +115,11 @@ export async function exportHistory(path:string|undefined,workspace:string,home=
       size+=bytes.length;
       if(size>maxBytes)throw new Error('History exceeds the archive limit.');
       yield bytes;
+    }
+    if(!all)for(const id of selected.indexed){
+      if(fresh && isProfileClient(id))continue;
+      if(id==='doubao'?[...accounts.keys()].some(key=>key.startsWith('doubao-')):accounts.has(id))continue;
+      throw new Error('No indexed '+id+' sessions to export.');
     }
     if(!sessions)throw new Error('No readable local conversations to export.');
   }
@@ -98,12 +130,13 @@ export async function exportHistory(path:string|undefined,workspace:string,home=
     await pipeline(bounded(accept,db),createGzip({level:6}),createWriteStream(file,{fd}));
   }
   try{
-    const refresh=index && selected.native.length>0;
+    const refresh=index && (selected.native.length>0 || selected.indexed.some(isProfileClient));
     if(!refresh && (selected.web.length || selected.indexed.length))recoverInterruptedHistory(home);
     if(!refresh)await write();
     const filter=selected.native.length===historyReaders.length?undefined:selected.native;
-    const history=refresh?await collectHistory([],home,{name:'local',write},workspace,filter):undefined;
-    return {action:'export' as const,file,sessions,partial,skipped,messages,bytes:lstatSync(file).size,encrypted:false,history,web,clients};
+    const history=refresh?await collectHistory([],home,{name:'local',write,profiles:desktop.profiles},workspace,filter):undefined;
+    const officeAccounts=Object.fromEntries([...accounts].map(([key,ids])=>[key,ids.size]));
+    return {action:'export' as const,file,officeAccounts,sessions,partial,skipped,messages,bytes:lstatSync(file).size,encrypted:false,history,web,clients};
   }catch(error){
     if(created)unlinkSync(file);
     throw error;
@@ -116,7 +149,7 @@ export async function upgradeBrowserHistory(home=capsuleHome()){
   if(!lstatSync(join(home,'history',indexName),{throwIfNoEntry:false}))return;
   await withHistory(home,async(_root,_folder,_started,index)=>{
     if(!needsPreviewIndex(index.db))return;
-    webDateIndex(index.db,()=>webSnapshot(home,['chatgpt','gemini'],index.db)).reconcile();
+    webDateIndex(index.db,()=>webSnapshot(home,webClients,index.db)).reconcile();
     index.finish();
   });
 }
@@ -134,7 +167,7 @@ export async function importSessions(home:string,keepBoth:boolean,read:(add:(sou
     try{
       const ignored=await read((source,result)=>{
         sources.add(source);
-        if(result.harness==='chatgpt'||result.harness==='gemini')hasWeb=true;
+        if(isWebHistoryClient(result.harness))hasWeb=true;
         if('reason' in result){skipped++;return;}
         const piMain=result.harness==='pi' && !result.messages[0]?.sidechain;
         if(result.harness==='pi' && result.linkedParent){
@@ -146,12 +179,12 @@ export async function importSessions(home:string,keepBoth:boolean,read:(add:(sou
         }
         const piBranch=result.harness==='pi' && result.linkedParent;
         let file=prepareSession(folder,source,result);
-        const web=result.harness==='chatgpt'||result.harness==='gemini';
-        if(web)dates??=webDateIndex(index.db,()=>webSnapshot(home,['chatgpt','gemini'],index.db));
+        const web=isWebClient(result.harness);
+        if(web)dates??=webDateIndex(index.db,()=>webSnapshot(home,webClients,index.db));
         const existing=index.existing(file.entry);
         // The same alternate may belong to two kept versions. Deduplicate
         // within its owner, not against a different version's identical text.
-        if(piBranch?existing===file.entry.sha256:index.has(file.entry)){
+        if(piBranch?existing===file.entry.sha256:index.refreshDuplicate(file.entry,result.messages)){
           if(piMain && existing!==file.entry.sha256){
             const other=prepareSession(folder,source,{...result,id:digest(result.id,file.entry.sha256)});
             const owner=index.existing(other.entry)===file.entry.sha256?{id:other.entry.id}:{};
@@ -193,11 +226,12 @@ export async function importSessions(home:string,keepBoth:boolean,read:(add:(sou
   });
 }
 
-export function importBrowserChats(bytes:Buffer|undefined,keepBoth=false,home=capsuleHome(),expected?:WebClient,
+export function importBrowserChats(bytes:Buffer|undefined,keepBoth=false,home=capsuleHome(),expected?:WebClient|readonly WebClient[],
   window?:{from:number;to:number;first:string;last:string}){
   return importSessions(home,keepBoth,async add=>{
+    const allowed=typeof expected==='string'?[expected]:expected;
     for(const session of browserChats(bytes)){
-      if(expected && session.harness!==expected)throw new Error('Choose a preview for the selected service only.');
+      if(allowed && !allowed.some(id=>session.harness===id))throw new Error('Choose a preview for the selected service only.');
       if(window && session.messages.some(({time})=>typeof time!=='string' || (time.length===10 ?
         time<window.first || time>window.last : Date.parse(time)<window.from || Date.parse(time)>window.to)))
         throw new Error('Web message outside the selected date range.');
@@ -206,20 +240,22 @@ export function importBrowserChats(bytes:Buffer|undefined,keepBoth=false,home=ca
   });
 }
 
-export async function importHistory(file:string,keepBoth=false,home=capsuleHome(),expected?:WebClient){
+export async function importHistory(file:string,keepBoth=false,home=capsuleHome(),expected?:WebHistoryClient){
   const state=lstatSync(file);
+  if(/\.capchat$/i.test(file) && state.isFile() && (!expected || isWebClient(expected)))
+    return importBrowserChats(readObservation(file,previewLimit),keepBoth,home,expected);
+  if(expected && !acceptsWebFile(expected))throw new Error('Choose a .capchat preview for this client.');
   if(/\.zip$/i.test(file) && state.isFile()){
     const {readWebZip}=await import('./web-zip.ts');
     return importSessions(home,keepBoth,add=>readWebZip(file,add,expected));
   }
-  if(/\.html$/i.test(file) && state.isFile() && expected!=='chatgpt'){
+  if(/\.html$/i.test(file) && state.isFile() && (!expected || expected==='gemini')){
     const {readTakeout}=await import('./takeout.ts');
     return importSessions(home,keepBoth,async add=>readTakeout(file,session=>add('import:gemini',session)));
   }
-  if(/\.capchat$/i.test(file) && state.isFile())
-    return importBrowserChats(readObservation(file,previewLimit),keepBoth,home,expected);
   if(state.isDirectory() || /\.json$/i.test(file))
     return importSessions(home,keepBoth,add=>readWebFiles(file,add,expected));
+  if(expected==='deepseek')throw new Error('Choose the DeepSeek web ZIP, conversations.json or chat_sessions folder.');
   if(expected)throw new Error('Choose the web export ZIP, extracted chat file or .capchat preview.');
   if(!state.isFile() || state.size>maxBytes)throw new Error('Expected a regular history archive up to 8 GiB.');
   return importSessions(home,keepBoth,async add=>{
@@ -256,15 +292,15 @@ export async function transferHistory(args:string[],values:Record<string,unknown
   if(values['on-conflict']===undefined || keepBoth){
     if(action==='import' && args.length===2 && file && allowed('harness','on-conflict')){
       const client=values.harness;
-      if(isOfficeSelector(client)){
+      if(acceptsTranscriptFile(client)){
         return importSessions(capsuleHome(),keepBoth,async add=>{
           for(const row of officeFile(client,resolve(cwd,file)))add('import:'+row.harness,row);
         });
       }
-      if(client!==undefined && !acceptsWebFile(client))throw new Error('Choose a supported file import client.');
+      if(client!==undefined && !isWebHistoryClient(client))throw new Error('Choose a supported file import client.');
       return importHistory(resolve(cwd,file),keepBoth,undefined,client);
     }
-    if(action==='agentsview' && args.length===3 && isWebClient(file) && args[2] && allowed('on-conflict')){
+    if(action==='agentsview' && args.length===3 && (file==='chatgpt'||file==='gemini') && args[2] && allowed('on-conflict')){
       const path=resolve(cwd,args[2]);
       return importSessions(capsuleHome(),keepBoth,async add=>
         readAgentsView(path,file,session=>add('import:agentsview',session)));
@@ -274,6 +310,7 @@ export async function transferHistory(args:string[],values:Record<string,unknown
 }
 
 export function transferText(receipt:Awaited<ReturnType<typeof transferHistory>>,command='cap'){
+  const chat=command==='/cap';
   if(receipt.action==='export'){
     const local=receipt.history?.sources[0];
     const kind=!receipt.clients?'local':receipt.clients.every(isOfficeSelector)?'indexed office':'selected';
@@ -281,17 +318,19 @@ export function transferText(receipt:Awaited<ReturnType<typeof transferHistory>>
       receipt.history && local?'Packed on '+displayText(receipt.history.machine)+' · '+sourceCoverage(local):
         'Exported '+receipt.sessions+' '+kind+' sessions · '+receipt.messages+' messages · '+
         receipt.partial+' partial · '+receipt.skipped+' skipped',
+      !local && Object.entries(receipt.officeAccounts).map(([id,n])=>isProfileClient(id)?
+        officeName(id,false)+' ('+n+(n===1?' account':' accounts')+')':'').filter(Boolean).join(', '),
       displayText(receipt.file)+' · '+byteSize(receipt.bytes)+' · Private, compressed and unencrypted.',
-      ...(local && canBrowse(local)?['Ask about earlier chats now or browse with '+command+' history. No import needed here.']:[]),
+      ...(local && canBrowse(local)?[chat?'You can ask about earlier chats here. No import needed here.':'Ask about earlier chats now or browse with '+command+' history. No import needed here.']:[]),
       'To transfer, copy the file securely to the other device without unpacking it.',
-      'On that device, run '+command+' recall import "<path to .hcapsule>".',
+      chat?'Tell the agent on that device where the file is and ask it to import the chats.':'On that device, run '+command+' recall import "<path to .hcapsule>".',
       ...(Object.keys(receipt.web).length?['Included in this archive:',...webLines(receipt.web)]:[]),
-      !receipt.clients && webImportHint(command,receipt.web),
+      !chat && !receipt.clients && webImportHint(command,receipt.web),
     ].filter(Boolean).join('\n');
   }
   return 'Imported '+receipt.imported+' sessions · '+receipt.messages+' messages · '+receipt.partial+' partial · '+
     receipt.skipped+' skipped · '+receipt.duplicates+' duplicates · '+receipt.conflicts+' conflicts · '+
     receipt.keptBoth+' kept both\n'+displayText(receipt.directory)+
     (receipt.web?'\n'+webLines(receipt.web).join('\n'):'')+
-    (receipt.conflicts && !receipt.keptBoth?'\nOriginals kept. To save both versions, repeat with --on-conflict keep-both.':'');
+    (receipt.conflicts && !receipt.keptBoth?chat?'\nOriginals kept. Ask to keep both versions if needed.':'\nOriginals kept. To save both versions, repeat with --on-conflict keep-both.':'');
 }

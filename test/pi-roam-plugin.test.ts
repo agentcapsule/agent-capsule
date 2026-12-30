@@ -81,10 +81,7 @@ test('offline requests are private, instance scoped and consumed on plugin start
   const job=submit();
   expect(submit().key).toBe(job.key);
   expect((await acknowledgement(job)).status).toBe('queued');
-  const request=lstatSync(job.request);
-  expect(request.isFile()).toBe(true);
-  // Windows stat mode does not describe the account's access control list.
-  if(process.platform!=='win32')expect(request.mode&0o777).toBe(0o600);
+  expect(lstatSync(job.request).mode&0o777).toBe(0o600);
   await drain(inbox(root,join(root,'other')),bridge);
   expect(sessions.size).toBe(0);
   const stop=new AbortController();

@@ -1,7 +1,8 @@
+import {openCollection} from './browser-opener.ts';
 import {spawn} from 'node:child_process';
 import {createHash,generateKeyPairSync} from 'node:crypto';
 import {lstatSync,mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
 import {capsuleHome} from '../capsule-paths.ts';
 import {json,packageRoot,read,writeAtomic} from '../integration-files.ts';
 import type {WebClient} from './web.ts';
@@ -13,8 +14,23 @@ export function isWebRange(value:string):value is WebRange{
 }
 
 export function desktopAvailable(){
-  return !process.env.SSH_CONNECTION && !process.env.SSH_TTY &&
+  return !process.env.SSH_CONNECTION && !process.env.SSH_TTY && !process.env.SSH_CLIENT &&
     (process.platform!=='linux'||!!(process.env.DISPLAY||process.env.WAYLAND_DISPLAY));
+}
+
+function privateDirectory(dir:string){
+  if(!lstatSync(dir,{throwIfNoEntry:false}))mkdirSync(dir,{mode:0o700});
+  const stat=lstatSync(dir);
+  if(!stat.isDirectory() || process.getuid && stat.uid!==process.getuid())throw new Error('Unsafe browser directory.');
+  return dir;
+}
+
+export function browserRoot(home:string){
+  mkdirSync(home,{recursive:true,mode:0o700});
+  const root=privateDirectory(join(home,'browser'));
+  const marker=join(root,'.capsule-browser');
+  if(!lstatSync(marker,{throwIfNoEntry:false}))writeFileSync(marker,'',{flag:'wx',mode:0o600});
+  return root;
 }
 
 // The unpacked extension needs a stable location across upgrades. A local
@@ -22,15 +38,8 @@ export function desktopAvailable(){
 // The private half is never saved. No browser profile is opened by Cap.
 export function browserDirectory(home=capsuleHome()){
   const source=join(packageRoot,'integrations','browser');
-  const directory=join(home,'browser','extension');
-  mkdirSync(home,{recursive:true,mode:0o700});
-  for(const dir of [join(home,'browser'),directory,join(directory,'requests')]){
-    if(!lstatSync(dir,{throwIfNoEntry:false}))mkdirSync(dir,{mode:0o700});
-    const stat=lstatSync(dir);
-    if(!stat.isDirectory() || process.getuid && stat.uid!==process.getuid())throw new Error('Unsafe browser directory.');
-  }
-  const marker=join(home,'browser','.capsule-browser');
-  if(!lstatSync(marker,{throwIfNoEntry:false}))writeFileSync(marker,'',{flag:'wx',mode:0o600});
+  const directory=privateDirectory(join(browserRoot(home),'extension'));
+  privateDirectory(join(directory,'requests'));
   const manifest=JSON.parse(readFileSync(join(source,'manifest.json'),'utf8'));
   const file=join(directory,'manifest.json');
   const previous=read(file);
@@ -49,7 +58,12 @@ export function browserDirectory(home=capsuleHome()){
   return {directory,id};
 }
 
-export async function launchBrowser(sites:WebClient[],mode:'collect'|'diagnose'|WebRange='collect'){
+export function requireDesktop(){
+  if(!desktopAvailable())throw new Error('Web collection needs a local desktop. Collect there once or import an official ZIP or .hcapsule here.');
+}
+
+export async function launchBrowser(sites:WebClient[],mode:'collect'|'diagnose'|WebRange='collect',standby=false){
+  requireDesktop();
   const home=capsuleHome();
   const {directory,id}=browserDirectory(home);
   const worker=join(packageRoot,'lib','browser-receiver.js');
@@ -58,8 +72,11 @@ export async function launchBrowser(sites:WebClient[],mode:'collect'|'diagnose'|
   // The default receiver lets the extension choose per site: since
   // its last complete import, or all visible chats on the first run.
   const flags=mode==='collect'||mode==='since'?[]:['--'+mode];
+  if(standby)flags.push('--standby');
   const child=spawn(process.execPath,[worker,id,...flags,...sites],{
-    detached:true,windowsHide:true,stdio:['ignore','pipe','ignore'],cwd:home,
+    // Windows locks the working directory for the lifetime of the receiver.
+    // Keep both the caller's project and the Capsule data directory movable.
+    detached:true,windowsHide:true,stdio:['ignore','pipe','ignore'],cwd:dirname(process.execPath),
     env:{...process.env,CAPSULE_HOME:home,...(process.versions.electron?{ELECTRON_RUN_AS_NODE:'1'}:{})},
   });
   const url=await new Promise<string>((resolve,reject)=>{
@@ -79,14 +96,6 @@ export async function launchBrowser(sites:WebClient[],mode:'collect'|'diagnose'|
       resolve(line.trim());
     });
   });
-  let opened=false;
-  if(desktopAvailable()){
-    const opener=process.platform==='win32'?'explorer.exe':process.platform==='darwin'?'open':'xdg-open';
-    const browser=spawn(opener,[url],{detached:true,windowsHide:true,stdio:'ignore'});
-    opened=await new Promise<boolean>(done=>{
-      browser.once('error',()=>done(false));
-      browser.once('spawn',()=>{browser.unref();done(true);});
-    });
-  }
-  return {status:'waiting-for-browser' as const,sites,directory,url,opened,...(mode==='diagnose'?{diagnose:true}:mode==='collect'?{}:{range:mode})};
+  const opened=!standby && await openCollection(url);
+  return {status:'waiting-for-browser' as const,sites,directory,url,opened,standby,expiresInSeconds:300,...(mode==='diagnose'?{diagnose:true}:mode==='collect'?{}:{range:mode})};
 }
