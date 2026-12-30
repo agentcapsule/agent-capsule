@@ -5,7 +5,6 @@ import {ancestry,check,decode,historyPath,id,object,type HistoryPath} from './du
 import type {Snapshot} from './chord.ts';
 
 type Row=Record<string,unknown>;
-const busy='worker has unfinished work';
 const invalid='inconsistent worker records';
 
 // Both documents checkpoint a fresh base on settling. A remaining delta
@@ -21,12 +20,14 @@ function idleDocuments({db,seq,next}:Snapshot,conversation:number){
     const row=rows[0];
     check(rows.length===1 && id(row.id)<next && id(row.revision) && row.history==='latest' && row.version===version &&
       row.stored===version && id(row.created_at)<=id(row.seq) && id(row.seq)<=seq,'unsupported worker document');
-    check(row.kind==='base',busy);
+    check(row.kind==='base','worker checkpoint is not settled');
     return decode(row.content);
   }
   const live=latest('pi.live',4),inbox=latest('pi.inbox',1);
-  check(!['run','generation','runFailure','tools','nestedTools','compactions'].some(field=>Object.hasOwn(live,field)) &&
-    Array.isArray(inbox.items) && !inbox.items.length,busy);
+  check(!Object.hasOwn(live,'compactions'),'compaction is still active');
+  check(!Object.hasOwn(live,'runFailure'),'the last run failed; retry it in Roam');
+  check(!['run','generation','tools','nestedTools'].some(field=>Object.hasOwn(live,field)),'worker has an active run or tool');
+  check(Array.isArray(inbox.items) && !inbox.items.length,'worker inbox is not empty');
 }
 
 function record(row:Row|undefined,version:number){
@@ -51,24 +52,47 @@ function idleWork({db,next}:Snapshot,main:number,entries:Map<number,string>,bran
     check(task.claim===1 && task.record_type==='task' && id(task.id)<next && task.$v===2 && task['record$v']===1 &&
       task.id===task.rid && task.cid===task.conversation_id &&
       task.taskKind===task.kind && task.bg===task.background && task.abort===task.abort_requested,invalid);
-    check(task.status==='terminal' && task.state==='terminal',busy);
+    check(task.status==='terminal' && task.state==='terminal','worker has a pending task');
   }
   const submissions=db.prepare(`SELECT s.id,conversation_id,request_id,status,s."$v","record$v",i.record_type,i."$v" AS claim,
     json_extract(record,'$.id') AS rid,json_extract(record,'$.conversationId') AS cid,
     json_extract(record,'$.requestId') AS request,json_extract(record,'$.status') AS state,
-    json_extract(record,'$.type') AS type,json_extract(record,'$.entry') AS entry,json_extract(record,'$.answer') AS answer
+    json_extract(record,'$.type') AS type,json_extract(record,'$.entry') AS entry,json_extract(record,'$.answer') AS answer,
+    json_extract(record,'$.reason') AS reason
     FROM "pi.harness.durable:submissions" s LEFT JOIN "pi.harness.durable:record_ids" i ON i.id=s.id`+
     (branch?' WHERE s.conversation_id=?':''));
+  let unanswered=0,answered=0;
   for(const row of submissions.iterate(...(branch?[main]:[]))){
     check(row.claim===1 && row.record_type==='submission' && id(row.id)<next && row.$v===2 && row['record$v']===1 &&
       row.id===row.rid && row.cid===row.conversation_id && row.request_id===(row.request??'') && row.status===row.state,invalid);
-    check(row.status==='done' || row.status==='unanswered' && row.conversation_id!==main,busy);
+    check(row.status==='done' || row.status==='unanswered','worker has a pending submission');
     if(row.conversation_id!==main)continue;
     check(['input','continue','write'].includes(String(row.type)),invalid);
+    // Durable keeps terminal failures after a successful retry. An obsolete
+    // compaction write places no entry. A failed input or continuation still
+    // needs a later completed answer in this conversation.
+    if(row.status==='unanswered'){
+      check(row.answer===null && typeof row.reason==='string' && row.reason.length,invalid);
+      if(row.type==='write'){
+        check(row.entry===null,invalid);
+        check(row.reason==='stale','worker has an unanswered write');
+        continue;
+      }
+      if(row.entry!==null){
+        const kind=entries.get(id(row.entry));
+        check(row.type==='input' && (kind==='pi.user' || kind==='pi.harness.input'),invalid);
+      }
+      unanswered=Math.max(unanswered,id(row.id),row.entry===null?0:id(row.entry));
+      continue;
+    }
     if(row.type!=='continue')check(entries.has(id(row.entry)),invalid);
-    if(row.type!=='write')check(entries.get(id(row.answer))==='pi.assistant',invalid);
+    if(row.type!=='write'){
+      check(entries.get(id(row.answer))==='pi.assistant',invalid);
+      answered=Math.max(answered,id(row.answer));
+    }
     if(row.type==='input')check(id(row.answer)>id(row.entry),invalid);
   }
+  check(!unanswered || answered>unanswered,'the latest request is unanswered; retry it in Roam');
 }
 
 interface HistoryScan {

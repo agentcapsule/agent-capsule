@@ -44,6 +44,8 @@ Each store gets a separate read-only transaction with query-only enabled and tru
 
 The server must report idle with no busy, pending, active or scheduled work. Main must be present and unarchived. The observed location must agree with the session default or conversation override. The worker must have terminal tasks, settled submissions and matching entry identities. Idle live v4 and inbox v1 documents must have current base checkpoints. Pending deltas, unknown versions, stale selections and incomplete tool rounds block capture. No task, approval or queued request is replayed.
 
+Roam keeps [terminal unanswered submissions](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/types.ts#L533-L633) after a failed request. A later completed answer in the same conversation allows capture again. An obsolete summary write marked `stale` placed no entry. Queued or active work, a current run failure and a final unanswered request still block capture.
+
 Archiving a session in the web app stamps its agent Thing with `archivedAt` even when the main conversation's `archived` field stays zero. Capture checks the agent on both sides of the Worker read. The next explicit History scan retires the archived family from search. Restoring the session and refreshing makes the same History ID available again.
 
 ## 6. Active context
@@ -134,7 +136,7 @@ The import marker makes a lost worker reply safe to retry. If the server stops a
 
 ## 9. Verification
 
-An isolated Windows run with Pi Roam 1.11.0, Node 26.15.1 and synthetic text verified that History found authored turns after a native `/compact`. The handoff retained its active context and summary. Archiving and restoring the workspace removed and reinstated the History result. After two main switches, only the current server-listed path was visible. Fixtures cover concurrently listed alternatives.
+An isolated Windows run with Pi Roam 1.11.0, Node 26.15.1 and synthetic text verified discovery, saving and History after two native `/compact` operations, including a failed model request followed by a successful turn. History found authored turns from before compaction. The handoff retained its active context and summary. Archiving and restoring the workspace removed and reinstated the History result. After two main switches, only the current server-listed path was visible. Fixtures cover concurrently listed alternatives.
 
 [Synthetic Chord fixtures](../../test/pi-roam-fixture.ts) cover WAL, schema drift, task and submission state, forks, reset, compaction and machine selection. [CLI tests](../../test/pi-roam.test.ts) cover setup, doctor, archive transport and receiver output. [Inbox tests](../../test/pi-roam-plugin.test.ts) cover retries and invalid destinations. The [page tests](../../integrations/pi-roam/test/commands.tsx) exercise all five commands with the official page test host.
 
