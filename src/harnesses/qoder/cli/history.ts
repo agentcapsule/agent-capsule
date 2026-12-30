@@ -1,7 +1,7 @@
 import {lstatSync,readdirSync,realpathSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {submittedText} from '../../../desktop-text.ts';
-import {digest,projectLabel,Transcript} from '../../../history/messages.ts';
+import {digest,projectLabel,timestamp,Transcript} from '../../../history/messages.ts';
 import type {SourceResult} from '../../../history/read.ts';
 import {invalid,officeTime,readText,result} from '../../../history/office/common.ts';
 
@@ -102,7 +102,9 @@ function cliHistory(path:string,id:string){
     reply=undefined;
   }
   function add(key:string,role:'user'|'assistant',text:string,value:unknown){
-    const time=typeof value==='string' && officeTime(value)!==null?value:null;
+    const raw=typeof value==='string'?value:'';
+    const ms=officeTime(raw);
+    const time=ms!==null && !/^\d+$/.test(raw)?timestamp(raw)??ms:ms;
     if(time===null)out.gaps.add('incomplete-log');
     out.addVisible(key,role,text,time);
   }
@@ -122,7 +124,7 @@ function cliHistory(path:string,id:string){
         object(row.origin) && row.origin.kind==='human'?input.text:undefined;
       const text=authored??legacyText(row);
       if(text===undefined){out.gaps.add('unsupported');continue;}
-      if(!text.trim() || text.trimStart().startsWith('/') || authored===undefined && command(text))continue;
+      if(!text.trim() || authored===undefined && command(text))continue;
       if(authored===undefined)out.gaps.add('visible-only');
       out.project??=projectLabel(row.cwd);
       add(key,'user',text,row.timestamp);

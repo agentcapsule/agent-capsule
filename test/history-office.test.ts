@@ -7,6 +7,7 @@ import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFi
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from '../src/sqlite.ts';
+import {historyReaders} from '../src/history/clients.ts';
 import {digest} from '../src/history/messages.ts';
 import {searchHistory} from '../src/history/search.ts';
 import {historyStatus} from '../src/history/status.ts';
@@ -102,6 +103,56 @@ test('qodercli selects the installed editions without file import, SSH or native
   writeFileSync(cn,before[1]);
   writeFileSync(intl,before[0].toString('utf8')+'\n'+JSON.stringify({type:'active-leaf',sessionId:qoderId(1),leafUuid:'user:'+qoderId(2),explicit:true}));
   expect([...qoderSnapshot(scan('qodercli')).streams.keys()]).toEqual(['qoder-cn-cli']);
+});
+
+test('Qoder CLI preserves path-prefixed prompts and excludes command records',()=>{
+  const file=qoderCli('.qoder','1.2.7','fixture prompt');
+  const rows=readFileSync(file,'utf8').split('\n').map(line=>JSON.parse(line));
+  const prompt='/tmp/example fails to build; diagnose it',user='user:'+qoderId(6);
+  write(file,[...rows,
+    {...rows[1],uuid:user,parentUuid:qoderId(5),humanInput:{mode:'prompt',text:prompt}},
+    {...rows[3],uuid:qoderId(7),parentUuid:user,
+      message:{role:'assistant',stop_reason:'end_turn',content:[{type:'text',text:'fixture path reply'}]}},
+  ]);
+  const {manifest,streams}=qoderSnapshot(scan('qodercli'));
+  expect(manifest).toMatchObject({complete:1,partial:0,sessions:[{gaps:[]}]});
+  expect(streams.get('qoder-cli')?.map(({role,text})=>[role,text])).toEqual([
+    ['user','fixture prompt'],['assistant','reply fixture prompt'],['user',prompt],['assistant','fixture path reply'],
+  ]);
+});
+
+test('Qoder CLI preserves supported epoch strings in annual history',()=>{
+  const file=qoderCli('.qoder','1.2.7','fixture prompt');
+  const rows=readFileSync(file,'utf8').split('\n').map(line=>JSON.parse(line));
+  const seconds=Math.floor(Date.parse(qoderAskedAt)/1000),milliseconds=Date.parse(qoderAnsweredAt);
+  rows[1].timestamp=String(seconds);
+  rows[3].timestamp=String(milliseconds);
+  write(file,rows);
+  const {manifest,streams}=qoderSnapshot(scan('qodercli'));
+  expect(manifest).toMatchObject({complete:1,partial:0,sessions:[{gaps:[]}]});
+  expect(streams.get('qoder-cli')?.map(row=>row.time)).toEqual([seconds*1000,milliseconds]);
+  expect(cli('history','--status','--year','2026').annual.clients['qoder-cli']).toEqual({sessions:1,messages:2,user:1,assistant:1});
+
+  rows[1].timestamp='invalid timestamp';
+  write(file,rows);
+  const partial=qoderSnapshot(scan('qodercli'));
+  expect(partial.manifest).toMatchObject({complete:0,partial:1,sessions:[{gaps:['incomplete-log']}]});
+  expect(partial.streams.get('qoder-cli')?.map(row=>row.time)).toEqual([null,milliseconds]);
+});
+
+test('Qoder-inclusive local scans keep the selected scope when it matches the default count',()=>{
+  qoderCli('.qoder','1.2.7','intl marker');
+  qoderCli('.qoder-cn','1.2.7','cn marker');
+  legacy();
+  const {manifest}=qoderSnapshot(scan([...historyReaders,'workbuddy','qodercli'].join(',')));
+  expect(manifest.selected).toEqual([...historyReaders,'workbuddy','qoder-cli','qoder-cn-cli']);
+  expect(manifest.sessions.map((session:{harness:string})=>session.harness)).toEqual(['qoder-cli','qoder-cn-cli']);
+  expect(cli('history','--status')).toMatchObject({status:'scoped',needsRecall:true});
+
+  const full=qoderSnapshot(cli('recall','--local')).manifest;
+  expect(full.selected).toBeUndefined();
+  expect(full.sessions.map((session:{harness:string})=>session.harness)).toEqual(['qwenwork']);
+  expect(cli('history','--status')).toMatchObject({status:'current',needsRecall:false});
 });
 
 test('Qoder CLI follows one chain across a version upgrade',()=>{
