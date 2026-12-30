@@ -25,6 +25,7 @@ export class SourceError extends Error {
 }
 export interface Source {
   profiles?:ReadonlyMap<string,string|null>;
+  selectedProfiles?:readonly ProfileClient[];
   absent?:ReadonlyMap<ProfileClient,string>;
   name:string;
   read:()=>Iterable<SourceResult>|AsyncIterable<SourceResult>;
@@ -345,7 +346,8 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     const scoped=selected!==undefined || (local && 'read' in local?
       local.profiles!==undefined || local.absent!==undefined:
       officeSelection.profile!==undefined || profileReaders.some(client=>!officeSelection.clients.includes(client)));
-    const selection=scoped?[...readers,...(profiles?.keys()??[])]:undefined;
+    const remoteSelection=remotes.flatMap<string>(source=>source.selectedProfiles??[...(source.profiles?.keys()??[])]);
+    const selection=scoped?[...new Set([...readers,...(profiles?.keys()??[]),...remoteSelection])]:undefined;
     const localStatus=selection && sources[0].status==='complete'?'scoped':sources[0].status;
     const warnings=sources[0].clients['pi-roam']?.searchable?[chineseUI()?
       'Pi Roam 共享会话可能有多位发言人。离线记录无法确认哪些用户发言来自你本人。':

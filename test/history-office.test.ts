@@ -676,10 +676,18 @@ test('Qoder App reports gaps for missing or invalid primary reply pointers',()=>
   expect(readFileSync(file)).toEqual(before);
 });
 
-test.skipIf(process.platform==='win32')('Qoder SSH uses the existing default and scoped reader paths',()=>{
+test.skipIf(process.platform==='win32')('Qoder and Claude use the same SSH reader for default and scoped scans',()=>{
   const peer=join(root,'peer'),bin=join(root,'bin'),runtime=join(root,'runtime');
   qoderCli('.qoder','1.2.7','peer CLI',peer);
   const cn=qoderCli('.qoder-cn','1.2.7','peer CN CLI',peer);
+  const claude=join(peer,'.claude','projects','example');
+  mkdirSync(claude,{recursive:true});
+  write(join(claude,qoderId(9)+'.jsonl'),[
+    {type:'user',sessionId:qoderId(9),uuid:qoderId(10),timestamp:qoderAskedAt,
+      message:{role:'user',content:'peer Claude'}},
+    {type:'assistant',sessionId:qoderId(9),uuid:qoderId(11),parentUuid:qoderId(10),timestamp:qoderAnsweredAt,
+      message:{role:'assistant',content:[{type:'text',text:'peer Claude reply'}]}},
+  ]);
   const app=process.platform==='darwin';
   if(app){
     const dir=join(peer,'Library','Application Support','com.qoder.app.stable'),id=qoderId(8);
@@ -712,11 +720,14 @@ test.skipIf(process.platform==='win32')('Qoder SSH uses the existing default and
   };
   cli('recall','--local');
   expect(existsSync(contacted)).toBeFalse();
-  const all=[...(app?['qoder-app']:[]),'qoder-cli','qoder-cn-cli'];
+  const all=['claude',...(app?['qoder-app']:[]),'qoder-cli','qoder-cn-cli'];
   expect([...onPeer().keys()].sort()).toEqual(all);
   expect(readFileSync(contacted,'utf8')).toBe('default\n');
   expect([...onPeer('--harness','all').keys()].sort()).toEqual(all);
-  expect(onPeer('--harness',historyReaders.join(',')).size).toBe(0);
+  expect([...onPeer('--harness',historyReaders.join(',')).keys()]).toEqual(['claude']);
+  expect(onPeer('--harness','claude').get('claude')).toMatchObject([
+    {role:'user',text:'peer Claude',time:qoderAskedAt},{role:'assistant',text:'peer Claude reply',time:qoderAnsweredAt},
+  ]);
   expect([...onPeer('--harness','qoder').keys()]).toEqual(app?['qoder-app']:[]);
   const cliStreams=onPeer('--harness','qodercli');
   expect([...cliStreams.keys()]).toEqual(['qoder-cli','qoder-cn-cli']);
@@ -730,7 +741,7 @@ test.skipIf(process.platform==='win32')('Qoder SSH uses the existing default and
   for(const [name,flags] of [['fresh',[]],['indexed',['--harness','qodercli']]] as const){
     const archive=join(root,name+'.hcapsule');
     expect(cli('recall','export',...flags,'-o',archive)).toMatchObject({sessions:1,messages:2});
-    expect(gunzipSync(readFileSync(archive)).toString('utf8')).not.toMatch(/peer CLI|peer App/);
+    expect(gunzipSync(readFileSync(archive)).toString('utf8')).not.toMatch(/peer CLI|peer App|peer Claude/);
   }
 },30000);
 
