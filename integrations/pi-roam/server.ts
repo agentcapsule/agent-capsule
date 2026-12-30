@@ -1,10 +1,11 @@
 import {realpathSync} from 'node:fs';
-import {contribute,defineFacet,sessionOf,until,type SessionId} from '@earendil-works/pi-roam/v1';
+import {contribute,defineFacet,sessionOf,until,withTicks,Workspace,type SessionId} from '@earendil-works/pi-roam/v1';
 import {ThisDevice,type MachineId} from '@earendil-works/pi-roam/v1/environments';
 import {admitOwner,makeWorkspace,OneThing,ServerRuntime,Things} from '@earendil-works/pi-roam/v1/server';
 import {SessionWorkspace} from '@earendil-works/pi-roam/v1/sessions';
 import {runAction} from './actions.ts';
 import {Capsule,ImportHistory} from './contract.ts';
+import {importedName} from './history.ts';
 import {home} from './home.ts';
 import {inbox,listen} from './inbox.ts';
 import {capsulePlugin} from './plugin.ts';
@@ -38,6 +39,15 @@ export default defineFacet(host=>{
           await server.host.root(async root=>{
             const worker=await root.get(ImportHistory,{session:sessionId as SessionId});
             await worker.install({key,lines,workspace,identity,machine:local},root);
+            // Use Roam's workspace API only once the history is durable.
+            // A presentation failure must never trigger another import.
+            try{
+              const ref=await root.get(Workspace,{workspace:sessionId as SessionId});
+              try{
+                const name=importedName(ref.info.value.name,key,lines);
+                if(name)await withTicks(ref,'rename')?.setName({name},root);
+              }finally{ref.release();}
+            }catch{/* Keep the existing label if the workspace cannot be renamed. */}
           },ctx);
         },
       },ctx.abortSignal!);

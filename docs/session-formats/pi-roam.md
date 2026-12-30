@@ -120,6 +120,10 @@ Open the Roam command palette with Ctrl+K (Cmd+K on macOS) and search for Capsul
 | Export | Writes a new archive under the Capsule home's `exports` directory |
 | Load | Opens a local name or image ID under `~/Capsule Projects`. The same image and Pi reuse the existing project and registration. |
 
+### Imported session names
+
+Roam creates the private session with a temporary recovery label. After the worker accepts the import, the plugin replaces that label with up to 80 characters of the first visible user message. It skips summary context and assistant replies. It leaves an existing custom name alone. If no user message is available or renaming is unavailable, the recovery label remains. Earlier imports keep their names.
+
 ### Registration and recovery
 
 The CLI materializes the project first. Use `--here` to bind an existing project. The [inbox](../../integrations/pi-roam/inbox.ts) atomically publishes a private request under `~/.capsule/pi-roam-inbox/` (or the selected Capsule home), scoped to the canonical instance directory. A key binds the image, instance, physical project path, filesystem identity and text. Repeating the same load with `--here` reuses that registration. A different project gets a separate session. `--isolated-state` produces a local text file only.

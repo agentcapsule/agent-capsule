@@ -3,7 +3,7 @@ import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,ren
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {argumentsFor,sessionOptions} from '../integrations/pi-roam/actions.ts';
-import {appendHistory,drafts,history,marker,type Draft} from '../integrations/pi-roam/history.ts';
+import {appendHistory,drafts,history,importedName,marker,type Draft} from '../integrations/pi-roam/history.ts';
 import {acknowledgement,drain,enqueue,inbox,listen,type Bridge} from '../integrations/pi-roam/inbox.ts';
 import {activeTranscript} from '../src/harnesses/pi-roam/durable.ts';
 
@@ -72,6 +72,18 @@ test('Roam picker identifies compacted and blocked sessions without sending priv
     {preview:'Worker is busy',unavailable:true},
   ]});
   expect(JSON.stringify(result)).not.toContain('private-');
+});
+
+test('Roam import replaces only its own temporary name with the first authored user turn',()=>{
+  const label='Capsule '+image.slice(0,12);
+  const summary={role:'user',text:'Private summary',summary:true} as const;
+  const answer={role:'assistant',text:'Answer'} as const;
+  const rows=history([summary,answer,{role:'user',text:'  旅行\n  计划\u202e  🚂  '},...lines]);
+  expect(importedName(label,image,rows)).toBe('旅行 计划 🚂');
+  expect(importedName('My name',image,rows)).toBeUndefined();
+  expect(importedName('Capsule 000000000000',image,rows)).toBeUndefined();
+  expect(importedName(label,image,[summary,answer])).toBeUndefined();
+  expect(importedName(label,image,[{role:'user',text:'🚂'.repeat(1000)},answer])).toBe('🚂'.repeat(80));
 });
 
 test('Durable import keeps the active reset and text but cannot accept tasks or unfinished history',async()=>{
