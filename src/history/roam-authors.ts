@@ -95,6 +95,7 @@ export function roamAuthorText(result:Awaited<ReturnType<typeof recallRoamAuthor
     result.status==='failed'?(zh?'未读到匹配的发言，请重新运行 --list-authors。':'No matching messages read. Run --list-authors again.'):
       (zh?'Recap 历史目录  ':'Recap History directory  ')+displayText(result.directory),
     result.status+' · '+(client?.messages??0)+(zh?' 条消息 · ':' messages · ')+(client?.sessions??0)+(zh?' 个会话':' sessions'),
+    ...(result.unattributed?[zh?'已排除无法归属的发言 '+result.unattributed+' 条':'Unattributed inputs excluded: '+result.unattributed]:[]),
     ...(result.warnings??[]),
   ].join('\n');
 }

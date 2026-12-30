@@ -32,6 +32,27 @@ function authored(person:unknown,text:string,name='same nickname',timestamp:numb
     model:[{role:'user',timestamp,content:['hidden sender','hidden digest',text,'hidden expansion'].map(text=>({type:'text',text}))}]};
 }
 
+test('a sole Roam speaker does not inherit unattributed inputs in a personal Recap',()=>{
+  const f=fixture(),w=f.worker,{run,state}=localCli(f);
+  w.append(20,10,{kind:'pi.reset',head:20});
+  w.append(21,10,{kind:'pi.user',model:[{role:'user',timestamp:Date.UTC(2026,2,1),content:'unverified'}]});
+  w.append(22,10,w.answer('private reply'));
+  w.append(23,10,authored('only-person','my prompt'));
+  w.append(24,10,w.answer('private reply'));
+  const list=run(...roamOnly,'--list-authors');
+  expect(list.authors).toHaveLength(1);
+  expect(list.authors[0]).toMatchObject({messages:1,sessions:1,undated:0});
+  expect(list.unattributed).toBe(1);
+  const receipt=run(...roamOnly,'--author',list.authors[0].id);
+  expect(receipt).toMatchObject({status:'complete',unattributed:1});
+  expect(receipt.sources[0].clients['pi-roam']).toMatchObject({messages:1,sessions:1});
+  const manifest=JSON.parse(readFileSync(join(receipt.directory,'manifest.json'),'utf8'));
+  const row=JSON.parse(readFileSync(join(receipt.directory,manifest.sessions[0].path),'utf8'));
+  expect(row).toMatchObject({role:'user',text:'my prompt'});
+  expect(readFileSync(join(receipt.directory,'index.sqlite'),'utf8')).not.toMatch(/unverified|private reply|only-person/);
+  expect(existsSync(join(state,'history'))).toBe(false);
+});
+
 test('Pi Roam filters individual main inputs before writing a separate Recap index for each author',()=>{
   const f=fixture(),w=f.worker,{run,state}=localCli(f);
   w.append(20,10,{kind:'pi.reset',head:20});

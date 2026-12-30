@@ -92,7 +92,7 @@ The scanner checks up to 256 alternate candidates per main. Alternate paths shar
 
 Default scans, `--harness all`, SSH and History exports skip Roam. The independent History projection never feeds native handoff. Receivers still get the active text and any current context summary described above. [History tests](../../test/pi-roam-history.test.ts) and [cross-client migration tests](../../test/pi-roam.test.ts) exercise both paths using the same stores.
 
-### Separate speakers for Recap
+### Personal Recap from Pi Roam
 
 Use the same local Roam instance for both commands. Listing speakers reads
 visible main inputs without saving a History index. It reports a display
@@ -106,11 +106,24 @@ cap recall --local --harness pi-roam --list-authors --json
 cap recall --local --harness pi-roam --author <id> --json
 ```
 
-Choose one listed ID at a time. Use a separate output directory for each
-person, even if they shared every conversation. Check the receipt status,
-skipped sessions and unattributed inputs. Pass that receipt's `directory`
-to the Recap history script for both preparation and assembly. Restrict the
-source to local Pi Roam. Never substitute the default mixed History on error.
+Choose your ID explicitly, even if only one person appears. Check the receipt
+status, skipped sessions and unattributed inputs. A single listed speaker
+does not establish who wrote the remaining messages. If collection fails,
+stop and check the source. Never substitute the default mixed History.
+
+From the Recap skill directory, use the receipt's `directory` as `<history>`
+and a new private directory for `<work>`. Adjust the year and time zone.
+
+```sh
+node scripts/history.mjs "<history>" --source local --harness pi-roam --year 2026 --zone Asia/Shanghai --prepare "<work>"
+```
+
+Review the coverage, then follow the Recap skill to write the drafts in
+`<work>`. Assemble with the same History directory used for preparation.
+
+```sh
+node scripts/assemble.mjs "<work>" "<history>"
+```
 
 Only original visible main-path user text with a matching person ID is
 eligible. Copies, replacements, alternate paths, assistant replies and
