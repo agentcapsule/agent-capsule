@@ -86,7 +86,9 @@ test('recall Enter shows the effective scope in the terminal language and starts
   expect(zh.status,zh.text).toBe(0);
   expect(zh.text).not.toContain('items selected');
   expect(zh.text).not.toContain('to navigate');
-  expect(zh.text).toContain('已选 8 个来源');
+  const defaults=(text:string)=>text.split('\n').find(line=>/^(默认来源|Default sources) · /.test(line))!.split(' · ')[1].trim().split(', ');
+  expect(defaults(zh.text)).toEqual(expect.arrayContaining(['Qoder 桌面','Qoder CLI']));
+  expect(zh.text).toContain('已选 '+defaults(zh.text).length+' 个来源');
   expect(zh.text).toContain('正在收集');
   expect(zh.text).toContain('DeepSeek 网页版');
   expect(zh.text).toContain('系统设置 → 数据管理');
@@ -94,7 +96,8 @@ test('recall Enter shows the effective scope in the terminal language and starts
   expect(zh.text).toContain('ZIP');
   const en=f.tty(['recall'],[['Choose sources','\r']]);
   expect(en.status,en.text).toBe(0);
-  expect(en.text).toContain('8 sources selected');
+  expect(defaults(en.text)).toEqual(expect.arrayContaining(['Qoder Desktop','Qoder CLI']));
+  expect(en.text).toContain(defaults(en.text).length+' sources selected');
   expect(en.text).not.toContain('0 items selected');
   const search=f.tty(['recall'],[['Choose sources','codex\r'],['Press Tab to select','\x03']]);
   expect(search.status,search.text).toBe(130);
@@ -107,7 +110,7 @@ test('recall Enter shows the effective scope in the terminal language and starts
 
 test.skipIf(process.platform!=='linux')('DeepSeek ZIP selection is optional after collection and can be skipped',()=>{
   const f=fixture();
-  const step=f.tty(['recall'],[['Add sources','5,11\r'],['Enter skips','\r']],{TERM:'dumb'});
+  const step=f.tty(['recall'],[['Add sources','5,13\r'],['Enter skips','\r']],{TERM:'dumb'});
   expect(step.status,step.text).toBe(0);
   expect(step.text).toContain('ZIP · DeepSeek');
   expect(step.text).toContain('https://chat.deepseek.com/');
@@ -134,6 +137,12 @@ test.skipIf(process.platform!=='linux')('recall passes the menu web range to the
     const {port,secret}=JSON.parse(readFileSync(join(dir,file),'utf8'));
     const post=(path:string)=>fetch('http://127.0.0.1:'+port+path,{method:'POST',
       headers:{origin:'chrome-extension://'+id,'x-capsule-web':secret}});
+    if(keys==='\r'){
+      const origin='http://127.0.0.1:'+port;
+      const confirm=await fetch(origin+'/'+file.slice(0,-5)+'/select',{method:'POST',
+        headers:{origin,'sec-fetch-site':'same-origin','x-capsule-sites':sites.join(',')}});
+      expect(confirm.status).toBe(204);
+    }
     const claim=await post('/claim').then(r=>r.json()) as {selected?:string[];sites:string[];range?:string};
     try{
       expect(claim.selected??claim.sites).toEqual(sites);
@@ -141,15 +150,16 @@ test.skipIf(process.platform!=='linux')('recall passes the menu web range to the
       if(!plain)expect(result.text).toContain(chinese?'网页范围':'Web range');
     }finally{await post('/done');}
   }
-  const both=['chatgpt','gemini'];
-  await run('\r','since',both);
-  await run('\x1b[C\r','year',both,[],false,true);
+  const allSites=['chatgpt','gemini','doubao-web'];
+  await run('\r','since',allSites);
+  await run('\x1b[C\r','year',allSites,[],false,true);
   await run('\x1b[Dgemini\t\r','all',['gemini']);
   await run('chatgpt\t\x1bOQ\r','year',['chatgpt']);
   await run('\x1b[Cgemini\t\r','all',['gemini'],['--web-range','all']);
-  await run('11,12 year\r','year',both,[],true);
-  await run('12 since\r','since',['gemini'],[],true);
-  const fixed=f.tty(['recall','--web-range','year'],[['Add sources','11 all\r']],{...env,TERM:'dumb'});
+  await run('13,14 year\r','year',['chatgpt','gemini'],[],true);
+  await run('16 year\r','year',['doubao-web'],[],true);
+  await run('14 since\r','since',['gemini'],[],true);
+  const fixed=f.tty(['recall','--web-range','year'],[['Add sources','13 all\r']],{...env,TERM:'dumb'});
   expect(fixed.status).toBe(1);
   expect(fixed.text).toContain('Conflicting web ranges');
   const localOnly=f.tty(['recall'],[['Add sources','3 year\r']],{...env,TERM:'dumb'});
