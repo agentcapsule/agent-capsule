@@ -6,7 +6,7 @@ import {SessionWorkspace} from '@earendil-works/pi-roam/v1/sessions';
 import {runAction} from './actions.ts';
 import {Capsule,ImportHistory} from './contract.ts';
 import {home} from './home.ts';
-import {inbox,listen} from './inbox.ts';
+import {importTitle,inbox,listen} from './inbox.ts';
 import {capsulePlugin} from './plugin.ts';
 
 export default defineFacet(host=>{
@@ -24,14 +24,16 @@ export default defineFacet(host=>{
       const queue=inbox(home,realpathSync(server.dataDir));
       const machine=async()=>await until(device.thing,value=>value!=='',ctx) as MachineId;
       await listen(queue,{
-        async create(job){
+        async prepareCreate(job){
           const workspace=await things.pi({},ctx),person=await things.owner({},ctx);
           const location={machine:await machine(),folder:job.workspace};
-          const made=await makeWorkspace(things,SessionWorkspace,{
-            workspace,name:'Capsule '+job.key.slice(0,12),by:{kind:'person',person},
-            input:{shared:false,location:{kind:'folder',location}},
-          },ctx);
-          return sessionOf(made.workspace);
+          return async()=>{
+            const made=await makeWorkspace(things,SessionWorkspace,{
+              workspace,name:importTitle(job.key),by:{kind:'person',person},
+              input:{shared:false,location:{kind:'folder',location}},
+            },ctx);
+            return sessionOf(made.workspace);
+          };
         },
         async commit(sessionId,{key,lines,workspace,identity}){
           const local=await machine();
