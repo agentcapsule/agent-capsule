@@ -33,13 +33,14 @@ import {terminal,displayText,type Display} from './cli-ui.ts';
 import {renderMainHelp,commandHelp} from './cli/help.ts';
 import {collectHistory,historyText,recoverInterruptedHistory} from './history/collect.ts';
 import {collectLocalRoam} from './history/local.ts';
+import {recallRoamAuthor,roamAuthorText} from './history/roam-authors.ts';
 import {historyOutput} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
 import {transferHistory,transferText} from './history/transfer.ts';
 import {receiveBrowser} from './history/receive-browser.ts';
 import {chineseUI,webClients,webZipSources} from './history/web-coverage.ts';
 import {collectionSelection} from './history/harness-scope.ts';
-import {defaultWebClients,isSafariClient,historyReaders,localReaders} from './history/clients.ts';
+import {defaultWebClients,isSafariClient,historyReaders,isSSHReader,localReaders} from './history/clients.ts';
 import {browserPlan,startBrowser} from './history/browser-recall.ts';
 import {isHistoryBusy} from './history/browser-failure.ts';
 import {browserDirectory,desktopAvailable,launchBrowser,isWebRange} from './history/browser-launch.ts';
@@ -155,12 +156,21 @@ try {
     process.exit(0);
   }
   if(command==='recall'){
+    if(values.author!==undefined || values['list-authors']){
+      const author=optional('author');
+      if(positionals.length!==1 || !values.local || values.harness!=='pi-roam' ||
+        values['list-authors'] && author!==undefined || author!==undefined && !/^[0-9a-f]{24}$/.test(author))
+        throw new CliUsageError('Use cap recall --local --harness pi-roam --list-authors, then --author <id> with one listed ID.');
+      const result=await recallRoamAuthor(author);
+      await printOutput(values.json?JSON.stringify(result):roamAuthorText(result));
+      process.exit(result.status==='failed'?1:0);
+    }
     if(argument==='diagnose-web'){
       if(positionals.length!==2)throw new CliUsageError('Usage: cap recall diagnose-web [--json]');
       const browser=await launchBrowser(defaultWebClients,'diagnose');
       await printOutput(values.json?JSON.stringify({browser}):[
-        chineseUI()?'正在检查网页侧栏。浏览器会下载诊断日志，不会打开会话或写入历史。':
-          'Checking web sidebars. The browser will download a log without opening chats or writing to History.',
+        chineseUI()?'在引导页点「开始检查」。浏览器会下载诊断日志，不会打开会话或写入历史。':
+          'Click Start check in the browser guide. The browser will download a log without opening chats or writing to History.',
         browser.url,
       ].join('\n'));
       process.exit(0);
@@ -235,15 +245,17 @@ try {
     const {native,web,office}=explicit??(chosen && !chosen.readers.length ? {native:[],web:[],office:{clients:[]}} :
       collectionSelection({harness:(chosen?.readers??localReaders).join(',')}));
     if(range && !web.length)throw new CliUsageError('Choose a web source with --web-range, e.g. --harness chatgpt,gemini.');
-    if(!native.length && (!Array.isArray(selection)||selection.length))
-      throw new CliUsageError('Choose at least one native harness for SSH collection.');
+    if(!Array.isArray(selection)||selection.length){
+      if(!native.length && !office.clients.some(isSSHReader))throw new CliUsageError('Choose at least one coding client for SSH collection.');
+      if(explicit?.office.profile)throw new CliUsageError('--profile requires a local scan.');
+    }
     const filter=native.length===historyReaders.length?undefined:native;
     const implicit=chosen?chosen.implicit && range==='since' && !requested:!explicit;
     const plan=browserPlan(web,implicit || (String(values.harness).toLowerCase()==='all' && !range),range);
     if(!picking && !native.length && web.length)recover();
     const receipt=!native.length && !office.clients.length?undefined:interactive?
       await interactiveRecall({selection,filter,office},err,!!plan && !plan.standby):
-      await collectHistory(sshSources(selection,filter),undefined,undefined,process.cwd(),filter,undefined,office);
+      await collectHistory(sshSources(selection,filter,office.clients),undefined,undefined,process.cwd(),filter,undefined,office);
     // Release the index lock before opening a browser or waiting for files.
     const {browser,browserError,text:link}=await startBrowser(plan);
     if(receipt||browser){
@@ -343,10 +355,10 @@ try {
       const steps=chineseUI()?['打开 Chrome、Chromium、Edge 或 Brave 的扩展管理页。',
         '打开「开发者模式」（Edge 中叫「开发人员模式」）。',
         '把整个 extension 文件夹拖入扩展管理页，或点「加载未打包的扩展程序」（Edge 叫「加载解压缩的扩展」），在文件夹选择框中粘贴上方路径并确认。',
-        '运行 cap recall 选择来源，浏览器会自动连接。']:['Open the extensions page in Chrome, Chromium, Edge or Brave.',
+        '运行 cap recall 选择网站，在引导页点「开始收集」。']:['Open the extensions page in Chrome, Chromium, Edge or Brave.',
         'Turn on Developer mode.',
         'Drag the entire extension folder onto the extensions page, or click Load unpacked and paste the path above into the folder picker. Confirm the folder.',
-        'Run cap recall to collect selected sources. The browser will connect automatically.'];
+        'Run cap recall, select websites and click Start collection in the browser guide.'];
       await printOutput(values.json?JSON.stringify({directory,steps}):[displayText(directory),...steps].join('\n'));
       process.exit(0);
     }
