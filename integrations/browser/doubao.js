@@ -16,7 +16,7 @@ export async function doubaoChat(expected, probe = false, popupId = null, diagno
   const count = name => { counts[name] = (counts[name] || 0) + 1; };
   const gap = {error:"gap",issue:"chain"};
   const large = {error:"size"};
-  const limit = 50;
+  let limit = 50, retried = false;
   let bytes = 0, initial = 0;
   // A rounded numeric ID could silently select a different revision.
   const identifier = value => (typeof value === "string" || Number.isSafeInteger(value)) &&
@@ -130,7 +130,7 @@ export async function doubaoChat(expected, probe = false, popupId = null, diagno
     rows.set(key,{at,message:{role,text,...(postedAt ? {postedAt} : {})}});
   }
 
-  async function page(anchor,type) {
+  async function page(anchor,type,timeout) {
     // The "singe" spelling is part of the site's message protocol.
     const query = {conversation_id:id, conversation_type:type, direction:1, anchor_index:anchor,
       limit, filter:{index_list:[]}, ext:{}, evaluate_ab_params:"", evaluate_common_params:""};
@@ -138,28 +138,50 @@ export async function doubaoChat(expected, probe = false, popupId = null, diagno
       uplink_body:{pull_singe_chain_uplink_body:query}};
     const path = "/im/chain/single?aid=497858&device_platform=web&version_code=20800&doubao_device_platform=web" +
       "&real_aid=497858&pkg_type=release_version&samantha_web=1&web_platform=browser&use-olympus-account=1";
-    const response = await fetch(origin + path, {
+    const signal = AbortSignal.timeout(timeout);
+    const options = {
       mode:"same-origin", credentials:"same-origin", cache:"no-store", redirect:"error",
       method:"POST", headers:{"Content-Type":"application/json; encoding=utf-8", "Agw-Js-Conv":"str"},
-      body:JSON.stringify(request), signal:AbortSignal.timeout(12000),
-    });
+      body:JSON.stringify(request), signal,
+    };
+    // Browser errors may contain a private URL. Only report the operation
+    // that failed, and never confuse invalid text with a dropped connection.
+    function transport(error,stage) {
+      if (signal.aborted || error?.name === "TimeoutError") return {error:"network",issue:"timeout"};
+      if (error?.name === "AbortError") return {error:"access",issue:"aborted"};
+      if (["TypeError","NetworkError"].includes(error?.name)) return {error:"network",issue:stage};
+      return {error:"access",issue:"reader"};
+    }
+    let response;
+    try { response = await fetch(origin + path, options); }
+    catch (error) { return transport(error,"fetch"); }
     if (response.status === 429) return {error:"rateLimited"};
+    if ([408,502,503,504].includes(response.status) && !response.headers.has("Retry-After"))
+      return {error:"network",code:response.status,issue:"temporary"};
     if (!response.ok || !response.body) return {error:"access",code:response.status,
       issue:response.status === 401 ? "login" : response.status === 403 ? "denied" : "http"};
-    const reader = response.body.getReader();
+    let reader;
+    try { reader = response.body.getReader(); }
+    catch { return {error:"access",issue:"reader"}; }
     const decoder = new TextDecoder("utf-8",{fatal:true});
     let body = "", length = 0;
     for (;;) {
-      const {value,done} = await reader.read();
-      if (done) break;
-      length += value.length;
-      if (length > 16 * 1024 ** 2) { await reader.cancel(); return large; }
-      body += decoder.decode(value,{stream:true});
+      let chunk;
+      try { chunk = await reader.read(); }
+      catch (error) { return transport(error,"stream"); }
+      length += chunk.value?.byteLength || 0;
+      if (length > 16 * 1024 ** 2) { reader.cancel().catch(() => {}); return large; }
+      try { body += chunk.done ? decoder.decode() : decoder.decode(chunk.value,{stream:true}); }
+      catch {
+        reader.cancel().catch(() => {});
+        return {error:"encoding",issue:"encoding"};
+      }
+      if (chunk.done) break;
     }
     // Preserve exact numeric IDs only if the browser exposes their source tokens.
     let data;
     try {
-      data = JSON.parse(body + decoder.decode(),(key,value,context) =>
+      data = JSON.parse(body,(key,value,context) =>
         typeof value === "number" && !Number.isSafeInteger(value) &&
         ["conversation_id","message_id","server_message_id"].includes(key) &&
         /^\d{16,32}$/.test(context?.source) ? context.source : value);
@@ -168,13 +190,19 @@ export async function doubaoChat(expected, probe = false, popupId = null, diagno
       data?.BaseResp?.StatusCode ?? data?.error?.code;
     const code = status == null ? undefined : ["number","string"].includes(typeof status) &&
       /^-?\d{1,8}$/.test(String(status)) ? Number(status) : null;
-    const desc = [data?.status_desc,data?.message,data?.msg,data?.err_msg,data?.data?.status_desc,
+    // Explicit statuses take precedence over localized notices. Keep the
+    // text fallback for missing or unrecognized business codes.
+    if (code === 401) return {error:"access",issue:"login",code};
+    if (code === 403) return {error:"access",issue:"denied",code};
+    if (code === 429) return {error:"rateLimited"};
+    const desc = code === 0 ? "" : [data?.status_desc,data?.message,data?.msg,data?.err_msg,data?.data?.status_desc,
       data?.BaseResp?.StatusMessage,data?.error?.message].filter(x => typeof x === "string").join(" ").slice(0,512);
-    if (code === 429 || /频繁|限流|too many|rate limit|频率/i.test(desc)) return {error:"rateLimited"};
-    if (code === 401 || /登录|登陆|鉴权|token|session expired|sign.in|log.in|unauth|authentic/i.test(desc))
-      return {error:"access",issue:"login",code};
-    if (code === 403 || /安全|风控|限制|验证|权限|禁止|denied|forbidden|captcha|verify|blocked/i.test(desc))
+    if (/频繁|限流|too many|rate limit|频率/i.test(desc)) return {error:"rateLimited"};
+    if (/安全|风控|限制|验证|权限|禁止|denied|forbidden|captcha|verify|blocked/i.test(desc))
       return {error:"access",issue:"denied",code};
+    if (/登录|登陆|session expired|sign.in|log.in|unauthenticated/i.test(desc))
+      return {error:"access",issue:"login",code};
+    if (/鉴权|token|unauth|authentic/i.test(desc)) return {error:"access",issue:"denied",code};
     const payload = data?.downlink_body ?? data?.data?.downlink_body ?? data?.data ?? data;
     const found = payload?.pull_singe_chain_downlink_body ?? payload?.pull_single_chain_downlink_body;
     const chain = found?.single_chain ?? found;
@@ -190,6 +218,8 @@ export async function doubaoChat(expected, probe = false, popupId = null, diagno
 
   // Match the type on page one only. Keep it pinned during pagination.
   let type = 3;
+  const running = () => !popupId ||
+    chrome.runtime.sendMessage({type:"capsule-progress",popupId,count:rows.size}).catch(()=>false);
   async function getPage(anchor,n) {
     const candidates = n ? [type] : [3,1,2];
     for (const candidate of candidates) {
@@ -198,7 +228,20 @@ export async function doubaoChat(expected, probe = false, popupId = null, diagno
       const pause = globalThis.capsuleSiteLimit?.();
       if (pause) return pause;
       type = candidate;
-      const result = await page(anchor,type).catch(() => ({error:"access",issue:"network"}));
+      let result = await page(anchor,type,12000);
+      // One transport retry per chat. A failed page has not contributed
+      // any rows. Keep its anchor and type, and reduce the remaining pages.
+      if (!retried && result.error === "network") {
+        await new Promise(resolve => setTimeout(resolve,1500));
+        if (!selected() || !await running() || !selected()) return {error:"page"};
+        const blocked = globalThis.capsuleSiteLimit?.();
+        if (blocked) return blocked;
+        retried = true;
+        count(n ? "retryLaterPage" : "retryFirstPage");
+        count({fetch:"retryFetch",stream:"retryStream",timeout:"retryTimeout",temporary:"retryTemporary"}[result.issue]);
+        limit = 20;
+        result = await page(anchor,type,18000);
+      }
       if (!result.retry || n || type === 2) return result;
     }
   }
@@ -209,8 +252,9 @@ export async function doubaoChat(expected, probe = false, popupId = null, diagno
     if (!selected()) return {error:"page"};
     const result = await getPage(anchor,n);
     if (!selected()) return {error:"page"};
+    if (result.issue === "login") result.document = performance.timeOrigin;
     if (promisedMore && result.issue === "empty") return gap;
-    if (result.error) return {...result,trialType:type};
+    if (result.error) return {...result,trialType:type,...(diagnostics && retried ? {counts} : {})};
     const {chain} = result;
     if (promisedMore && !chain.messages.length) return gap;
     promisedMore = chain.has_more === true || chain.has_more === 1;
@@ -226,14 +270,14 @@ export async function doubaoChat(expected, probe = false, popupId = null, diagno
     if (oldest >= previousOldest || oldest > anchor) return gap;
     previousOldest = oldest;
     if (!n) initial = rows.size;
-    if (popupId && !await chrome.runtime.sendMessage({type:"capsule-progress",popupId,count:rows.size}).catch(()=>false))
-      return {error:"page"};
+    if (!await running()) return {error:"page"};
     if (chain.has_more === false || chain.has_more === 0 || chain.has_more == null && chain.messages.length < limit) {
       if (!rows.size) return {error:"filtered",issue:"filtered",trialType:type,counts};
       const hash = await crypto.subtle.digest("SHA-256",encoder.encode("doubao-web:" + id));
       if (!selected()) return {error:"page"};
       const conversation = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,"0")).join("");
       const messages = [...rows.values()].sort((a,b)=>a.at-b.at).map(row=>row.message);
+      if (retried) count("recovered");
       return {format:"capsule.browser.v1",client:"doubao-web",conversation,messages,
         coverage:{initial,reason:"settled",...(diagnostics ? {trialType:type,counts} : {})}};
     }
@@ -293,7 +337,8 @@ export function installDoubaoSidebar() {
           cache:"no-store",redirect:"error",signal:AbortSignal.timeout(12000),
           headers:{"Content-Type":"application/json; encoding=utf-8","Agw-Js-Conv":"str"},body:JSON.stringify(request)});
         if (response.status === 429) return {error:"rateLimited"};
-        if (response.status === 401 || response.status === 403) return {error:"access"};
+        if (response.status === 401) return {error:"access",reason:"login",document:performance.timeOrigin};
+        if (response.status === 403) return {error:"access"};
         if (!response.ok || !response.body) return stalled;
         const reader = response.body.getReader(), decoder = new TextDecoder("utf-8",{fatal:true});
         let body = "", size = 0;
@@ -310,11 +355,18 @@ export function installDoubaoSidebar() {
             context.source : value);
       } catch { return stalled; }
       if (!selected()) return {error:"page"};
-      const code = Number(data?.status_code ?? data?.code ?? data?.err_no ?? 0);
-      const desc = [data?.status_desc,data?.message,data?.err_msg].filter(x => typeof x === "string").join(" ").slice(0,512);
-      if (code === 429 || /频繁|限流|频率|too many|rate limit/i.test(desc)) return {error:"rateLimited"};
-      if (code === 401 || code === 403 || /登录|登陆|权限|验证|风控|captcha|denied|forbidden|log.in|sign.in/i.test(desc))
-        return {error:"access"};
+      const status = data?.status_code ?? data?.code ?? data?.err_no;
+      const code = Number(status ?? 0);
+      if (code === 401) return {error:"access",reason:"login",document:performance.timeOrigin};
+      if (code === 403) return {error:"access"};
+      if (code === 429) return {error:"rateLimited"};
+      // A missing status still permits the legacy text fallback.
+      if (status !== 0 && status !== "0") {
+        const desc = [data?.status_desc,data?.message,data?.err_msg].filter(x => typeof x === "string").join(" ").slice(0,512);
+        if (/频繁|限流|频率|too many|rate limit/i.test(desc)) return {error:"rateLimited"};
+        if (/权限|验证|风控|captcha|denied|forbidden/i.test(desc)) return {error:"access"};
+        if (/登录|登陆|log.in|sign.in/i.test(desc)) return {error:"access",reason:"login",document:performance.timeOrigin};
+      }
       const page = data?.downlink_body?.pull_recent_conv_chain_downlink_body;
       if (code !== 0 || !Array.isArray(page?.cells) || page.cells.length > 100) return stalled;
       for (const cell of page.cells) {

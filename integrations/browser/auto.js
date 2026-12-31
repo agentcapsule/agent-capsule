@@ -5,6 +5,7 @@ import {sidebarLog, doubaoCounts} from "./sidebar-log.js";
 import {installDoubaoSidebar} from "./doubao.js";
 import {guarded, cooldown, limitNotice} from "./limits.js";
 import {sitePace, pacedRead, waitUntil} from "./pacing.js";
+import {signInStatus} from "./sign-in.js";
 import {visitGemini} from "./gemini.js";
 import {probeChat, readChat, listChats, followChatLink, needsVerification, inspectLayout, layoutSummary} from "./capture.js";
 
@@ -58,7 +59,8 @@ async function closeTab(run) {
   await bounded(() => chrome.tabs.remove(id),new AbortController().signal,1500).catch(() => {});
 }
 chrome.tabs.onRemoved.addListener(id => {
-  if (active?.tab === id) {
+  if (active?.waiting?.has(id)) stop();
+  else if (active?.tab === id) {
     active.tab = undefined;
     stop();
   }
@@ -86,8 +88,8 @@ async function visit(run, url, read, fromSidebar = false) {
       if (run.stop || run.tab !== id) return;
       if (!followed) await chrome.tabs.update(id,{url});
       if (!run.stop && run.tab === id) return read(id,clock);
-    },() => !run.stop && run.tab === id, count => {
-      if (run.tab === id) run.progressTick?.(count,"links");
+    },() => !run.stop && run.tab === id, advances => {
+      if (run.tab === id) run.progressTick?.(advances,"seek");
     });
   }
   const followed = reuse && await guarded(id, followChatLink, [url]).catch(() => false);
@@ -123,10 +125,10 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   if (msg.type === "capsule-sidebar") {
     field("found").textContent = run.found + msg.count;
     run.log?.sample(msg.sample,msg.count);
-    if (run.scanningDoubao && msg.sample?.background) {
-      state(t("Keep the Doubao work window visible to load older chats.",
-        "请让豆包工作窗口保持可见，以便加载更早的会话。"));
-    } else if (run.diagnose || run.scanningDoubao) state(run.loading + " · " + msg.count + t(" chats found"," 个会话"));
+    if (msg.sample?.background) {
+      state(t("Keep the work window visible to load older chats.",
+        "请让工作窗口保持可见，以便加载更早的会话。"));
+    } else state(run.loading + " · " + msg.count + t(" chats found"," 个会话"));
   }
   if (msg.type === "capsule-progress") state((run.expanding || run.loading) + " · " + msg.count + t(" messages loaded", " 条已加载"));
   respond(!run.stop && run.tab === run.reading);
@@ -145,7 +147,7 @@ async function pageTask(run, work, idleMs) {
           refresh();
         }
       };
-      // Sign-in and verification have their own overall deadlines. Only a
+      // Verification and sidebar loading have their own deadlines. Only a
       // completed poll may renew the idle timeout while waiting for the user.
       return work(refresh);
     },run.controller.signal,idleMs);
@@ -165,6 +167,7 @@ function stop() {
   field("stop").disabled = true;
   state(t("Stopping…", "正在停止…"));
   closeTab(active);
+  active.closing = closeWaitingTabs(active);
 }
 field("stop").onclick = stop;
 window.addEventListener("pagehide", () => {
@@ -196,16 +199,17 @@ async function chooseChatGPTTab(run, worker) {
   return target.id;
 }
 
-async function discover(run, service, refresh) {
+const account = path => /^\/u\/\d+\//.exec(path)?.[0];
+
+async function discover(run, service, refresh, resume) {
   // Start Gemini at the account's sidebar so that even the currently
   // selected thread can supply its own activity metadata on navigation.
   const home = service.id === "gemini" ? service.home.replace(/\/(?:app|gem\/[a-f0-9]{1,64})\/[\w-]+\/?$/, "/app") : service.home;
   const scan = async id => {
     run.reading = id;
     const start = Date.now();
-    let readySince = start, prompted = false;
+    let readySince = start, prompted = false, signedOut = false;
     run.loading = t("Finding chats…", "正在查找…") + " · " + service.name;
-    const account = path => /^\/u\/\d+\//.exec(path)?.[0];
     const expected = account(new URL(service.home).pathname);
     const canChoose = !run.diagnose && service.id === "chatgpt";
     const mode = run.diagnose ? "diagnose" : "collect";
@@ -216,7 +220,8 @@ async function discover(run, service, refresh) {
       const tab = await chrome.tabs.get(id);
       const url = tab.url && new URL(tab.url);
       if (url && url.origin === service.site) {
-        if (expected && account(url.pathname) !== expected) return;
+        if (service.id === "gemini" && (url.searchParams.has("authuser") ||
+            expected && account(url.pathname) !== expected)) return {error:"page"};
         if (await verifying(run, id)) {
           refresh();
           readySince = Date.now();
@@ -228,32 +233,46 @@ async function discover(run, service, refresh) {
           continue;
         }
         field("existingTab").hidden = true;
+        if (!run.diagnose) {
+          const status = await guarded(id,signInStatus,[service.site]).catch(() => null);
+          if (status?.error) return status;
+          if (status?.reason === "login") {
+            if (signedOut) return status;
+            signedOut = true;
+            continue;
+          }
+          signedOut = false;
+        }
         // Gemini can mount its collapsed menu after the shell has loaded.
         const open = Date.now() - readySince > 1600 &&
           (!run.opened || service.id === "gemini" && Date.now() - run.opened > 3000);
         if (open) run.opened = Date.now();
         const visible = await guarded(id, listChats, [null, null, open, null, mode]).catch(() => null);
-        if (visible?.error === "rateLimited") return visible;
+        if (visible?.error) return visible;
         if (visible?.site === service.site) run.log.sample(visible.sample,visible.count);
         if (visible?.site === service.site && visible.count) {
           run.scanningDoubao = service.id === "doubao-web";
           if (run.scanningDoubao) await inject(id,installDoubaoSidebar);
-          state(t("Scanning sidebar · ", "正在翻阅侧栏 · ") + service.name);
+          run.loading = t("Scanning sidebar · ", "正在翻阅侧栏 · ") + service.name;
+          state(run.loading);
           return guarded(id, listChats, [run.id, service.site + url.pathname.replace(/\/$/, ""),false,null,mode]);
         }
       }
-      // Waiting for a sidebar (or sign-in) does not transfer ownership.
-      // Only a tab explicitly selected by the user survives collection.
+      // A slow or empty sidebar is not evidence of a signed-out session.
       if (Date.now() - readySince > 8000 && !prompted) {
         prompted = true;
-        state(t("Sign in or open the sidebar in ", "请登录或展开侧栏，完成后自动继续 · ") + service.name);
+        state(t("Waiting for the sidebar · ", "正在等待侧栏加载 · ") + service.name);
         await chrome.windows.update(run.window, {focused:true});
       }
       if (prompted && !run.diagnose) refresh();
     }
     return {reason:run.verifying ? "verification" : "timeout"};
   };
-  return visit(run,home,id => run.diagnose || service.id === "doubao-web" ? scan(id) : watchRevisions(id,service.site,()=>scan(id))).finally(() => {
+  const inspect = id => run.diagnose || service.id === "doubao-web" || id === run.userTab ?
+    scan(id) : watchRevisions(id,service.site,()=>scan(id));
+  // Sign-in may have selected an account. Scan that very tab without
+  // navigating back to the default account or reloading the page.
+  return (resume ? inspect(run.tab) : visit(run,home,inspect)).finally(() => {
     field("existingTab").hidden = true;
     field("useTab").onclick = null;
     run.scanningDoubao = false;
@@ -282,6 +301,10 @@ async function readOne(run, item, refresh) {
           refresh?.(); // A single-tab diagnostic has no page idle timer.
           started = Date.now();
           continue;
+        }
+        if (run.mode) {
+          const status = await inject(id,signInStatus,[new URL(item.url).origin]).catch(() => null);
+          if (status?.reason === "login") return status;
         }
         const tab = await chrome.tabs.get(id);
         if (!result) reason = tab.status === "complete" ? "access" : "loading";
@@ -329,9 +352,16 @@ function skipped(run, service, error) {
     limit:t("Incomplete chat left out of History. Reached the scrolling or time limit", "前文加载达到滚动或时间上限，未写入历史"),
     layout:t("Found message containers but no supported text", "找到了消息区，但未识别出正文"),
     filtered:t("Messages returned without supported visible text. Skipped this chat", "已收到消息，未找到可识别的可见正文，已跳过此会话"),
-    login:t("Sign in to Doubao and retry", "请登录豆包后重试"),
+    login:t("Sign-in required", "需要登录"),
     denied:t("Check Doubao access or verification before retrying", "请检查豆包的访问权限或验证提示后重试"),
     noRows:t("Doubao returned an empty message list", "豆包返回的消息列表为空"),
+    timeout:t("The message request timed out", "请求消息超时"),
+    fetch:t("The message request failed", "消息请求失败"),
+    stream:t("The response was interrupted", "读取消息时连接中断"),
+    aborted:t("The message request was cancelled", "消息请求被取消"),
+    temporary:t("The service is temporarily unavailable", "服务暂时不可用"),
+    encoding:t("Invalid text encoding in the response", "消息响应的文本编码异常"),
+    json:t("Unexpected response format", "消息响应格式异常"),
     empty:t("No messages appeared. Check sign-in or site prompts", "未发现消息，请查看工作窗口是否需要登录或验证"),
     changing:t("Messages still changing. Try again later", "消息仍在变化，请稍后重试"),
     size:t("Chat exceeds the size limit", "会话过大，超过读取上限"),
@@ -592,17 +622,17 @@ function offerLog(run) {
   if (run.diagnose) link.click();
 }
 
-// Yield only when a site must cool down. The iterator keeps the exact
+// Yield for sign-in or a cooldown. The iterator keeps the exact
 // interrupted item, date filter and per-site totals in this page's memory.
 async function* collect(run, service) {
   const label = field(service.id + "State");
   const pace = sitePace();
-  let entry, result;
+  let entry, result, resume = false;
   function* pauseSite(block) {
     entry.rateLimited = true;
     const until = !run.diagnose && pace.retry(service.id, block);
     if (until) {
-      const retry = yield until;
+      const retry = yield {until};
       if (retry) {
         delete entry.rateLimited;
         entry.retries = (entry.retries || 0) + 1;
@@ -620,13 +650,19 @@ async function* collect(run, service) {
     state(label.textContent + " · " + service.name);
     field("bar").removeAttribute("value");
     entry = run.log.begin(service.id);
-    result = cooldown(service.id) || await pageTask(run,refresh => discover(run,service,refresh),35000);
+    result = cooldown(service.id) || await pageTask(run,refresh => discover(run,service,refresh,resume),35000);
+    resume = false;
     if (service.id === "doubao-web" && Number.isSafeInteger(result?.pages)) {
       entry.recent = {pages:result.pages,excluded:result.excluded};
     }
     const limited = result?.error === "rateLimited";
     run.log.finish(run.stop ? "stopped" : limited ? "rateLimited" : result?.reason,result?.count);
     if (run.stop) return;
+    if (!run.diagnose && result?.reason === "login") {
+      yield result;
+      resume = true;
+      continue;
+    }
     if (!limited) break;
     if (!(yield* pauseSite(result))) return;
   }
@@ -643,13 +679,15 @@ async function* collect(run, service) {
   }
   if (result?.reason === "verification" || result?.reason === "timeout") {
     label.textContent = t("Sidebar timed out", "侧栏加载超时");
-    warn(service.name + t(" · Sign in, check the sidebar and retry this site.", " · 请确认已登录并已展开侧栏，之后单独重试该网站。"));
+    warn(service.name + (result.reason === "verification" ?
+      t(" · Site verification timed out.", " · 网站验证超时。") :
+      t(" · No chats appeared. Check the sidebar or your connection.", " · 未加载到会话，请检查侧栏或网络连接。")));
     dateCoverage(run,service,0,0,0);
     return;
   }
   if (!result?.items?.length) {
     label.textContent = t("No chats found", "未发现会话");
-    warn(service.name + t(" · Check sign-in and expand the sidebar.", " · 请检查登录状态和侧栏。"));
+    warn(service.name + t(" · No chats found in the sidebar.", " · 侧栏中未发现会话。"));
     dateCoverage(run,service,0,0,0);
     return;
   }
@@ -663,7 +701,7 @@ async function* collect(run, service) {
   if (result.reason !== "settled") {
     const why = result.reason === "stalled" && result.background ?
       t("The work window is in the background. Keep it visible when retrying",
-        "工作窗口在后台，侧栏可能未加载完整。重试时请让豆包工作窗口保持可见") :
+        "工作窗口在后台，侧栏可能未加载完整。重试时请让工作窗口保持可见") :
       result.reason === "stalled" ?
       t("No new sidebar links for 30 seconds", "侧栏 30 秒没有加载出新会话") :
       result.reason === "limit" ? t("Sidebar scan limit reached", "已达到侧栏扫描上限") :
@@ -695,8 +733,8 @@ async function* collect(run, service) {
       render(run);
       continue;
     }
-    // Doubao can try three first-page types, each with a 12 s deadline.
-    const idleMs = service.id === "doubao-web" ? 45000 : 20000;
+    // Three 12 s type probes, one 18 s transport retry and their backoffs.
+    const idleMs = service.id === "doubao-web" ? 65000 : 20000;
     const read = () => pacedRead(service.id, pace, run.controller.signal,
       until => state(service.name + t(" · Next chat after ", " · 下一条读取时间 ") + new Date(until).toLocaleTimeString()),
       () => { state(run.loading); return pageTask(run,refresh => readOne(run,item,refresh),idleMs); });
@@ -712,7 +750,24 @@ async function* collect(run, service) {
         await closeTab(run);
         data = await read();
       }
-      if (run.stop || data?.error !== "rateLimited") break;
+      if (run.stop) break;
+      if (data?.reason === "login" || data?.issue === "login") {
+        entry.pending = items.length - i;
+        entry.reason = "login";
+        yield {reason:"login", document:data.document, account:account(new URL(item.url).pathname) || "/"};
+        run.progress = progress;
+        entry.reason = result.reason;
+        // Never retry a previously discovered chat in another Gemini account.
+        const tab = await chrome.tabs.get(run.tab);
+        const url = tab.url && new URL(tab.url);
+        if (url?.origin !== service.site || service.id === "gemini" &&
+            (url.searchParams.has("authuser") || account(url.pathname) !== account(new URL(item.url).pathname))) {
+          data = {error:"page",accountChanged:true};
+          break;
+        }
+        continue;
+      }
+      if (data?.error !== "rateLimited") break;
       entry.pending = items.length - i;
       if (!(yield* pauseSite(data))) break;
       run.progress = progress;
@@ -739,11 +794,12 @@ async function* collect(run, service) {
     if (!size || size > 60 * 1024 ** 2 || (run.direct && incomplete)) {
       const reason = incomplete ? data.coverage.reason : size ? "size" : data?.error;
       const blocked = data?.issue === "login" || data?.issue === "denied";
-      skipped(run, service, blocked ? data.issue : data?.issue === "empty" ? "noRows" : reason);
+      const issue = service.id === "doubao-web" && ["timeout","fetch","stream","aborted","temporary","encoding","json"].includes(data?.issue);
+      skipped(run, service, blocked || issue ? data.issue : data?.issue === "empty" ? "noRows" : reason);
       entry.failed++;
       if (reason === "loading") entry.timeouts = (entry.timeouts || 0) + 1;
       if (reason === "gap" || reason === "layout") entry[reason] = (entry[reason] || 0) + 1;
-      if (data?.error === "verification" || blocked) break;
+      if (data?.error === "verification" || blocked || data?.accountChanged) break;
       if (!consecutive && run.tab !== undefined) {
         const counts = await bounded(() => inject(run.tab, inspectLayout),run.controller.signal,2000).catch(() => null);
         if (counts) field("diagnosis").textContent = service.name + " · " + layoutSummary(counts);
@@ -827,11 +883,68 @@ function rememberPoints(run) {
   } else commit();
 }
 
+function closeWaitingTabs(run) {
+  if (!run.waiting) return;
+  const closing = Array.from(run.waiting.values(),closeTab);
+  run.waiting.clear();
+  return Promise.all(closing);
+}
+
+// Watch only the parked work tab. An OAuth redirect may temporarily leave
+// our host permissions. The only interaction allowed here is expanding
+// Gemini's collapsed sidebar on the returning account's chat home.
+async function signedIn(run, task, {document:staleDocument, account:chatAccount}) {
+  const {tab,service} = task;
+  // Initial discovery may follow the user's account choice. A previously
+  // listed chat pins its account, including the default "/" account.
+  const expected = chatAccount || account(new URL(service.home).pathname) || null;
+  while (!run.stop && run.waiting.has(tab)) {
+    const ready = await bounded(async () => {
+      const current = await chrome.tabs.get(tab);
+      if (!current.url?.startsWith(service.site + "/")) return false;
+      const status = await guarded(tab,signInStatus,[service.site,true,expected]);
+      if (status?.error === "rateLimited") return true;
+      // An API 401 can leave the old chat UI mounted. Require a login
+      // transition or a new document before trusting that UI again.
+      if (status?.reason === "login") staleDocument = undefined;
+      if (!status?.document || status.document === staleDocument) return false;
+      if (status.ready) return true;
+      const list = await inject(tab,listChats,[null,null,false,null,"diagnose"]);
+      return list?.site === service.site && list.hasSidebar;
+    },run.controller.signal,3000).catch(() => false);
+    if (ready) return task;
+    await waitUntil(Date.now()+1500,run.controller.signal);
+  }
+}
+
+async function waitForSignIn(run) {
+  const tasks = [...run.waiting.values()];
+  state(t("Waiting for sign-in · ", "等待登录 · ") + tasks.map(task=>task.service.name).join(t(", ","、")));
+  for (const item of tasks) field(item.service.id + "Pause").hidden = true;
+  field("login").hidden = false;
+  field("bar").removeAttribute("value");
+  chrome.windows.update(tasks[0].window,{focused:true}).catch(() => {});
+  run.receiver?.waitingForLogin(true);
+  const task = await Promise.race(tasks.map(item=>item.ready));
+  run.receiver?.waitingForLogin(false);
+  for (const item of tasks) field(item.service.id + "Pause").hidden = false;
+  field("login").hidden = true;
+  if (run.stop) return;
+  run.waiting.delete(task.tab);
+  run.tab = task.tab;
+  run.window = task.window;
+  run.userTab = task.userTab;
+  field(task.service.id + "Pause").textContent = "";
+  return task;
+}
+
 async function collectSites(run, selected) {
   const queue = selected.map(service => ({service, reader:collect(run,service), until:0}));
-  while (queue.length && !run.stop) {
+  const unfinished = new Set(selected);
+  while ((queue.length || run.waiting.size) && !run.stop) {
     queue.sort((a,b) => a.until - b.until);
-    const task = queue.shift();
+    const task = queue.shift() ?? await waitForSignIn(run);
+    if (run.stop) break;
     const {service} = task;
     // Other runnable sites have already gone first. Finalize this site's
     // counts and preserve a long cooldown instead of idling on it.
@@ -843,8 +956,19 @@ async function collectSites(run, selected) {
       field(service.id + "Pause").textContent = "";
     }
     let step;
-    try { step = await task.reader.next(retry); }
-    catch {
+    try {
+      step = await task.reader.next(retry);
+      if (step.value?.reason === "login" && !run.stop) {
+        task.until = 0;
+        task.tab = run.tab;
+        task.userTab = run.userTab;
+        task.window = run.window;
+        run.waiting.set(task.tab,task);
+        task.ready = signedIn(run,task,step.value);
+        run.tab = run.reading = undefined;
+        field(service.id + "Pause").textContent = service.name + t(" · Sign-in needed", " · 需要登录");
+      }
+    } catch {
       // Unknown site failures must not discard a partial batch or prevent
       // the other site from running. Never claim a full checkpoint here.
       warn(service.name + t(" · Page unavailable. Continuing with other sites.",
@@ -857,10 +981,11 @@ async function collectSites(run, selected) {
         run.userTab = undefined;
       }
     }
-    if (run.direct) flush(run);
+    if (step.done && !run.stop) unfinished.delete(service);
+    if (run.direct || !queue.length && run.waiting.size) flush(run);
     run.progress = null;
-    if (!step.done) {
-      task.until = step.value;
+    if (step.value?.until) {
+      task.until = step.value.until;
       const time = new Date(task.until).toLocaleTimeString();
       field(service.id + "Pause").textContent = service.name + (task.until - Date.now() > maxIdleCooldown ?
         t(" · Paused until ", " · 暂停至 ") + time :
@@ -868,7 +993,13 @@ async function collectSites(run, selected) {
       queue.push(task);
     }
     // Do not carry a blocked page or another site's sidebar into a retry.
-    if (!step.done || queue.some(item => item.until)) await closeTab(run);
+    if (!step.done || queue.some(item => item.until) || !queue.length && run.waiting.size) await closeTab(run);
+  }
+  if (run.stop) {
+    for (const service of unfinished) {
+      field(service.id + "State").textContent = t("Stopped", "已停止");
+      warn(service.name + t(" · Collection incomplete", " · 未收齐"));
+    }
   }
 }
 
@@ -886,7 +1017,7 @@ async function start(launch, receiver) {
   const run = active = {id:crypto.randomUUID(), controller:new AbortController(), receiver, direct, mode, range, at:receiver?.collectedAt || Date.now(), baseline, points:new Map(),
     writing:0, pending:0, saved:new Set(), unconfirmed:new Set(),
     diagnose, log:sidebarLog(collectorVersion,diagnose?"diagnose":range),
-    failures:new Map(), missing:new Map(), borrowed:[], chats:[], bytes:0, part:0, unopened:0, unchanged:0, outside:0, undated:0,
+    failures:new Map(), missing:new Map(), waiting:new Map(), borrowed:[], chats:[], bytes:0, part:0, unopened:0, unchanged:0, outside:0, undated:0,
     found:0, read:0, messages:0, missed:0, imported:0, duplicates:0, changed:0, partial:0};
   field("sources").disabled = true;
   for (const service of services) field(service.id + "State").textContent = "";
@@ -978,7 +1109,9 @@ async function start(launch, receiver) {
     if (!run.stop && !run.limited && run.read + run.unopened < run.found && !run.missed) warn(t("Some chats remain unread.", "部分会话尚未读取。"));
     if (run.missed || run.partial) warn(t("Skipped chats or missing earlier turns. Check individual previews.",
       "有会话跳过或前文未能加载完整。可用单条预览复核。"));
-    state(run.stop ? t("Stopped · Completed batches are kept", "已停止，已导入的批次保留") :
+    const stopped = run.imported || run.duplicates ? t("Stopped · Completed batches are kept", "已停止，已导入的批次保留") :
+      t("Stopped", "已停止");
+    state(run.stop ? stopped :
       run.pending ? t("Collection finished · Check unsaved chats", "收集结束 · 部分会话待补录") :
       run.limited ? t("Site paused · Collection incomplete", "网站要求暂停，尚未收齐") :
       field("warnings").childElementCount ? t("Finished with gaps", "收集结束，存在缺口") :
@@ -992,6 +1125,8 @@ async function start(launch, receiver) {
   } catch {
     state(t("Collection interrupted. Check browser permissions.", "收集中断，请检查浏览器授权。"));
   } finally {
+    field("login").hidden = true;
+    await (run.closing || closeWaitingTabs(run));
     for (const service of services) field(service.id + "Pause").textContent = "";
     await closeTab(run);
     if (receiver) {

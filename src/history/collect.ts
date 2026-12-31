@@ -27,6 +27,7 @@ export interface Source {
   profiles?:ReadonlyMap<string,string|null>;
   selectedProfiles?:readonly ProfileClient[];
   absent?:ReadonlyMap<ProfileClient,string>;
+  authorOnly?:true;
   name:string;
   read:()=>Iterable<SourceResult>|AsyncIterable<SourceResult>;
 }
@@ -467,9 +468,12 @@ export async function collectHistory(remotes:Source[]=[],home=capsuleHome(),loca
     const remoteSelection=remotes.flatMap<string>(source=>source.selectedProfiles??[...(source.profiles?.keys()??[])]);
     const selection=scoped?[...new Set([...readers,...(profiles?.keys()??[]),...remoteSelection])]:undefined;
     const localStatus=selection && sources[0].status==='complete'?'scoped':sources[0].status;
-    const warnings=sources[0].clients['pi-roam']?.searchable?[chineseUI()?
-      'Pi Roam 共享会话可能有多位发言人。离线记录无法确认哪些用户发言来自你本人。':
-      'Shared Pi Roam sessions may include several people. Offline history cannot verify which user messages are yours.']:undefined;
+    const warnings=roam?.authorOnly?[chineseUI()?
+      '仅包含所选 Pi Roam 发言人的主线用户原话，可能来自共享会话。离线筛选无法验证当前用户身份。':
+      'Only the selected Pi Roam speaker’s main user messages, including shared chats. Offline selection cannot verify account ownership.']:
+      sources[0].clients['pi-roam']?.searchable?[chineseUI()?
+        'Pi Roam 共享会话可能有多位发言人。离线记录无法确认哪些用户发言来自你本人。':
+        'Shared Pi Roam sessions may include several people. Offline history cannot verify which user messages are yours.']:undefined;
     const indexDeferred=current.finish({finished,status:localStatus,refreshed,retained});
     committed=true;
     atomic(manifest,JSON.stringify({version:1,started,finished,selected:selection,
