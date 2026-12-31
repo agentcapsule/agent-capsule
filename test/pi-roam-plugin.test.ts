@@ -157,6 +157,111 @@ test('restart resumes the original allocation and blocks ambiguous session creat
   expect(other.sessions.size).toBe(0);
 });
 
+test('Roam can restart while waiting for the device without reserving a session',async()=>{
+  const {queue,submit,sessions,bridge}=fixture();
+  const request=submit(),stop=new AbortController();
+  await drain(queue,{
+    async prepareCreate(){
+      stop.abort();
+      return async()=>{throw new Error('cancelled preparation must not allocate');};
+    },
+    commit:bridge.commit,
+  },stop.signal);
+  expect(existsSync(join(queue.bindings,request.key+'.json'))).toBe(false);
+  expect((await acknowledgement(request)).status).toBe('queued');
+  await drain(queue,bridge);
+  expect((await acknowledgement(request)).status).toBe('registered');
+  expect(sessions.size).toBe(1);
+});
+
+test('an explicit load retries failed Roam preparation and rechecks the workspace before allocation',async()=>{
+  const {queue,submit,sessions,workspace,bridge}=fixture();
+  const request=submit();
+  await drain(queue,{async prepareCreate(){throw new Error('device unavailable');},commit:bridge.commit});
+  expect(await acknowledgement(request)).toMatchObject({status:'failed',stage:'prepare'});
+  expect((await acknowledgement(submit())).status).toBe('queued');
+  let creations=0;
+  await drain(queue,{
+    async prepareCreate(){
+      renameSync(workspace,workspace+'-old');
+      mkdirSync(workspace);
+      return async()=>{creations++;return 'unexpected';};
+    },
+    commit:bridge.commit,
+  });
+  expect(creations).toBe(0);
+  expect(sessions.size).toBe(0);
+  expect(await acknowledgement(request)).toMatchObject({status:'failed',error:expect.stringContaining('destination')});
+});
+
+test('explicit Roam retries prepare again only before an allocation and reuse a known session after worker failure',async()=>{
+  const {queue,submit,sessions,bridge}=fixture();
+  const request=submit();
+  let preparations=0,allocations=0;
+  const prepareCreate=async()=>{
+    if(++preparations===1)throw new Error('device unavailable');
+    return async()=>{
+      allocations++;
+      sessions.set('allocated',[]);
+      return 'allocated';
+    };
+  };
+  const offline={prepareCreate,async commit(){throw new Error('worker unavailable');}};
+  await drain(queue,offline);
+  expect(await acknowledgement(request)).toMatchObject({status:'failed',stage:'prepare'});
+  await drain(queue,offline);
+  expect(preparations).toBe(1);
+  expect(submit().key).toBe(request.key);
+  await drain(queue,offline);
+  expect(await acknowledgement(request)).toMatchObject({status:'failed',error:'worker unavailable'});
+  expect(submit().key).toBe(request.key);
+  await drain(queue,{prepareCreate,commit:bridge.commit});
+  expect(await acknowledgement(request)).toMatchObject({status:'registered',sessionId:'allocated'});
+  expect([preparations,allocations]).toEqual([2,1]);
+  expect(sessions.get('allocated')?.map(item=>item.kind)).toEqual([marker,'pi.user','pi.assistant']);
+});
+
+test('a lost Roam creation reply identifies the workspace and blocks reallocation on explicit load',async()=>{
+  const {queue,submit,sessions,bridge}=fixture();
+  const request=submit();
+  let preparations=0;
+  const lost={
+    async prepareCreate(){
+      preparations++;
+      return async()=>{sessions.set('allocated',[]);throw new Error('connection closed');};
+    },
+    commit:bridge.commit,
+  };
+  await drain(queue,lost);
+  const failure=await acknowledgement(request);
+  expect(failure.status).toBe('failed');
+  expect(failure.error).toContain('Capsule '+request.key.slice(0,12));
+  expect(failure.stage).toBeUndefined();
+  await drain(queue,lost);
+  expect(await acknowledgement(submit())).toEqual(failure);
+  await drain(queue,bridge);
+  expect(preparations).toBe(1);
+  expect(sessions.size).toBe(1);
+  expect(sessions.get('allocated')).toEqual([]);
+});
+
+test('an interrupted creation from a previous plugin stays blocked across restart',async()=>{
+  const {queue,submit,sessions,bridge}=fixture();
+  const request=submit();
+  writeFileSync(join(queue.bindings,request.key+'.json'),JSON.stringify({creating:true}),{mode:0o600});
+  let prepared=false;
+  await drain(queue,{
+    async prepareCreate(){prepared=true;throw new Error('unexpected retry');},
+    commit:bridge.commit,
+  });
+  expect(prepared).toBe(false);
+  expect(await acknowledgement(submit())).toMatchObject({
+    status:'failed',error:expect.stringContaining('Capsule '+request.key.slice(0,12)),
+  });
+  await drain(queue,bridge);
+  expect(sessions.size).toBe(0);
+});
+
 test('workspace replacement, symlinks and tampered requests fail before session creation',async()=>{
   for(const attack of ['replace','tamper','link']){
     const {queue,workspace,submit,bridge,sessions}=fixture();

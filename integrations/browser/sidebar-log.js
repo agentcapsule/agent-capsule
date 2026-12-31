@@ -1,5 +1,22 @@
 // Only emit fixed labels and bounded counters. Never serialize a page
 // result, error, browser profile, account, link, title or checkpoint.
+export function doubaoCounts(data, stats = {}) {
+  const add = (key,n = 1) => { stats[key] = (stats[key] || 0) + n; };
+  const detail = data?.coverage ?? data;
+  const type = detail?.trialType;
+  if ([1,2,3].includes(type)) add((data.messages ? "readType" : "failedType") + type);
+  const issues = ["type","identity","missingMessages","missingChain","login","denied","business",
+    "fetch","timeout","stream","aborted","reader","encoding","temporary","http","json","empty","filtered","chain"];
+  if (issues.includes(data?.issue)) add(data.issue);
+  if (Number.isInteger(data?.code) && Math.abs(data.code) <= 99999999) add("status" + data.code);
+  for (const key of ["hidden","unknownRole","noText","otherContent","noTextBlock","unreadableText",
+    "retryFirstPage","retryLaterPage","retryFetch","retryTimeout","retryStream","retryTemporary","recovered"]) {
+    const n = detail?.counts?.[key];
+    if (Number.isSafeInteger(n) && n > 0 && n <= 1000000) add(key,n);
+  }
+  return stats;
+}
+
 export function sidebarLog(version, mode) {
   const sites = [];
   const start = performance.now();
@@ -37,7 +54,7 @@ export function sidebarLog(version, mode) {
   function finish(reason,found) {
     entry.endMs=elapsed();
     if (found!==undefined) entry.found=count(found);
-    entry.reason=["settled","sidebar","stalled","limit","verification","rateLimited","stopped","timeout"].includes(reason)
+    entry.reason=["settled","sidebar","stalled","limit","verification","login","rateLimited","stopped","timeout"].includes(reason)
       ? reason : "unavailable";
   }
   function delivery(site,status,unconfirmed = 0) {

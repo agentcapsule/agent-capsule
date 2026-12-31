@@ -33,13 +33,14 @@ import {terminal,displayText,type Display} from './cli-ui.ts';
 import {renderMainHelp,commandHelp} from './cli-help.ts';
 import {collectHistory,historyText,recoverInterruptedHistory} from './history/collect.ts';
 import {collectLocalRoam} from './history/local.ts';
+import {recallRoamAuthor,roamAuthorText} from './history/roam-authors.ts';
 import {historyOutput} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
 import {transferHistory,transferText} from './history/transfer.ts';
 import {receiveBrowser} from './history/receive-browser.ts';
 import {chineseUI,webClients,webZipSources} from './history/web-coverage.ts';
 import {collectionSelection} from './history/harness-scope.ts';
-import {historyReaders,localReaders} from './history/clients.ts';
+import {defaultWebClients,isSafariClient,historyReaders,isSSHReader,localReaders} from './history/clients.ts';
 import {browserPlan,startBrowser} from './history/browser-recall.ts';
 import {isHistoryBusy} from './history/browser-failure.ts';
 import {browserDirectory,desktopAvailable,launchBrowser,isWebRange} from './history/browser-launch.ts';
@@ -155,9 +156,18 @@ try {
     process.exit(0);
   }
   if(command==='recall'){
+    if(values.author!==undefined || values['list-authors']){
+      const author=optional('author');
+      if(positionals.length!==1 || !values.local || values.harness!=='pi-roam' ||
+        values['list-authors'] && author!==undefined || author!==undefined && !/^[0-9a-f]{24}$/.test(author))
+        throw new CliUsageError('Use cap recall --local --harness pi-roam --list-authors, then --author <id> with one listed ID.');
+      const result=await recallRoamAuthor(author);
+      await printOutput(values.json?JSON.stringify(result):roamAuthorText(result));
+      process.exit(result.status==='failed'?1:0);
+    }
     if(argument==='diagnose-web'){
       if(positionals.length!==2)throw new CliUsageError('Usage: cap recall diagnose-web [--json]');
-      const browser=await launchBrowser(webClients,'diagnose');
+      const browser=await launchBrowser(defaultWebClients,'diagnose');
       await printOutput(values.json?JSON.stringify({browser}):[
         chineseUI()?'正在检查网页侧栏。浏览器会下载诊断日志，不会打开会话或写入历史。':
           'Checking web sidebars. The browser will download a log without opening chats or writing to History.',
@@ -191,7 +201,8 @@ try {
         tokens.filter(t=>t.kind==='option' && t.name==='web-range').length!==1))
       throw new CliUsageError('Choose one --web-range since, year or all.');
     if(values.safari){
-      if(explicit?.native.length || explicit?.office.clients.length || tokens.filter(t=>t.kind==='option' && t.name==='safari').length!==1)
+      const safari=(explicit?.web??webClients).filter(isSafariClient);
+      if(explicit?.native.length || explicit?.office.clients.length || explicit && safari.length!==explicit.web.length || tokens.filter(t=>t.kind==='option' && t.name==='safari').length!==1)
         throw new CliUsageError('Use cap recall --safari [--harness chatgpt,gemini] [--web-range since|year|all].');
       if(process.platform!=='darwin' || !desktopAvailable())
         throw new CliUsageError(chineseUI()?'请在 Mac 桌面上的终端运行 --safari。':'Run --safari in a desktop terminal on the Mac.');
@@ -199,7 +210,7 @@ try {
       const stop=()=>controller.abort(new Cancelled());
       process.once('SIGINT',stop);
       process.once('SIGTERM',stop);
-      const result=await collectSafari(explicit?.web??webClients,requested??'since',{
+      const result=await collectSafari(safari,requested??'since',{
         signal:controller.signal,notify:text=>{if(!values.json)process.stderr.write(text+'\n');},
       }).finally(()=>{
         process.off('SIGINT',stop);
@@ -234,15 +245,17 @@ try {
     const {native,web,office}=explicit??(chosen && !chosen.readers.length ? {native:[],web:[],office:{clients:[]}} :
       collectionSelection({harness:(chosen?.readers??localReaders).join(',')}));
     if(range && !web.length)throw new CliUsageError('Choose a web source with --web-range, e.g. --harness chatgpt,gemini.');
-    if(!native.length && (!Array.isArray(selection)||selection.length))
-      throw new CliUsageError('Choose at least one native harness for SSH collection.');
+    if(!Array.isArray(selection)||selection.length){
+      if(!native.length && !office.clients.some(isSSHReader))throw new CliUsageError('Choose at least one coding client for SSH collection.');
+      if(explicit?.office.profile)throw new CliUsageError('--profile requires a local scan.');
+    }
     const filter=native.length===historyReaders.length?undefined:native;
     const implicit=chosen?chosen.implicit && range==='since' && !requested:!explicit;
     const plan=browserPlan(web,implicit || (String(values.harness).toLowerCase()==='all' && !range),range);
     if(!picking && !native.length && web.length)recover();
     const receipt=!native.length && !office.clients.length?undefined:interactive?
       await interactiveRecall({selection,filter,office},err,!!plan && !plan.standby):
-      await collectHistory(sshSources(selection,filter),undefined,undefined,process.cwd(),filter,undefined,office);
+      await collectHistory(sshSources(selection,filter,office.clients),undefined,undefined,process.cwd(),filter,undefined,office);
     // Release the index lock before opening a browser or waiting for files.
     const {browser,browserError,text:link}=await startBrowser(plan);
     if(receipt||browser){
