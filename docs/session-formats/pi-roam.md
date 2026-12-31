@@ -130,7 +130,9 @@ The [server](../../integrations/pi-roam/server.ts) consumes the queue on startup
 | `registered` | The receipt contains the real Roam session ID. Open the session and send a message when ready. |
 | `failed` | Check the error and the destination. A retry after worker failure uses the original allocation. |
 
-The import marker makes a lost worker reply safe to retry. If the server stops after requesting a session but before recording its ID, Capsule cannot tell whether Roam created it. It blocks automatic reallocation. Check the instance for a session titled `Capsule` followed by the first 12 characters of the import key before choosing a new destination.
+The plugin resolves the owner and local device before reserving a session. If it stops while waiting, the request stays queued. If these lookups fail, a failed receipt with `stage: "prepare"` allows an explicit retry in the same project. The plugin checks the physical folder again before creating the workspace.
+
+The import marker makes a lost worker reply safe to retry. If the server loses the creation reply or stops after reserving a session but before recording its ID, Capsule cannot tell whether Roam created it. It blocks reallocation, even on repeated Load. Check this instance for the workspace name shown in the error (`Capsule` followed by the first 12 characters of the import key) before choosing a new destination.
 
 ## 9. Verification
 
