@@ -1,24 +1,43 @@
 import {harnessId} from '../harnesses/catalog.ts';
-import {desktopReaders,historyReaders,isOfficeSelector,isProfileClient,isReader,isWebClient,webClients,
-  type OfficeSelector,type WebClient} from './clients.ts';
+import {defaultWebClients,historyReaders,isOfficeSelector,isProfileClient,isReader,isWebClient,isWebHistoryClient,
+  profileReaders,qoderFamilies,qoderProfiles,webHistoryClients,type OfficeSelector,type ProfileClient,type WebHistoryClient} from './clients.ts';
+
+function expandQoderFamilies(names:Set<string>){
+  const ifInstalled:ProfileClient[]=[];
+  for(const [name,clients] of Object.entries(qoderFamilies)){
+    if(!names.delete(name))continue;
+    for(const client of clients){
+      if(!names.has(client))ifInstalled.push(client);
+      names.add(client);
+    }
+  }
+  return ifInstalled;
+}
 
 // Parse once for both collection and export. Keep the Doubao selector intact
 // until the file or index can tell which of the two formats is available.
 export function harnessScope(input:string){
-  const names=new Set(input.toLowerCase().split(',').map(value=>value.trim()));
-  const native=new Set<typeof historyReaders[number]>(),web=new Set<WebClient>(),indexed=new Set<OfficeSelector>();
-  if(names.size===1 && names.has('all'))return {native:[...historyReaders],web:[...webClients],indexed:[...desktopReaders]};
+  return resolveClients(clientNames(input));
+}
+
+const clientNames=(input:string)=>new Set(input.toLowerCase().split(',').map(value=>value.trim()));
+
+function resolveClients(names:Set<string>){
+  const all=names.size===1 && names.has('all');
+  const ifInstalled=all?qoderProfiles:expandQoderFamilies(names);
+  if(all)return {native:[...historyReaders],web:[...webHistoryClients],indexed:[...profileReaders],ifInstalled};
+  const native=new Set<typeof historyReaders[number]>(),web=new Set<WebHistoryClient>(),indexed=new Set<OfficeSelector>();
   for(const name of names){
     const id=harnessId(name)??name;
     if(isReader(id))native.add(id);
-    else if(isWebClient(id))web.add(id);
+    else if(isWebHistoryClient(id))web.add(id);
     else if(isOfficeSelector(id))indexed.add(id);
     else throw new Error('Choose all or a comma-separated list of supported History clients.');
   }
-  return {native:[...native],web:[...web],indexed:[...indexed]};
+  return {native:[...native],web:[...web],indexed:[...indexed],ifInstalled};
 }
 
-export function selectedProfile(scope:ReturnType<typeof harnessScope>,profile:unknown){
+export function selectedProfile(scope:Pick<ReturnType<typeof harnessScope>,'native'|'web'|'indexed'>,profile:unknown){
   if(profile===undefined)return;
   if(scope.indexed.length!==1 || scope.native.length || scope.web.length ||
       typeof profile!=='string' || !/^[a-f0-9]{12}$/.test(profile))
@@ -28,9 +47,20 @@ export function selectedProfile(scope:ReturnType<typeof harnessScope>,profile:un
 
 export function collectionSelection(values:Record<string,unknown>){
   if(typeof values.harness!=='string')throw new Error('Select one client with --harness before using --profile.');
-  const scope=harnessScope(values.harness);
+  // The selected Roam instance is local-only. In particular, do not add it
+  // to the shared "all", SSH or archive-export reader list.
+  const names=clientNames(values.harness);
+  const roam=names.delete('pi-roam');
+  if(roam && (values.local!==true || Object.keys(values).some(k=>!['local','harness','json'].includes(k))))
+    throw new Error('Use cap recall --local --harness pi-roam for the selected Pi Roam instance.');
+  const {ifInstalled,...scope}=resolveClients(names);
+  if(roam && scope.web.length)throw new Error('Select Pi Roam with named local coding or office clients only.');
   const profile=selectedProfile(scope,values.profile);
   const clients=scope.indexed.filter(isProfileClient);
   if(clients.length!==scope.indexed.length)throw new Error('Use cap recall import with a file for this client.');
-  return {...scope,office:{clients,profile}};
+  // File imports belong in an offline export, never in a browser request.
+  const web=names.has('all')?[...defaultWebClients]:scope.web.filter(isWebClient);
+  if(!names.has('all') && web.length!==scope.web.length)
+    throw new Error('For DeepSeek web, use cap recall import "export.zip" --harness deepseek.');
+  return {...scope,web,office:{clients,profile,...(ifInstalled.length?{ifInstalled}:{})},roam};
 }

@@ -2,7 +2,7 @@
 
 **在聊天里**，说「用 cap 汇总这台电脑上的聊天」，再问「上次在办公助手里讨论的上线方案，最后定了哪一天？」结果会说明收录了哪些客户端、各有几个本机账号。办公记录用于检索，不会在原客户端创建新会话。
 
-**在终端里**，用 `cap recall --local` 汇总，`cap history` 检索。默认收录本机五个编程客户端和下表前三个办公客户端。未安装的应用会自动跳过。SSH 只读取远端编程客户端。
+**在终端里**，用`cap recall --local`汇总，`cap history`检索。默认收录本机支持采集的编程客户端、Qoder桌面端和CLI，以及下表前三个办公客户端。未安装的应用会自动跳过。SSH可读取选定远端的编程客户端和受支持的Qoder来源。
 
 ## 选来源
 
@@ -11,10 +11,12 @@
 | 腾讯 WorkBuddy | `cap recall --local --harness workbuddy` | 按账号读取本机任务索引关联的 JSONL，包括未选项目时在首页发起的对话。跳过标记为已删除、归档或非本机的任务 |
 | 千问办公 | `cap recall --local --harness qwenwork` | 本机分区中的 SQLite。找不到分区库时，读旧版项目 JSONL |
 | 百度搭子个人版 | `cap recall --local --harness dumate` | 读取桌面端账号分区中的主会话和可见文本，排除已删除、已归档的记录及内部摘要 |
+| Qoder 桌面 | `cap recall --local --harness qoder` | 只读本机普通任务中已完成的可见问答和原始时间 |
+| Qoder CLI | `cap recall --local --harness qodercli` | 只读本机会话日志中的提问、最终答复和原始时间 |
 | 豆包 | `cap recall import chat.json --harness doubao` | 按文件结构识别豆包工作的消息页或豆包 CLI 的问答。也可单独导入一个主助手的 `trajectory.jsonl`，轨迹没有可靠日期 |
 | 百度搭子企业版 | `cap recall import events.json --harness dumate` | 一个会话的主线程消息事件。只有服务器处理时间时保留为无日期 |
 
-用 `cap recall --local --harness codex,workbuddy,qwenwork` 可以混选编程和办公客户端。豆包和百度搭子企业版通过文件导入。
+用 `cap recall --local --harness codex,workbuddy,qwenwork` 可以混选编程和办公客户端。豆包工作、豆包 CLI 和百度搭子企业版通过文件导入。豆包网页版单独用 `cap recall --harness doubao-web` 从浏览器收集。
 
 ## 本机数据库
 
@@ -25,6 +27,8 @@
 - **百度搭子个人版** 在 Windows 的 `%APPDATA%` 下查找 `qianfan-desktop-app/qianfan_desk_xdg/<分区>/data/opencode/opencode.db`。macOS 候选位置为用户目录的 `Library/Application Support` 下相同的相对路径，尚未实测。只读所选桌面分区，不扫描独立安装的 OpenCode、路由库或记忆库。
 
 已在 Wine 中登录百度搭子 Windows 1.0.105 桌面端，验证图片、文本文件和跨轮追问。提问中能与本条消息附件对应的引用显示为 `@文件名`。不读取附件文件，跳过客户端标记的开场提示和执行进度，保留最终回复。
+
+- **Qoder桌面端**目前读取macOS国际版和Windows CN版的本机数据库，要求SQLite的`user_version`为`85`。
 
 ## 导入已有文件
 
@@ -64,6 +68,8 @@ cap recall export --index -o office.hcapsule
 cap recall import office.hcapsule
 ```
 
-第一条在源设备上运行，默认打包本机编程和办公记录，以及已入库的网页、豆包和百度搭子企业版记录。`--index` 同时刷新本机索引，可省略。历史索引和历史包都未加密，请私下传输后在另一台电脑运行第二条。
+第一条在源设备上运行，默认打包本机可导出的编程和办公记录，以及已入库的网页、豆包和百度搭子企业版记录。`--index` 同时刷新本机索引，可省略。历史索引和历史包都未加密，请私下传输后在另一台电脑运行第二条。
 
 只想打包已收录的办公记录时，用 `cap recall export --harness workbuddy,doubao -o selected.hcapsule`。`doubao` 包含已有的豆包工作和 CLI 记录。只选一个桌面账号时，可指定一个产品并加 `--profile ID`。
+
+只打包Qoder时，用`cap recall export --index --harness qoder,qodercli -o qoder.hcapsule`。`qoder`和`qodercli`分别对应桌面端和CLI，本机未安装的版本自动跳过。历史包可包含本机和已导入的Qoder历史，不含经SSH采回的记录。接收端导入后可检索、可用于Recap，不会恢复为Qoder原生会话，也不能续跑。

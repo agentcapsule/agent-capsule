@@ -10,11 +10,12 @@ import {capsuleHome} from '../capsule-paths.ts';
 import {read,writeAtomic} from '../integration-files.ts';
 import {browserRoot,type WebRange} from './browser-launch.ts';
 import {browserChats} from './browser.ts';
+import {historyTitle} from './messages.ts';
 import {historyStatus} from './status.ts';
 import {importBrowserChats,upgradeBrowserHistory} from './transfer.ts';
 import {safariSite,safariWindow,runAppleScript,type RunScript,type Delay} from './safari-automation.ts';
 import {webNames,chineseUI} from './web-coverage.ts';
-import type {WebClient} from './web.ts';
+import type {SafariClient} from './clients.ts';
 
 // This store belongs to Cap. Nothing is persisted in a website's storage.
 function safariStorage(home:string):StorageLike{
@@ -29,7 +30,7 @@ function safariStorage(home:string):StorageLike{
 
 // Treat everything returned by the page as untrusted. Only canonical saved
 // routes for this site may reach a navigation or supply a conversation ID.
-function sidebarItems(site:WebClient,raw:unknown){
+function sidebarItems(site:SafariClient,raw:unknown){
   if(!Array.isArray(raw) || raw.length>2000)return [];
   const route=site==='chatgpt'?/^\/(?:g\/[\w-]+\/)?c\/([\w-]{1,128})$/:
     /^\/(?:u\/\d+\/)?(?:app|gem\/[a-f0-9]{1,64})\/([\w-]{1,128})$/;
@@ -40,12 +41,12 @@ function sidebarItems(site:WebClient,raw:unknown){
     const id=route.exec(url.slice(safariSite[site].length))?.[1];
     if(!id)return [];
     const revision=typeof row.revision==='string'?row.revision:undefined;
-    result.set(url,{url,revision,conversation:createHash('sha256').update(site+':'+id).digest('hex')});
+    result.set(url,{url,revision,title:historyTitle(row.title),conversation:createHash('sha256').update(site+':'+id).digest('hex')});
   }
   return [...result.values()];
 }
 
-function complete(data:Record<string,unknown>,site:WebClient,item:{conversation:string}){
+function complete(data:Record<string,unknown>,site:SafariClient,item:{conversation:string}){
   const coverage=data.coverage as {reason?:string}|undefined;
   if(data.format!=='capsule.browser.v1' || data.client!==site || data.conversation!==item.conversation || data.positions!==undefined ||
       (coverage?.reason!=='settled' && coverage?.reason!=='no-scroll'))return false;
@@ -57,7 +58,7 @@ type Options={
   home?:string;execute?:RunScript;delay?:Delay;now?:()=>number;
   signal?:AbortSignal;notify?:(text:string)=>void;
 };
-export async function collectSafari(sites:WebClient[],range:WebRange,options:Options={}){
+export async function collectSafari(sites:SafariClient[],range:WebRange,options:Options={}){
   const {home=capsuleHome(),execute=runAppleScript,now=Date.now,signal=new AbortController().signal,
     notify=()=>{},delay=(ms:number)=>sleep(ms,undefined,{signal})}=options;
   signal.throwIfAborted();
@@ -145,7 +146,7 @@ export async function collectSafari(sites:WebClient[],range:WebRange,options:Opt
           continue;
         }
         failures=0;
-        const selected=await filter.select(data,item);
+        const selected=await filter.select({...data,title:item.title},item);
         counts.read++;
         done.add(item.url);
         if(selected){

@@ -1,5 +1,5 @@
-import {readChat} from "./capture.js";
-import {cooldown,limitNotice} from "./limits.js";
+import {listChats, readChat} from "./capture.js";
+import {cooldown,guarded,limitNotice} from "./limits.js";
 import {controls, field, t, chosen, accessFor} from "./controls.js";
 
 const [tab] = await chrome.tabs.query({active:true, currentWindow:true});
@@ -50,7 +50,14 @@ async function launch(mode) {
 }
 
 const errors = {
-  page: t("Open a saved conversation on chatgpt.com or gemini.google.com and try again.", "请在 ChatGPT 或 Gemini 已保存的会话中重新打开扩展。"),
+  page: t("Open a saved conversation on ChatGPT, Gemini or Doubao and try again.", "请在 ChatGPT、Gemini 或豆包已保存的会话中重新打开扩展。"),
+  access: t("Check your sign-in and reload this page.", "请确认已登录并刷新当前网页。"),
+  network: t("Doubao connection failed after a retry. Check your network and try again.", "重试后仍未能读取豆包会话，请检查网络后重试。"),
+  encoding: t("Unable to decode the Doubao response.", "豆包返回的内容无法解码。"),
+  layout: t("Could not read the chat format.", "未能识别会话格式。"),
+  filtered: t("No supported visible text. Use Check this chat to see the counts.", "消息里没有可识别的可见正文。点「检查本页」可查看计数。"),
+  gap: t("Could not confirm the complete message order. Retry after reloading.", "无法确认完整的消息顺序，请刷新后重试。"),
+  limit: t("Paging stopped before the first message.", "翻页达到上限，未读到会话开头。"),
   empty: t("Wait for the chat to finish loading and try again.", "尚未读到消息，请等页面加载完后再试。"),
   size: t("This chat exceeds the preview limit. Use an account export.", "对话已超出预览上限，请使用账号导出。"),
 };
@@ -58,11 +65,11 @@ const count = n => t(n + " messages", n + " 条消息");
 const earlier = field("earlier");
 earlier.textContent = t("Retry loading earlier messages", "重新加载前文");
 field("save").textContent = t("Save chat", "保存对话");
-field("privacy").textContent = t("Text only. Some dates may be missing. The file is unencrypted.", "仅保存正文，可能没有发言日期。文件是明文，请妥善保管。");
+field("privacy").textContent = t("Unencrypted text and title when available. Some dates may be missing.", "正文和可见标题以明文保存，部分消息可能缺少日期。");
 
 function show(data) {
-  const client = data.client === "chatgpt" ? "ChatGPT" : "Gemini";
-  field("title").textContent = client + " · " + count(data.messages.length);
+  const client = current.name;
+  field("title").textContent = [client, data.title, count(data.messages.length)].filter(Boolean).join(" · ");
   const {initial, reason} = data.coverage;
   const added = data.messages.length - initial;
   const prompts = data.messages.filter(message => message.role === "user").length;
@@ -111,6 +118,9 @@ async function preview() {
       field("status").textContent = result?.error === "rateLimited" ? limitNotice(current.id,result,t) : errors[result?.error] || errors.page;
       earlier.hidden = result?.error !== "empty";
     } else {
+      const sidebar = await guarded(tab.id, listChats, [null, expected, false, null, "current"]).catch(() => null);
+      const title = sidebar?.items?.find(item => item.current)?.title;
+      if (title) result.title = title;
       show(result);
     }
     earlier.disabled = false;

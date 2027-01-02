@@ -8,9 +8,10 @@ import {runInNewContext,Script} from 'node:vm';
 import {collectSafari,safariReceipt} from '../src/history/safari.ts';
 import {safariSite,type RunScript} from '../src/history/safari-automation.ts';
 import {pageScript,pollScript} from '../src/history/safari-page.js';
+import {searchHistory} from '../src/history/search.ts';
 import {historyStatus} from '../src/history/status.ts';
 import {exportHistory,importHistory} from '../src/history/transfer.ts';
-import type {WebClient} from '../src/history/web.ts';
+import type {SafariClient} from '../src/history/clients.ts';
 
 let root:string,home:string;
 beforeEach(()=>{
@@ -21,8 +22,8 @@ afterEach(()=>rmSync(root,{recursive:true,force:true}));
 
 const start=Date.parse('2026-06-01T12:00:00.000Z');
 const recent='2026-05-01T12:00:00.000Z';
-const route=(site:WebClient,id:string)=>safariSite[site]+(site==='chatgpt'?'/c/':'/app/')+id;
-function chat(site:WebClient,id:string,dates:(string|undefined)[]=[recent]){
+const route=(site:SafariClient,id:string)=>safariSite[site]+(site==='chatgpt'?'/c/':'/app/')+id;
+function chat(site:SafariClient,id:string,dates:(string|undefined)[]=[recent]){
   return {format:'capsule.browser.v1',client:site,conversation:createHash('sha256').update(site+':'+id).digest('hex'),
     coverage:{reason:'settled'},messages:dates.map((postedAt,i)=>({role:i%2?'assistant':'user',text:'fixture-'+i,postedAt,
       ...(site==='gemini' && postedAt?{timeBasis:'activity'}:{})}))};
@@ -31,11 +32,11 @@ function chat(site:WebClient,id:string,dates:(string|undefined)[]=[recent]){
 // Mock the stdin/stdout contract of osascript, not the collector. Compile
 // every JS payload to catch broken serialization or quoting in a build.
 function mockSafari(){
-  let now=start,site:WebClient='chatgpt',next:unknown;
-  const opened:WebClient[]=[],closed:WebClient[]=[],visits:string[]=[],notices:string[]=[];
+  let now=start,site:SafariClient='chatgpt',next:unknown;
+  const opened:SafariClient[]=[],closed:SafariClient[]=[],visits:string[]=[],notices:string[]=[];
   const pages=new Map<string,unknown[]>();
-  const lists:Record<WebClient,unknown>={chatgpt:[],gemini:[]};
-  const add=(client:WebClient,id:string,responses:unknown[],revision?:string)=>{
+  const lists:Record<SafariClient,unknown>={chatgpt:[],gemini:[]};
+  const add=(client:SafariClient,id:string,responses:unknown[],revision?:string)=>{
     const url=route(client,id);
     (lists[client] as unknown[]).push({url,revision});
     pages.set(url,responses);
@@ -101,6 +102,32 @@ test('Safari clips dates, writes History, resumes and exports both sites with ex
   const progress=readdirSync(join(home,'browser')).map(name=>readFileSync(join(home,'browser',name),'utf8')).join('');
   expect(progress+JSON.stringify(again)+safariReceipt(first)+f.notices.join('')).not.toMatch(/https?:|fixture-|\/app\/|\/c\//);
   expect(existsSync(join(home,'browser','extension'))).toBe(false);
+});
+
+test('Safari collects both sidebar titles and detects a rename without saving names in checkpoints',async()=>{
+  const f=mockSafari();
+  const sites=['chatgpt','gemini'] as const;
+  for(const site of sites){
+    f.add(site,'abc',[chat(site,'abc')],site==='gemini'?(Date.parse(recent)/1000)+'.000000001':recent);
+    (f.lists[site] as {title:string}[])[0].title='Draft '+site;
+  }
+  const first=await collectSafari([...sites],'year',f.options);
+  expect(first.complete).toBe(true);
+  expect(f.visits).toHaveLength(2);
+  for(const harness of sites)expect(searchHistory([],{harness},home).items[0].title).toBe('Draft '+harness);
+  (f.lists.chatgpt as {title:string}[])[0].title='Final draft';
+  const second=await collectSafari([...sites],'year',f.options);
+  expect(f.visits).toHaveLength(3);
+  expect(second.sites[0]).toMatchObject({duplicates:1,imported:0});
+  const {file}=await exportHistory('titled.hcapsule',root,home,process.env,false,'chatgpt,gemini');
+  const other=join(root,'copy');
+  await importHistory(file,true,other);
+  for(const dir of [home,other]){
+    expect(searchHistory([],{harness:'chatgpt'},dir).items).toMatchObject([{title:'Final draft',count:1}]);
+    expect(searchHistory([],{harness:'gemini'},dir).items).toMatchObject([{title:'Draft gemini',count:1}]);
+  }
+  const progress=readdirSync(join(home,'browser')).map(name=>readFileSync(join(home,'browser',name),'utf8')).join('');
+  expect(progress+JSON.stringify([first,second])+f.notices.join('')).not.toMatch(/draft/i);
 });
 
 test('Safari stops a rate-limited site before the next chat, finishes the other site, then resumes',async()=>{

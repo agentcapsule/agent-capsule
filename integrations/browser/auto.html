@@ -2,17 +2,24 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Capsule · Collect chats</title>
+<title data-zh="Capsule · 收集聊天记录">Capsule · Collect chats</title>
 <link rel="stylesheet" href="auto.css">
 <link rel="stylesheet" href="controls.css">
 <main>
-  <header><span aria-hidden="true"></span> CAPSULE <small data-zh="本机历史">Local history</small></header>
+  <header><span aria-hidden="true"></span> CAPSULE <small></small>
+    <button id="language" type="button">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+        <circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>
+      </svg><span data-zh="English">中文</span>
+    </button>
+  </header>
   <h1 data-zh="自动收集聊天记录">Collect chats automatically</h1>
   <p class="fine" data-zh="保留此页和工作窗口，请勿最小化工作窗口。需要登录时，登录后会自动继续。">Keep this page and the collection window open, without minimizing it. Sign in if asked to resume automatically.</p>
   <button id="authorize" hidden data-zh="授予网站访问权限">Allow site access</button>
   <fieldset id="sources" disabled></fieldset>
   <section id="run" hidden aria-live="polite">
     <h2 id="state"></h2>
+    <p id="login" hidden data-zh="请在对应的工作窗口登录，登录后会自动续收。已收结果会保留，也可以随时停止。">Sign in on each site in its work window. Collection resumes automatically. You can stop at any time and keep the results so far.</p>
     <div id="existingTab" hidden>
       <small data-zh="也可使用已登录的 ChatGPT 标签页。收集时会在该页切换会话，结束后保留标签页。请只保留一个已登录的 ChatGPT 标签页。">You can also use an open ChatGPT tab. Leave one signed-in ChatGPT tab open. Collection will switch chats in that tab and leave it open.</small>
       <button id="useTab" data-zh="使用已打开的 ChatGPT 标签页">Use open ChatGPT tab</button>
@@ -26,8 +33,10 @@
     </div>
     <div id="chatgptPause"></div>
     <div id="geminiPause"></div>
+    <div id="doubao-webPause"></div>
     <p id="filtered"></p>
     <p id="receipt"></p>
+    <div id="delivery" class="fine" hidden></div>
     <div id="dates"></div>
     <div id="failures" role="status"></div>
     <small id="diagnosis"></small>
@@ -41,11 +50,11 @@
   </section>
   <details id="setup">
     <summary data-zh="终端排障与手动连接">Terminal troubleshooting and manual setup</summary>
-    <p data-zh="推荐运行 cap recall 选择来源，浏览器将自动连接。若需单独从工具栏导入，可执行下方命令。">Run cap recall to choose sources and connect automatically. For standalone toolbar imports use the command below.</p>
+    <p data-zh="运行 cap recall 选择网站，在引导页点「开始收集」。若需单独从工具栏导入，可执行下方命令。">Run cap recall, select websites and click Start collection in the browser guide. For standalone toolbar imports use the command below.</p>
     <code id="command"></code>
     <p data-zh="连接后无需配对码。运行 cap setup --browser disconnect 可断开连接。">No pairing codes after setup. Run cap setup --browser disconnect to disconnect.</p>
   </details>
-  <footer data-zh="没有可靠发言时间的消息可检索，但不计入年度统计。账户导出可补充日期。">Undated messages remain searchable but are excluded from yearly filters. Account exports can supply dates.</footer>
+  <footer data-zh="没有可靠发言时间的消息可检索，但不计入年度统计。ChatGPT 和 Gemini 的官方导出可补充日期。">Undated messages remain searchable but are excluded from yearly filters. ChatGPT and Gemini exports can supply dates.</footer>
 </main>
 <script type="module" src="auto.js"></script>
 </html>

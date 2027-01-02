@@ -1,25 +1,37 @@
 import {afterEach,beforeEach,expect,test} from 'bun:test';
-import {gunzipSync} from 'node:zlib';
+import {gunzipSync,gzipSync} from 'node:zlib';
+import {historyFrames} from '../src/history/frames.ts';
 import {importHistory} from '../src/history/transfer.ts';
 import {receiveHistory} from '../src/history/ssh.ts';
 import {spawnSync} from 'node:child_process';
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+import {existsSync,linkSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,realpathSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {basename,dirname,join} from 'node:path';
 import {DatabaseSync} from '../src/sqlite.ts';
+import {historyReaders,localReaders} from '../src/history/clients.ts';
+import {withHistory} from '../src/history/collect.ts';
 import {digest} from '../src/history/messages.ts';
 import {searchHistory} from '../src/history/search.ts';
 import {historyStatus} from '../src/history/status.ts';
+import {qoderAppDatabase} from '../src/harnesses/qoder/desktop/history.ts';
 
 let home:string,root:string;
 beforeEach(()=>{
-  root=mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'office-'));
+  root=realpathSync(mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),'office-')));
   home=join(root,'history-home');
+  mkdirSync(join(root,'AppData','Roaming'),{recursive:true});
 });
 afterEach(()=>rmSync(root,{recursive:true,force:true}));
-function run(...args:string[]){
-  return spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,[join(import.meta.dir,'../lib/cli.js'),...args,'--json'],
-    {cwd:root,encoding:'utf8',env:{HOME:root,USERPROFILE:root,CAPSULE_HOME:home,PATH:''}});
+function runCli(args:string[],nodeArgs:string[]=[]){
+  return spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,[...nodeArgs,join(import.meta.dir,'../lib/cli.js'),...args,'--json'],
+    {cwd:root,encoding:'utf8',env:{HOME:root,USERPROFILE:root,APPDATA:join(root,'AppData','Roaming'),CAPSULE_HOME:home,PATH:''}});
+}
+function run(...args:string[]){return runCli(args);}
+function runWithFileFault(args:string[],source:string){
+  const hook=join(root,'history-fault.cjs');
+  writeFileSync(hook,"const fs=require('node:fs');\n"+source+"\nrequire('node:module').syncBuiltinESMExports();\n");
+  return runCli(args,['--require',hook]);
 }
 function cli(...args:string[]){
   const r=run(...args);
@@ -35,6 +47,935 @@ function sql(file:string,statement:string){
 }
 const find=(term:string,opts={})=>searchHistory(term?[term]:[],opts,home).items;
 const scan=(client:string,...rest:string[])=>cli('recall','--local','--harness',client,...rest);
+
+const qoderId=(n:number)=>'e4000000-bbbb-4ccc-8ddd-'+String(n).padStart(12,'0');
+const qoderAskedAt='2026-06-03T04:05:06.100Z',qoderAnsweredAt='2026-06-03T04:05:09.200Z';
+function qoderCli(dir:string,version:string,marker:string,source=root){
+  const project=join(source,dir,'projects','example');
+  mkdirSync(project,{recursive:true});
+  const sessionId=qoderId(1),user='user:'+qoderId(2),file=join(project,sessionId+'.jsonl');
+  const native={sessionId,version,entrypoint:'cli',isSidechain:false,cwd:'/private/fixture-project'};
+  write(file,[{type:'runtime-config',sessionId},
+    {...native,type:'user',uuid:user,parentUuid:null,timestamp:qoderAskedAt,
+      humanInput:{text:marker,mode:'prompt'},origin:{kind:'human'},message:{role:'user',content:[{type:'text',text:'HIDDEN host text'}]}},
+    {...native,type:'assistant',uuid:qoderId(3),parentUuid:user,timestamp:qoderAnsweredAt,
+      message:{role:'assistant',stop_reason:null,content:[{type:'thinking',thinking:'HIDDEN reasoning'}]}},
+    {...native,type:'assistant',uuid:qoderId(4),parentUuid:qoderId(3),timestamp:qoderAnsweredAt,
+      message:{role:'assistant',stop_reason:'end_turn',content:[{type:'text',text:'reply '+marker}]}},
+    {...native,type:'user',uuid:qoderId(5),parentUuid:qoderId(4),timestamp:qoderAnsweredAt,
+      message:{role:'user',content:'<command-message>HIDDEN quit</command-message>'}},
+    {type:'active-leaf',sessionId,leafUuid:qoderId(5),explicit:false},
+  ]);
+  return file;
+}
+
+function qoderSnapshot(receipt:{directory:string}){
+  const {directory}=receipt;
+  const manifest=JSON.parse(readFileSync(join(directory,'manifest.json'),'utf8'));
+  const streams=new Map<string,any[]>(manifest.sessions.map((entry:{harness:string,path:string})=>[
+    entry.harness,readFileSync(join(directory,entry.path),'utf8').trimEnd().split('\n').map(row=>JSON.parse(row)),
+  ]));
+  return {manifest,streams};
+}
+
+test('qodercli follows the common Recall and export selection without native registration',async()=>{
+  expect(run('recall','--help').stdout).not.toContain('--local --harness qoder,qodercli');
+  const intl=qoderCli('.qoder','1.2.5','intl marker');
+  expect(qoderSnapshot(cli('recall','--harness','qodercli')).manifest).toMatchObject({complete:1,failures:[],selected:['qoder-cli']});
+  const indexed=join(root,'indexed-cli.hcapsule'),offline=join(root,'offline');
+  expect(cli('recall','export','--harness','qodercli','-o',indexed)).toMatchObject({sessions:1,messages:2});
+  expect(await importHistory(indexed,false,offline)).toMatchObject({imported:1});
+  const [hit]=searchHistory(['intl marker'],{harness:'qoder-cli',role:'user'},offline).items;
+  expect(hit).toMatchObject({text:'intl marker',time:qoderAskedAt});
+  expect(readFileSync(join(offline,'history',hit.path),'utf8').trimEnd().split('\n').map(line=>JSON.parse(line))).toMatchObject([
+    {role:'user',text:'intl marker',time:qoderAskedAt},
+    {role:'assistant',text:'reply intl marker',time:qoderAnsweredAt},
+  ]);
+  const cn=qoderCli('.qoder-cn','1.2.7','cn marker');
+  const before=[readFileSync(intl),readFileSync(cn)];
+  buddy();
+  for(const flags of [[],['--local'],['--harness','all']]){
+    const {manifest,streams}=qoderSnapshot(cli('recall',...flags));
+    expect(manifest.selected).toBeUndefined();
+    expect([...streams.keys()].filter(name=>name.startsWith('qoder'))).toEqual(['qoder-cli','qoder-cn-cli']);
+  }
+  for(const args of [['recall','import',intl,'--harness','qodercli'],['sessions','--harness','qodercli']])
+    expect(run(...args).status).not.toBe(0);
+  const portable=join(root,'all-history.hcapsule'),receiver=join(root,'receiver');
+  expect(cli('recall','export','--harness','all','-o',portable)).toMatchObject({sessions:4});
+  expect(await importHistory(portable,false,receiver)).toMatchObject({imported:4});
+  expect(await importHistory(portable,false,receiver)).toMatchObject({imported:0,duplicates:4});
+  expect(searchHistory(['intl marker'],{harness:'qoder-cli',role:'assistant'},receiver).items)
+    .toMatchObject([{text:'reply intl marker',time:qoderAnsweredAt}]);
+  expect(searchHistory(['cn marker'],{harness:'qoder-cn-cli',role:'assistant'},receiver).items)
+    .toMatchObject([{text:'reply cn marker',time:qoderAnsweredAt}]);
+  const {manifest,streams}=qoderSnapshot(scan('qodercli'));
+  expect(manifest).toMatchObject({complete:2,partial:0,selected:['qoder-cli','qoder-cn-cli']});
+  expect(manifest.sessions[0].id).not.toBe(manifest.sessions[1].id);
+  for(const [harness,marker] of [['qoder-cli','intl marker'],['qoder-cn-cli','cn marker']]){
+    expect(streams.get(harness)).toMatchObject([
+      {role:'user',text:marker,time:qoderAskedAt},
+      {role:'assistant',text:'reply '+marker,time:qoderAnsweredAt},
+    ]);
+  }
+  expect(JSON.stringify([manifest,[...streams]])).not.toMatch(/HIDDEN|\/private\/|e4000000-bbbb/);
+  expect([readFileSync(intl),readFileSync(cn)]).toEqual(before);
+  const cnRows=before[1].toString('utf8').split('\n').map(line=>JSON.parse(line));
+  write(cn,cnRows.map(row=>row.entrypoint===undefined?row:{...row,entrypoint:'sdk'}));
+  const fresh=qoderSnapshot(scan('qodercli'));
+  expect(fresh.manifest.status).toBe('partial');
+  expect(fresh.manifest.failures).toMatchObject([{harness:'qoder-cn-cli',reason:'unreadable-session'}]);
+  expect([...fresh.streams.keys()]).toEqual(['qoder-cli']);
+  writeFileSync(cn,before[1]);
+  writeFileSync(intl,before[0].toString('utf8')+'\n'+JSON.stringify({type:'active-leaf',sessionId:qoderId(1),leafUuid:'user:'+qoderId(2),explicit:true}));
+  expect([...qoderSnapshot(scan('qodercli')).streams.keys()]).toEqual(['qoder-cn-cli']);
+});
+
+test('Qoder archives round-trip imported second-based timestamps',async()=>{
+  const input=join(root,'qoder-seconds.hcapsule'),seconds=Math.floor(Date.parse(qoderAskedAt)/1000);
+  const text='Synthetic imported question',harness='qoder-cli',time=new Date(seconds*1000).toISOString();
+  writeFileSync(input,gzipSync(Buffer.concat([...historyFrames([{
+    harness,id:digest('session'),profile:digest('account'),gaps:[],
+    messages:[{id:digest('message'),role:'user',time:seconds,text}],
+  }],digest('source device'))])));
+  expect(await importHistory(input,false,home)).toMatchObject({imported:1});
+  expect(find(text,{harness})).toMatchObject([{time}]);
+  for(const [name,flags] of [['default',[]],['all',['--harness','all']],['selected',['--harness','qodercli']]] as const){
+    const archive=join(root,name+'.hcapsule'),receiver=join(root,name+'-receiver');
+    expect(cli('recall','export',...flags,'-o',archive)).toMatchObject({sessions:1,messages:1});
+    expect(await importHistory(archive,false,receiver)).toMatchObject({imported:1});
+    const [hit]=searchHistory([text],{harness},receiver).items;
+    expect(hit).toMatchObject({text,time});
+    expect(JSON.parse(readFileSync(join(receiver,'history',hit.path),'utf8')).time).toBe(seconds);
+  }
+});
+
+for(const fault of [false,true])test(fault?'rollback attempts remaining files and preserves the original export error':
+  'a failed indexed export leaves the previous history files matching their index',async()=>{
+  const pi=join(root,'.pi','agent','sessions','--example--');
+  mkdirSync(pi,{recursive:true});
+  const ids=['one','two'];
+  const record=(id:string,text:string)=>write(join(pi,id+'.jsonl'),[{type:'session',version:3,id,cwd:root},
+    {type:'message',id:'a',message:{role:'user',content:text+' '+id}}]);
+  for(const id of ids)record(id,'previous Pi fixture');
+  scan(localReaders.join(','));
+  const previous=find('previous Pi fixture').map(item=>{
+    const path=join(home,'history',item.path);
+    return {path,text:item.text,bytes:readFileSync(path)};
+  });
+  expect(previous).toHaveLength(2);
+  const profile=digest('qoder-cli',join(root,'.qoder')),input=join(root,'peer-version.hcapsule');
+  writeFileSync(input,gzipSync(Buffer.concat([...historyFrames([{
+    harness:'qoder-cli',id:digest(profile,qoderId(1)),profile,gaps:[],
+    messages:[{id:digest('imported message'),role:'user',time:qoderAskedAt,text:'imported version'}],
+  }],digest('source device'))])));
+  expect(await importHistory(input,false,home)).toMatchObject({imported:1});
+  qoderCli('.qoder','1.2.5','local version');
+  for(const id of ids)record(id,'updated Pi fixture');
+  const archive=join(root,'conflict.hcapsule'),args=['recall','export','--index','-o',archive];
+  const marker=join(root,'failed-restore.json');
+  const result=fault?runWithFileFault(args,`
+    const rename=fs.renameSync;
+    let failed=false;
+    fs.renameSync=(from,to)=>{
+      if(!failed && from.endsWith('.prev')){
+        failed=true;
+        fs.writeFileSync(${JSON.stringify(marker)},JSON.stringify({from,to}));
+        throw new Error('Injected restore failure');
+      }
+      rename(from,to);
+    };
+  `):runCli(args);
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain('Multiple versions of one office session');
+  expect(existsSync(archive)).toBe(false);
+  if(fault){
+    expect(result.stderr).toContain('Could not restore 1 history file');
+    const {from,to}=JSON.parse(readFileSync(marker,'utf8'));
+    expect(previous.some(entry=>entry.path===to)).toBeTrue();
+    expect(result.stderr).toContain(JSON.stringify(to+' (backup: '+from+')').slice(1,-1));
+    expect(result.stderr).toContain('Save any listed .prev backups first');
+    expect(result.stderr).toContain('cap recall --local for local history');
+    for(const item of previous)expect(readFileSync(item.path===to?from:item.path)).toEqual(item.bytes);
+  }else{
+    expect(find('updated Pi fixture')).toEqual([]);
+    expect(find('previous Pi fixture').map(row=>row.text).sort()).toEqual(previous.map(row=>row.text).sort());
+  }
+});
+
+for(const fault of [undefined,'backup','rename'] as const)test(fault?`a failed ${fault} keeps the published history file`:
+  'a changed session remains readable until its replacement is ready',()=>{
+  qoderCli('.qoder','1.2.5','previous Qoder version');
+  const receipt=scan('qodercli');
+  const path=join(receipt.directory,qoderSnapshot(receipt).manifest.sessions[0].path);
+  const previous=readFileSync(path,'utf8'),marker=join(root,'checked-replacement');
+  qoderCli('.qoder','1.2.5','updated Qoder version');
+  const result=runWithFileFault(['recall','--local','--harness','qodercli'],`
+    const assert=require('node:assert/strict');
+    const {dirname,join}=require('node:path');
+    const target=${JSON.stringify(path)},previous=${JSON.stringify(previous)},marker=${JSON.stringify(marker)};
+    const fault=${JSON.stringify(fault??'')};
+    const open=fs.openSync,write=fs.writeFileSync,rename=fs.renameSync;
+    let backupFd;
+    fs.openSync=(path,flags,...args)=>{
+      const fd=open(path,flags,...args);
+      if(flags==='wx' && String(path).endsWith('.prev'))backupFd=fd;
+      return fd;
+    };
+    fs.writeFileSync=(file,body,...args)=>{
+      if(fault==='backup' && typeof file==='number' && file===backupFd){
+        assert.equal(fs.readFileSync(target,'utf8'),previous);
+        write(file,body.subarray(0,1),...args);
+        write(marker,'backup');
+        throw new Error('Injected backup failure');
+      }
+      write(file,body,...args);
+    };
+    fs.renameSync=(from,to)=>{
+      if(to===target && from.endsWith('.tmp')){
+        assert.equal(fs.readFileSync(target,'utf8'),previous);
+        const backups=fs.readdirSync(dirname(target)).filter(name=>name.endsWith('.prev'));
+        assert.equal(backups.length,1);
+        const backup=join(dirname(target),backups[0]),state=fs.statSync(backup);
+        assert.equal(fs.statSync(target).nlink,1);
+        assert.equal(state.nlink,1);
+        if(process.platform!=='win32')assert.equal(state.mode&0o777,0o600);
+        assert.equal(fs.readFileSync(backup,'utf8'),previous);
+        write(marker,'rename');
+        if(fault==='rename')throw new Error('Injected rename failure');
+      }
+      rename(from,to);
+    };
+  `);
+  if(fault){
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(`Injected ${fault} failure`);
+    expect(readFileSync(path,'utf8')).toBe(previous);
+  }else expect(result.status,result.stderr).toBe(0);
+  expect(readFileSync(marker,'utf8')).toBe(fault??'rename');
+  expect(readdirSync(dirname(path))).toEqual([basename(path)]);
+  expect(find(fault?'previous Qoder version':'updated Qoder version',{role:'user'})).toHaveLength(1);
+});
+
+for(const committed of [false,true])test(`Recall reconciles backups left by a worker stopped ${committed?'after':'before'} commit`,()=>{
+  qoderCli('.qoder','1.2.5','previous Qoder version');
+  const receipt=scan('qodercli');
+  const path=join(receipt.directory,qoderSnapshot(receipt).manifest.sessions[0].path);
+  const previous=readFileSync(path),hook=join(root,'pause-recall-worker.cjs');
+  const stopAt=committed?join(receipt.directory,'manifest.json'):path;
+  writeFileSync(hook,`
+    const fs=require('node:fs'),rename=fs.renameSync;
+    const {parentPort}=require('node:worker_threads');
+    fs.renameSync=(from,to)=>{
+      rename(from,to);
+      if(to===${JSON.stringify(stopAt)} && from.endsWith('.tmp')){
+        parentPort.postMessage({paused:true});
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5000);
+      }
+    };
+    require('node:module').syncBuiltinESMExports();
+  `);
+  qoderCli('.qoder','1.2.5','updated Qoder version');
+  const worker=join(import.meta.dir,'../lib/recall-worker.js');
+  const stopped=spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,['--input-type=module','-e',`
+    import {pathToFileURL} from 'node:url';
+    import {Worker} from 'node:worker_threads';
+    const worker=new Worker(pathToFileURL(${JSON.stringify(worker)}),{
+      execArgv:['--require',${JSON.stringify(hook)}],
+      workerData:{selection:[],filter:[],office:{clients:['qoder-cli'],ifInstalled:['qoder-cli']}},
+    });
+    let timer;
+    try{
+      await new Promise((resolve,reject)=>{
+        timer=setTimeout(()=>reject(new Error('Recall never reached the stop point')),6000);
+        worker.once('error',reject);
+        worker.once('exit',code=>reject(new Error('Recall exited before it was stopped: '+code)));
+        worker.on('message',message=>{if(message.paused)resolve();});
+      });
+    }finally{clearTimeout(timer);await worker.terminate();}
+  `],{cwd:root,encoding:'utf8',timeout:18000,
+    env:{HOME:root,USERPROFILE:root,APPDATA:join(root,'AppData','Roaming'),CAPSULE_HOME:home,PATH:''}});
+  expect(stopped.status,stopped.stderr||String(stopped.error??'')).toBe(0);
+  const backups=()=>readdirSync(dirname(path)).filter(name=>name.endsWith('.prev'));
+  expect(backups()).toHaveLength(1);
+  expect(readFileSync(join(dirname(path),backups()[0]))).toEqual(previous);
+  const updated=readFileSync(path); expect(updated).not.toEqual(previous);
+  writeFileSync(path+'.'+randomUUID()+'.prev','unverified copy');
+  const linked=path+'.'+randomUUID()+'.prev',other=join(root,'other');
+  writeFileSync(other,'not a backup');linkSync(other,linked);
+  // A scan that does not reread Qoder must still reconcile the interrupted write.
+  expect(scan('pi')).toMatchObject({status:'complete',complete:0});
+  expect(readFileSync(path)).toEqual(committed?updated:previous);
+  expect(backups()).toEqual([basename(linked)]);
+  expect(readFileSync(linked,'utf8')).toBe('not a backup');
+  expect(find(committed?'updated Qoder version':'previous Qoder version',{role:'user'})).toHaveLength(1);
+},25000);
+
+test('Recall leaves unverified backups and their transcripts untouched',()=>{
+  qoderCli('.qoder','1.2.5','previous Qoder version');
+  const receipt=scan('qodercli');
+  const path=join(receipt.directory,qoderSnapshot(receipt).manifest.sessions[0].path);
+  const suffix='.'+randomUUID()+'.prev';
+  const unindexed=join(dirname(path),'0'.repeat(64)+'.jsonl');
+  writeFileSync(path,'published pathname has unverified bytes');
+  writeFileSync(path+suffix,'no matching previous version');
+  writeFileSync(unindexed,'no index entry');
+  writeFileSync(unindexed+suffix,'unverified unindexed backup');
+  expect(scan('pi')).toMatchObject({status:'complete',complete:0});
+  expect(readFileSync(path,'utf8')).toBe('published pathname has unverified bytes');
+  expect(readFileSync(path+suffix,'utf8')).toBe('no matching previous version');
+  expect(readFileSync(unindexed,'utf8')).toBe('no index entry');
+  expect(readFileSync(unindexed+suffix,'utf8')).toBe('unverified unindexed backup');
+});
+
+test('a backup cleanup failure keeps the committed archive and index',async()=>{
+  qoderCli('.qoder','1.2.5','previous Qoder version');
+  scan('qodercli');
+  qoderCli('.qoder','1.2.5','updated Qoder version');
+  const archive=join(root,'committed.hcapsule');
+  const result=runWithFileFault(['recall','export','--index','--harness','qodercli','-o',archive],`
+    const unlink=fs.unlinkSync;
+    fs.unlinkSync=path=>{
+      if(path.endsWith('.prev'))throw new Error('Injected backup cleanup failure');
+      unlink(path);
+    };
+  `);
+  expect(result.status,result.stderr).toBe(0);
+  expect(result.stderr).toContain('Could not remove 1 history backup file');
+  expect(JSON.parse(result.stdout)).toMatchObject({sessions:1,messages:2});
+  expect(find('updated Qoder version',{role:'user'})).toMatchObject([{text:'updated Qoder version'}]);
+  expect(await importHistory(archive,false,join(root,'receiver'))).toMatchObject({imported:1,messages:2});
+});
+
+test('failed history writes settle their files before releasing the writer lock',async()=>{
+  const original=new Error('Failed write');
+  let settled=false;
+  await expect(withHistory(home,async()=>{throw original;},failure=>{
+    expect(failure).toBe(original);
+    const other=new DatabaseSync(join(home,'history','.capsule-history'));
+    try{expect(()=>other.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE')).toThrow(/locked|busy/i);}
+    finally{other.close();}
+    settled=true;
+  })).rejects.toThrow('Failed write');
+  expect(settled).toBeTrue();
+  await expect(withHistory(home,async()=>true)).resolves.toBeTrue();
+});
+
+test('a collection whose receipt cannot be written keeps the published index and its files',()=>{
+  qoderCli('.qoder','1.2.5','previous Qoder version');
+  scan('qodercli');
+  qoderCli('.qoder','1.2.5','updated Qoder version');
+  const manifest=join(home,'history','manifest.json');
+  rmSync(manifest);mkdirSync(manifest);
+  expect(()=>scan('qodercli')).toThrow();
+  expect(find('updated Qoder version',{role:'user'})).toMatchObject([{text:'updated Qoder version'}]);
+  expect(find('previous Qoder version',{role:'user'})).toEqual([]);
+  expect(run('history','updated Qoder version').status).toBe(0);
+});
+
+test.skipIf(process.platform==='win32')('export refuses an empty HOME instead of dropping desktop clients silently',()=>{
+  qoderCli('.qoder','1.2.5','intl marker');
+  const archive=join(root,'empty-home.hcapsule');
+  const failed=spawnSync(process.env.CAPSULE_NODE24??Bun.which('node')!,[join(import.meta.dir,'../lib/cli.js'),
+    'recall','export','--index','-o',archive,'--json'],
+    {cwd:root,encoding:'utf8',env:{HOME:'',USERPROFILE:root,APPDATA:join(root,'AppData','Roaming'),CAPSULE_HOME:home,PATH:''}});
+  expect(failed.status).not.toBe(0);
+  expect(failed.stderr).toContain('Set HOME to an absolute path');
+  expect(existsSync(archive)).toBe(false);
+});
+
+test('Qoder refresh isolates unreadable sources and prunes confirmed absences',()=>{
+  const file=qoderCli('.qoder','1.2.7','previous Qoder'),rows=readFileSync(file,'utf8').split('\n').map(line=>JSON.parse(line));
+  const projects=join(root,'.qoder','projects'),pi=join(root,'.pi','agent','sessions','--example--');
+  mkdirSync(pi,{recursive:true});
+  function record(name:string,text:string){
+    const path=join(pi,name+'.jsonl');
+    write(path,[{type:'session',version:3,id:name,cwd:root},
+      {type:'message',id:'a',message:{role:'user',content:text}}]);
+    return path;
+  }
+  const full=()=>scan(localReaders.join(','));
+  const old=record('old','first Pi fixture');
+  full();
+  expect(find('previous Qoder')).not.toEqual([]);
+  expect(find('first Pi fixture')).not.toEqual([]);
+
+  rmSync(old);
+  const second=record('second','second Pi fixture');
+  write(file,[rows[0],{...rows[4],parentUuid:null},rows[5]]);
+  expect(full()).toMatchObject({status:'complete',sources:[{issues:{}}]});
+  expect(find('first Pi fixture')).toEqual([]);
+  expect(find('previous Qoder')).toEqual([]);
+
+  write(file,rows);
+  scan('qodercli');
+  rmSync(second);
+  record('third','third Pi fixture');
+  renameSync(projects,join(root,'.qoder','offline'));
+  writeFileSync(projects,'not a directory');
+  expect(full()).toMatchObject({status:'partial',sources:[{issues:{'unreadable-source':1}}]});
+  expect(find('second Pi fixture')).toEqual([]);
+  expect(find('previous Qoder')).not.toEqual([]);
+
+  rmSync(projects);
+  expect(full()).toMatchObject({status:'complete',sources:[{issues:{}}]});
+  expect(find('previous Qoder')).toEqual([]);
+  expect(find('third Pi fixture')).not.toEqual([]);
+});
+
+for(const installed of [false,true])test(`indexed export refreshes Qoder when ${installed?'present':'absent'}`,async()=>{
+  const project=join(root,'.pi','agent','sessions','--example--');
+  mkdirSync(project,{recursive:true});
+  write(join(project,'pi.jsonl'),[{type:'session',version:3,id:'pi',cwd:root},
+    {type:'message',id:'a',message:{role:'user',content:'portable Pi'}}]);
+  if(installed)qoderCli('.qoder','1.2.7','Qoder before export');
+  scan(localReaders.join(','));
+  expect(historyStatus(home)).toMatchObject({status:'current',needsRecall:false});
+  if(installed)qoderCli('.qoder','1.2.7','Qoder after export');
+  const archive=join(root,'fixture.hcapsule'),receiver=join(root,'receiver');
+  const sessions=installed?2:1;
+  expect(cli('recall','export','--index','-o',archive)).toMatchObject({sessions,history:{status:'complete'}});
+  expect(historyStatus(home)).toMatchObject({status:'current',needsRecall:false});
+  expect(find('Qoder before export')).toEqual([]);
+  expect(await importHistory(archive,false,receiver)).toMatchObject({imported:sessions});
+  const lookup={harness:'qoder-cli',role:'user'} as const;
+  expect(searchHistory(['Qoder after export'],lookup,receiver).items).toHaveLength(installed?1:0);
+  if(installed){
+    expect(find('Qoder after export',lookup)).toMatchObject([{time:qoderAskedAt}]);
+    const projects=join(root,'.qoder','projects');
+    renameSync(projects,join(root,'.qoder','offline'));
+    writeFileSync(projects,'not a directory');
+    expect(cli('recall','export','--index','-o',join(root,'unavailable.hcapsule'))).toMatchObject({
+      sessions:1,skipped:1,history:{status:'partial',sources:[{issues:{'unreadable-source':1}}]},
+    });
+    expect(find('Qoder after export',lookup)).toMatchObject([{retained:true}]);
+    rmSync(projects);
+    cli('recall','export','--index','-o',join(root,'after-removal.hcapsule'));
+    expect(historyStatus(home)).toMatchObject({status:'current',needsRecall:false});
+    expect(find('',{harness:'qoder-cli'})).toEqual([]);
+  }
+});
+
+test('switching the Qoder CLI configuration root keeps other roots indexed and retires a removed root',()=>{
+  const custom=join(root,'custom'),node=process.env.CAPSULE_NODE24??Bun.which('node')!;
+  const ok=(config:string|undefined,...args:string[])=>{
+    const r=spawnSync(node,[join(import.meta.dir,'../lib/cli.js'),...args,'--json'],{cwd:root,encoding:'utf8',
+      env:{HOME:root,USERPROFILE:root,APPDATA:join(root,'AppData','Roaming'),CAPSULE_HOME:home,PATH:'',
+        ...(config===undefined?{}:{QODER_CONFIG_DIR:config})}});
+    expect(r.status,r.stderr).toBe(0);
+    return JSON.parse(r.stdout);
+  };
+  const pi=join(root,'.pi','agent','sessions','--example--');
+  mkdirSync(pi,{recursive:true});
+  write(join(pi,'old.jsonl'),[{type:'session',version:3,id:'old',cwd:root},{type:'message',id:'a',message:{role:'user',content:'Pi fixture'}}]);
+  qoderCli('.qoder','1.2.5','custom root session',custom);
+  ok(join(custom,'.qoder'),'recall','--local','--harness','qodercli');
+  expect(find('custom root session',{role:'user'})).toHaveLength(1);
+  // The default root was checked and found absent; the custom root was not checked.
+  ok(undefined,'recall','--local','--harness','qodercli');
+  expect(find('custom root session',{role:'user'})).toHaveLength(1);
+  ok(undefined,'recall','export','--index','-o',join(root,'default-root.hcapsule'));
+  expect(find('custom root session',{role:'user'})).toHaveLength(1);
+  qoderCli('.qoder','1.2.5','default root session');
+  ok(undefined,'recall','--local','--harness','qodercli');
+  expect(find('root session',{role:'user'})).toHaveLength(2);
+  // Removing a scanned root retires its own entries only.
+  rmSync(custom,{recursive:true});
+  ok(join(custom,'.qoder'),'recall','--local','--harness','qodercli');
+  expect(find('custom root session',{role:'user'})).toEqual([]);
+  expect(find('default root session',{role:'user'})).toHaveLength(1);
+});
+
+test('an indexed export without Qoder leaves the history scoped',()=>{
+  const pi=join(root,'.pi','agent','sessions','--example--');
+  mkdirSync(pi,{recursive:true});
+  write(join(pi,'old.jsonl'),[{type:'session',version:3,id:'old',cwd:root},{type:'message',id:'a',message:{role:'user',content:'Pi fixture'}}]);
+  const others=localReaders.filter(reader=>reader!=='qoder' && reader!=='qodercli').join(',');
+  const archive=join(root,'others.hcapsule');
+  expect(cli('recall','export','--index','--harness',others,'-o',archive)).toMatchObject({sessions:1});
+  expect(historyStatus(home)).toMatchObject({status:'scoped',needsRecall:true});
+  cli('recall','export','--index','--harness',others+',qoder,qodercli','-o',join(root,'with-qoder.hcapsule'));
+  expect(historyStatus(home)).toMatchObject({status:'current',needsRecall:false});
+});
+
+test('Qoder CLI preserves path-prefixed prompts and excludes command records',()=>{
+  const file=qoderCli('.qoder','1.2.7','fixture prompt');
+  const rows=readFileSync(file,'utf8').split('\n').map(line=>JSON.parse(line));
+  const prompt='/tmp/example fails to build; diagnose it',user='user:'+qoderId(6);
+  write(file,[...rows,
+    {...rows[1],uuid:user,parentUuid:qoderId(5),humanInput:{mode:'prompt',text:prompt}},
+    {...rows[3],uuid:qoderId(7),parentUuid:user,
+      message:{role:'assistant',stop_reason:'end_turn',content:[{type:'text',text:'fixture path reply'}]}},
+  ]);
+  const {manifest,streams}=qoderSnapshot(scan('qodercli'));
+  expect(manifest).toMatchObject({complete:1,partial:0,sessions:[{gaps:[]}]});
+  expect(streams.get('qoder-cli')?.map(({role,text})=>[role,text])).toEqual([
+    ['user','fixture prompt'],['assistant','reply fixture prompt'],['user',prompt],['assistant','fixture path reply'],
+  ]);
+});
+
+test('Qoder CLI preserves supported epoch strings in annual history',()=>{
+  const file=qoderCli('.qoder','1.2.7','fixture prompt');
+  const rows=readFileSync(file,'utf8').split('\n').map(line=>JSON.parse(line));
+  const seconds=Math.floor(Date.parse(qoderAskedAt)/1000),milliseconds=Date.parse(qoderAnsweredAt);
+  rows[1].timestamp=String(seconds);
+  rows[3].timestamp=String(milliseconds);
+  write(file,rows);
+  const {manifest,streams}=qoderSnapshot(scan('qodercli'));
+  expect(manifest).toMatchObject({complete:1,partial:0,sessions:[{gaps:[]}]});
+  expect(streams.get('qoder-cli')?.map(row=>row.time)).toEqual([seconds*1000,milliseconds]);
+  expect(cli('history','--status','--year','2026').annual.clients['qoder-cli']).toEqual({sessions:1,messages:2,user:1,assistant:1});
+
+  rows[1].timestamp='invalid timestamp';
+  write(file,rows);
+  const partial=qoderSnapshot(scan('qodercli'));
+  expect(partial.manifest).toMatchObject({complete:0,partial:1,sessions:[{gaps:['incomplete-log']}]});
+  expect(partial.streams.get('qoder-cli')?.map(row=>row.time)).toEqual([null,milliseconds]);
+});
+
+test('Qoder-inclusive local scans keep the selected scope when it matches the default count',()=>{
+  qoderCli('.qoder','1.2.7','intl marker');
+  qoderCli('.qoder-cn','1.2.7','cn marker');
+  legacy();
+  const {manifest}=qoderSnapshot(scan([...historyReaders,'workbuddy','qodercli'].join(',')));
+  expect(manifest.selected).toEqual([...historyReaders,'workbuddy','qoder-cli','qoder-cn-cli']);
+  expect(manifest.sessions.map((session:{harness:string})=>session.harness)).toEqual(['qoder-cli','qoder-cn-cli']);
+  expect(cli('history','--status')).toMatchObject({status:'scoped',needsRecall:true});
+
+  const full=qoderSnapshot(cli('recall','--local')).manifest;
+  expect(full.selected).toBeUndefined();
+  expect(full.sessions.map((session:{harness:string})=>session.harness)).toEqual(['qwenwork','qoder-cli','qoder-cn-cli']);
+  expect(cli('history','--status')).toMatchObject({status:'current',needsRecall:false});
+});
+
+test('Qoder CLI follows one chain across a version upgrade',()=>{
+  const file=qoderCli('.qoder','1.1.69','before upgrade');
+  const rows=readFileSync(file,'utf8').split('\n').map(line=>JSON.parse(line));
+  const sessionId=qoderId(1),user='user:'+qoderId(6);
+  const native={sessionId,version:'1.2.7',entrypoint:'cli',isSidechain:false};
+  const asked='2026-07-02T08:00:10.012Z',answered='2026-07-02T08:00:11.345Z';
+  write(file,[{type:'active-leaf',sessionId,leafUuid:null,explicit:false},...rows,
+    {...native,type:'user',uuid:user,parentUuid:qoderId(5),timestamp:asked,
+      humanInput:{text:'after upgrade',mode:'prompt'},origin:{kind:'human'},message:{role:'user',content:'HIDDEN injected context'}},
+    {...native,type:'user',uuid:qoderId(7),parentUuid:user,timestamp:answered,
+      message:{role:'user',content:[{type:'tool_result',content:'HIDDEN tool payload'}]}},
+    {...native,type:'assistant',uuid:qoderId(8),parentUuid:qoderId(7),timestamp:answered,
+      message:{role:'assistant',stop_reason:'end_turn',content:[{type:'text',text:'reply after upgrade'}]}},
+    {type:'active-leaf',sessionId,leafUuid:qoderId(8),explicit:false},
+  ]);
+  const before=readFileSync(file);
+  const {manifest,streams}=qoderSnapshot(scan('qodercli'));
+  expect(manifest).toMatchObject({complete:1,partial:0,failures:[]});
+  expect(streams.get('qoder-cli')).toMatchObject([
+    {role:'user',text:'before upgrade',time:qoderAskedAt},
+    {role:'assistant',text:'reply before upgrade',time:qoderAnsweredAt},
+    {role:'user',text:'after upgrade',time:asked},
+    {role:'assistant',text:'reply after upgrade',time:answered},
+  ]);
+  expect(readFileSync(file)).toEqual(before);
+});
+
+test('Qoder CLI follows a confirmed branch without counting siblings or retry notices',()=>{
+  const file=qoderCli('.qoder','1.2.7','base prompt');
+  const rows=readFileSync(file,'utf8').split('\n').map(line=>JSON.parse(line));
+  const sessionId=qoderId(1),native={sessionId,entrypoint:'cli',isSidechain:false};
+  const older='user:'+qoderId(6),current='user:'+qoderId(8);
+  const asked='2026-08-02T08:10:00.100Z',answered='2026-08-02T08:10:02.200Z';
+  const fork=[...rows,
+    {...native,type:'user',uuid:older,parentUuid:qoderId(5),timestamp:qoderAskedAt,
+      humanInput:{mode:'prompt',text:'previous branch prompt'},origin:{kind:'human'},message:{role:'user'}},
+    {...native,type:'assistant',uuid:qoderId(7),parentUuid:older,timestamp:qoderAnsweredAt,
+      message:{role:'assistant',stop_reason:'end_turn',content:[{type:'text',text:'previous branch reply'}]}},
+    {type:'active-leaf',sessionId,leafUuid:qoderId(7),explicit:false},
+    {...native,type:'user',uuid:current,parentUuid:qoderId(4),timestamp:asked,
+      humanInput:{mode:'prompt',text:'current prompt'},origin:{kind:'human'},message:{role:'user'}},
+    {...native,type:'system',subtype:'api_retry',uuid:qoderId(9),parentUuid:current,timestamp:asked,
+      content:'HIDDEN retry notice'},
+    {...native,type:'assistant',uuid:qoderId(10),parentUuid:qoderId(9),timestamp:answered,
+      message:{role:'assistant',stop_reason:'end_turn',content:[{type:'text',text:'current reply'}]}},
+  ];
+  const leaf={type:'active-leaf',sessionId,leafUuid:qoderId(10),explicit:false};
+  const base=[{role:'user',text:'base prompt',time:qoderAskedAt},
+    {role:'assistant',text:'reply base prompt',time:qoderAnsweredAt}];
+  write(file,[...fork,leaf]);
+  const confirmed=qoderSnapshot(scan('qodercli'));
+  expect(confirmed.manifest).toMatchObject({complete:1,partial:0,failures:[]});
+  expect(confirmed.streams.get('qoder-cli')?.map(({role,text,time})=>({role,text,time}))).toEqual([
+    ...base,{role:'user',text:'current prompt',time:asked},{role:'assistant',text:'current reply',time:answered},
+  ]);
+  write(file,fork);
+  const unconfirmed=qoderSnapshot(scan('qodercli'));
+  expect(unconfirmed.manifest).toMatchObject({complete:0,partial:1,failures:[],sessions:[{gaps:['unsupported']}]});
+  expect(unconfirmed.streams.get('qoder-cli')?.map(({role,text,time})=>({role,text,time}))).toEqual([
+    ...base,{role:'user',text:'previous branch prompt',time:qoderAskedAt},
+    {role:'assistant',text:'previous branch reply',time:qoderAnsweredAt},
+  ]);
+  write(file,[...fork.map(row=>row.uuid===older?{...row,message:{role:'assistant'}}:row),leaf]);
+  const invalid=run('recall','--local','--harness','qodercli');
+  expect(invalid.status).toBe(1);
+  const rejected=qoderSnapshot(JSON.parse(invalid.stdout));
+  expect(rejected.manifest.failures).toMatchObject([{harness:'qoder-cli',reason:'unreadable-session'}]);
+  expect(rejected.streams.size).toBe(0);
+});
+
+test('Qoder CLI only keeps the common prefix of unconfirmed forks',()=>{
+  const file=qoderCli('.qoder','1.2.7','common prompt');
+  const rows=readFileSync(file,'utf8').split('\n').map(line=>JSON.parse(line));
+  const native={sessionId:qoderId(1),entrypoint:'cli',isSidechain:false};
+  const turn=(n:number,parentUuid:string,text:string)=>[
+    {...native,type:'user',uuid:qoderId(n),parentUuid,timestamp:qoderAskedAt,
+      humanInput:{mode:'prompt',text},origin:{kind:'human'},message:{role:'user'}},
+    {...native,type:'assistant',uuid:qoderId(n+1),parentUuid:qoderId(n),timestamp:qoderAnsweredAt,
+      message:{role:'assistant',stop_reason:'end_turn',content:[{type:'text',text:'HIDDEN branch reply'}]}},
+  ];
+  write(file,[...rows.slice(0,4),
+    ...turn(6,qoderId(4),'HIDDEN earlier branch'),
+    ...turn(8,qoderId(7),'HIDDEN previous tail'),
+    ...turn(10,qoderId(7),'HIDDEN first fork'),
+    ...turn(12,qoderId(4),'HIDDEN earlier fork'),
+    ...turn(14,qoderId(11),'HIDDEN deeper fork'),
+  ]);
+  const {manifest,streams}=qoderSnapshot(scan('qodercli'));
+  expect(manifest).toMatchObject({complete:0,partial:1,failures:[],sessions:[{gaps:['unsupported']}]});
+  expect(streams.get('qoder-cli')?.map(({role,text,time})=>({role,text,time}))).toEqual([
+    {role:'user',text:'common prompt',time:qoderAskedAt},
+    {role:'assistant',text:'reply common prompt',time:qoderAnsweredAt},
+  ]);
+});
+
+test('Qoder CLI keeps the verified prefix without joining a missing parent or copied context',()=>{
+  const file=qoderCli('.qoder','1.2.7','base prompt');
+  const rows=readFileSync(file,'utf8').split('\n').map(line=>JSON.parse(line));
+  const native={sessionId:qoderId(1),entrypoint:'cli',isSidechain:false};
+  const hidden={...native,type:'user',uuid:'user:'+qoderId(6),timestamp:qoderAskedAt,
+    humanInput:{mode:'prompt',text:'HIDDEN unverified prompt'},origin:{kind:'human'},message:{role:'user'}};
+  for(const [tail,gap] of [
+    [[{...hidden,parentUuid:qoderId(99)}],'missing-parent'],
+    [[{...hidden,parentUuid:qoderId(5),isCompactionPrefix:true}],'unsupported'],
+    [[{...native,type:'system',subtype:'compact_boundary',uuid:qoderId(7),parentUuid:null,logicalParentUuid:qoderId(5)},
+      {...hidden,parentUuid:qoderId(7),isCompactSummary:true,isCompactionPrefix:true}],'unsupported'],
+  ] as const){
+    write(file,[...rows,...tail]);
+    const {manifest,streams}=qoderSnapshot(scan('qodercli'));
+    expect(manifest).toMatchObject({complete:0,partial:1,failures:[],sessions:[{gaps:[gap]}]});
+    expect(streams.get('qoder-cli')?.map(({role,text,time})=>({role,text,time}))).toEqual([
+      {role:'user',text:'base prompt',time:qoderAskedAt},
+      {role:'assistant',text:'reply base prompt',time:qoderAnsweredAt},
+    ]);
+  }
+  write(file,[...rows,{...hidden,parentUuid:qoderId(99)},
+    {type:'active-leaf',sessionId:native.sessionId,leafUuid:'user:'+qoderId(2),explicit:true,rewound:true}]);
+  const rewound=run('recall','--local','--harness','qodercli');
+  expect(rewound.status).toBe(1);
+  const rejected=qoderSnapshot(JSON.parse(rewound.stdout));
+  expect(rejected.manifest.failures).toMatchObject([{harness:'qoder-cli',reason:'unreadable-session'}]);
+  expect(rejected.streams.size).toBe(0);
+});
+
+test('Qoder CLI respects a recorded rewind only to a known node',()=>{
+  const file=qoderCli('.qoder','1.2.7','first prompt');
+  const rows=readFileSync(file,'utf8').split('\n').map(line=>JSON.parse(line));
+  const native={sessionId:qoderId(1),entrypoint:'cli',isSidechain:false};
+  const later=[...rows,
+    {...native,type:'user',uuid:'user:'+qoderId(6),parentUuid:qoderId(5),timestamp:qoderAskedAt,
+      humanInput:{mode:'prompt',text:'HIDDEN discarded prompt'},origin:{kind:'human'},message:{role:'user'}},
+    {...native,type:'assistant',uuid:qoderId(7),parentUuid:'user:'+qoderId(6),timestamp:qoderAnsweredAt,
+      message:{role:'assistant',stop_reason:'end_turn',content:[{type:'text',text:'HIDDEN discarded reply'}]}},
+  ];
+  const rewind={type:'active-leaf',sessionId:native.sessionId,leafUuid:qoderId(4),explicit:true,rewound:true};
+  write(file,[...later,rewind]);
+  const result=qoderSnapshot(scan('qodercli'));
+  expect(result.manifest).toMatchObject({complete:1,partial:0,failures:[]});
+  expect(result.streams.get('qoder-cli')?.map(({role,text,time})=>({role,text,time}))).toEqual([
+    {role:'user',text:'first prompt',time:qoderAskedAt},
+    {role:'assistant',text:'reply first prompt',time:qoderAnsweredAt},
+  ]);
+  write(file,[...later,{...rewind,leafUuid:qoderId(99)}]);
+  const unknown=run('recall','--local','--harness','qodercli');
+  expect(unknown.status).toBe(1);
+  expect(qoderSnapshot(JSON.parse(unknown.stdout)).streams.size).toBe(0);
+});
+
+test('Qoder CLI joins completed reply fragments with a verified response identity',()=>{
+  const file=qoderCli('.qoder','1.1.69','fixture prompt');
+  const rows=readFileSync(file,'utf8').split('\n').map(line=>JSON.parse(line));
+  const native={sessionId:qoderId(1),entrypoint:'cli',isSidechain:false};
+  const tool={...native,type:'user',uuid:qoderId(3),parentUuid:rows[1].uuid,timestamp:qoderAskedAt,
+    message:{role:'user',content:[{type:'tool_result',tool_use_id:'older-tool',content:'HIDDEN tool data'}]}};
+  const assistant=(n:number,parentUuid:string,stop_reason:string|null,content:unknown[],group?:string)=>({...native,
+    type:'assistant',uuid:qoderId(n),parentUuid,responseGroupId:group,
+    timestamp:stop_reason===null?qoderAskedAt:qoderAnsweredAt,
+    message:{id:'fixture-message',role:'assistant',stop_reason,content}});
+  for(const group of ['fixture-response-group',undefined]){
+    write(file,[...rows.slice(0,2),tool,
+      assistant(4,qoderId(3),null,[{type:'text',text:'First '},{type:'thinking',thinking:'HIDDEN reasoning'}],group),
+      assistant(5,qoderId(4),null,[{type:'text',text:'and second.'}],group),
+      assistant(6,qoderId(5),'end_turn',[{type:'redacted_thinking',data:'HIDDEN trailer'}],group),
+    ]);
+    const before=readFileSync(file);
+    const {manifest,streams}=qoderSnapshot(scan('qodercli'));
+    expect(manifest).toMatchObject({complete:1,partial:0,failures:[]});
+    expect(streams.get('qoder-cli')?.map(({role,text,time})=>({role,text,time}))).toEqual([
+      {role:'user',text:'fixture prompt',time:qoderAskedAt},
+      {role:'assistant',text:'First and second.',time:qoderAnsweredAt},
+    ]);
+    expect(readFileSync(file)).toEqual(before);
+  }
+});
+
+test('Qoder CLI does not join fragments across tool results, retries, or conflicting identities',()=>{
+  const file=qoderCli('.qoder','1.1.69','fixture prompt');
+  const rows=readFileSync(file,'utf8').split('\n').map(line=>JSON.parse(line));
+  const native={sessionId:qoderId(1),entrypoint:'cli',isSidechain:false,timestamp:qoderAnsweredAt};
+  const prompt=rows[1].uuid;
+  const chunk={...native,type:'assistant',uuid:qoderId(6),parentUuid:prompt,responseGroupId:'response-a',
+    message:{id:'fixture-message',role:'assistant',stop_reason:null,content:[{type:'text',text:'HIDDEN unfinished text'}]}};
+  const final={...chunk,uuid:qoderId(7),parentUuid:chunk.uuid,
+    message:{...chunk.message,stop_reason:'end_turn',content:[{type:'thinking',thinking:'HIDDEN trailer'}]}};
+  const tool={...native,type:'user',uuid:qoderId(8),parentUuid:chunk.uuid,
+    message:{role:'user',content:[{type:'tool_result',content:'HIDDEN tool phase'}]}};
+  const retry={...native,type:'system',subtype:'api_retry',uuid:qoderId(8),parentUuid:chunk.uuid};
+  const earlierCall={...chunk,uuid:qoderId(8),responseGroupId:undefined,
+    message:{...chunk.message,stop_reason:'tool_use',content:[{type:'tool_use',id:'fixture-tool'}]}};
+  for(const tail of [[chunk], [chunk,{...final,responseGroupId:'response-b'}],
+    [chunk,{...final,message:{...final.message,id:'other-message'}}],
+    [chunk,tool,{...final,parentUuid:tool.uuid}], [chunk,{...tool,isMeta:true},{...final,parentUuid:tool.uuid}],
+    [chunk,retry,{...final,parentUuid:retry.uuid}],
+    [earlierCall,{...tool,uuid:qoderId(9),parentUuid:earlierCall.uuid},
+      {...chunk,parentUuid:qoderId(9),responseGroupId:undefined},{...final,responseGroupId:undefined}]] ){
+    write(file,[...rows.slice(0,2),...tail]);
+    const {manifest,streams}=qoderSnapshot(scan('qodercli'));
+    expect(manifest).toMatchObject({complete:0,partial:1,failures:[],sessions:[{gaps:['incomplete-log']}]});
+    expect(streams.get('qoder-cli')?.map(({role,text,time})=>({role,text,time}))).toEqual([
+      {role:'user',text:'fixture prompt',time:qoderAskedAt},
+    ]);
+  }
+});
+
+test('Qoder CLI reads the known older visible-text structure without permissionMode',()=>{
+  const file=qoderCli('.qoder','1.1.16','unused fixture prompt');
+  const sessionId=qoderId(1);
+  for(const version of ['1.1.16','1.0.14']){
+    const native={sessionId,version,entrypoint:'cli',userType:'external',isSidechain:false};
+    write(file,[
+      {...native,type:'user',uuid:qoderId(2),parentUuid:null,timestamp:qoderAskedAt,
+        message:{role:'user',content:[{type:'text',text:'<system-reminder>HIDDEN injected context'},
+          {type:'text',text:'HIDDEN continuation</system-reminder>\nlegacy question'},
+          {type:'text',text:'<local-command-stdout>HIDDEN command output</local-command-stdout>'}]}},
+      {...native,type:'user',uuid:qoderId(3),parentUuid:qoderId(2),timestamp:qoderAnsweredAt,
+        message:{role:'user',content:[{type:'tool_result',content:'HIDDEN legacy tool data'}]}},
+      {...native,type:'assistant',uuid:qoderId(4),parentUuid:qoderId(3),timestamp:qoderAnsweredAt,
+        message:{role:'assistant',stop_reason:'end_turn',content:[{type:'text',text:'legacy reply'}]}},
+      {...native,type:'user',uuid:qoderId(5),parentUuid:qoderId(4),timestamp:qoderAnsweredAt,
+        message:{role:'user',content:'<command-message>exit</command-message>\n<command-name>/exit</command-name>'}},
+      {...native,type:'user',uuid:qoderId(6),parentUuid:qoderId(5),timestamp:qoderAnsweredAt,isMeta:true,
+        message:{role:'user',content:[{type:'text',text:'HIDDEN legacy host note'}]}},
+    ]);
+    const {manifest,streams}=qoderSnapshot(scan('qodercli'));
+    expect(manifest).toMatchObject({complete:0,partial:1,failures:[],sessions:[{gaps:['visible-only']}]});
+    expect(streams.get('qoder-cli')?.map(({role,text,time})=>({role,text,time}))).toEqual([
+      {role:'user',text:'legacy question',time:qoderAskedAt},
+      {role:'assistant',text:'legacy reply',time:qoderAnsweredAt},
+    ]);
+  }
+  const rows=readFileSync(file,'utf8').split('\n').map(line=>JSON.parse(line));
+  write(file,rows.map(row=>({...row,version:'0.1.36',entrypoint:undefined})));
+  const unresolved=run('recall','--local','--harness','qodercli');
+  expect(unresolved.status).toBe(1);
+  expect(qoderSnapshot(JSON.parse(unresolved.stdout)).streams.size).toBe(0);
+});
+
+test('Qoder CLI does not guess the author of a legacy user entry or include its reply',()=>{
+  const file=qoderCli('.qoder','1.1.69','known prompt');
+  const rows=readFileSync(file,'utf8').split('\n').map(line=>JSON.parse(line));
+  const native={sessionId:qoderId(1),entrypoint:'cli',isSidechain:false};
+  const user='user:'+qoderId(6);
+  write(file,[...rows,
+    {...native,version:'1.2.7',type:'user',uuid:user,parentUuid:qoderId(5),timestamp:qoderAskedAt,
+      humanInput:{text:'known follow-up',mode:'prompt'},origin:{kind:'human'},message:{role:'user',content:'HIDDEN model context'}},
+    {...native,version:'1.1.16',type:'user',uuid:qoderId(7),parentUuid:user,timestamp:qoderAskedAt,
+      message:{role:'user',content:'HIDDEN unproven input'}},
+    {...native,version:'1.1.16',type:'assistant',uuid:qoderId(8),parentUuid:qoderId(7),timestamp:qoderAnsweredAt,
+      message:{role:'assistant',stop_reason:'end_turn',content:[{type:'text',text:'HIDDEN reply to unproven input'}]}},
+    {...native,version:'1.2.7',type:'user',uuid:'user:'+qoderId(9),parentUuid:qoderId(8),timestamp:qoderAskedAt,
+      humanInput:{text:'later verified prompt',mode:'prompt'},origin:{kind:'human'},message:{role:'user',content:'HIDDEN model context'}},
+    {...native,version:'1.2.7',type:'assistant',uuid:qoderId(10),parentUuid:'user:'+qoderId(9),timestamp:qoderAnsweredAt,
+      message:{role:'assistant',stop_reason:'end_turn',content:[{type:'text',text:'later verified reply'}]}},
+  ]);
+  const {manifest,streams}=qoderSnapshot(scan('qodercli'));
+  expect(manifest).toMatchObject({complete:0,partial:1,failures:[],sessions:[{gaps:['incomplete-log','unsupported']}]});
+  expect(streams.get('qoder-cli')).toMatchObject([
+    {role:'user',text:'known prompt',time:qoderAskedAt},
+    {role:'assistant',text:'reply known prompt',time:qoderAnsweredAt},
+    {role:'user',text:'known follow-up',time:qoderAskedAt},
+    {role:'user',text:'later verified prompt',time:qoderAskedAt},
+    {role:'assistant',text:'later verified reply',time:qoderAnsweredAt},
+  ]);
+});
+
+const qoderAppSchema=`PRAGMA user_version=85;
+  CREATE TABLE chat_sessions(session_id TEXT PRIMARY KEY,cwd TEXT,deleted_at INTEGER,archived INTEGER DEFAULT 0,
+    archived_at INTEGER,owner_session_id TEXT,session_kind TEXT DEFAULT 'standard',
+    conversation_mode TEXT DEFAULT 'normal',execution_kind TEXT DEFAULT 'local');
+  CREATE TABLE chat_session_active_turns(session_id TEXT,turn_id TEXT);
+  CREATE TABLE chat_session_messages(session_id TEXT,turn_id TEXT,message_id TEXT,sequence INTEGER,role TEXT,
+    source TEXT DEFAULT 'sdk-projection',status TEXT DEFAULT 'completed',created_at INTEGER,
+    payload_schema_version INTEGER DEFAULT 2,has_visible_content INTEGER DEFAULT 1,payload_json TEXT);`;
+
+test.skipIf(!['darwin','win32'].includes(process.platform))('Qoder App editions share a read-only projection and support archive transfer',async()=>{
+  qoderCli('.qoder','1.2.5','intl marker');
+  qoderCli('.qoder-cn','1.2.7','cn marker');
+  const windows=process.platform==='win32',client=windows?'qoder-cn-app':'qoder-app';
+  const dir=windows?join(root,'AppData','Roaming','com.qodercn.app.stable'):
+    join(root,'Library','Application Support','com.qoder.app.stable');
+  mkdirSync(dir,{recursive:true});
+  const file=join(dir,'main.sqlite'),id=qoderId(8);
+  sql(file,qoderAppSchema+`
+    INSERT INTO chat_sessions(session_id) VALUES ('${id}');
+    INSERT INTO chat_session_messages(session_id,turn_id,message_id,sequence,role,created_at,payload_json) VALUES
+      ('${id}','t','a',1,'user',${Date.parse(qoderAskedAt)},'{"parts":[{"type":"text","text":"app marker"}]}'),
+      ('${id}','t','b',2,'assistant',${Date.parse(qoderAnsweredAt)},'{"finalTextId":"final","parts":[{"type":"text","text":"HIDDEN progress"},{"id":"final","type":"text","text":"app reply"}]}'),
+      ('${id}','running','c',3,'user',${Date.parse(qoderAnsweredAt)},'{"parts":[{"type":"text","text":"HIDDEN active"}]}');
+    INSERT INTO chat_session_active_turns VALUES ('${id}','running');
+    UPDATE chat_session_messages SET source='host-projection' WHERE role='user';`);
+  const before=readFileSync(file);
+  const messages=[{role:'user',text:'app marker',time:Date.parse(qoderAskedAt)},
+    {role:'assistant',text:'app reply',time:Date.parse(qoderAnsweredAt)}];
+  const identities=(['qoder-app','qoder-cn-app'] as const).map(harness=>{
+    const profile=digest(harness,'stable');
+    const result=[...qoderAppDatabase(file,profile,harness)];
+    expect(result).toMatchObject([{harness,profile,messages,gaps:['incomplete-log']}]);
+    return result[0].id;
+  });
+  expect(identities[0]).not.toBe(identities[1]);
+  for(const flags of [['--local'],['--harness','all']]){
+    const {manifest,streams}=qoderSnapshot(cli('recall',...flags));
+    expect(manifest.selected).toBeUndefined();
+    expect(streams.get(client)).toMatchObject(messages);
+  }
+  const selected='qoder,qodercli';
+  const {manifest,streams}=qoderSnapshot(scan(selected));
+  expect(manifest).toMatchObject({complete:2,partial:1,failures:[]});
+  expect(streams.size).toBe(3);
+  expect(streams.get(client)).toMatchObject(messages);
+  const archive=join(root,'desktop.hcapsule'),receiver=join(root,'desktop-import');
+  expect(cli('recall','export','--harness','qoder','-o',archive)).toMatchObject({sessions:1,messages:2,partial:1});
+  expect(await importHistory(archive,false,receiver)).toMatchObject({imported:1,partial:1});
+  expect(searchHistory(['app reply'],{harness:client,role:'assistant'},receiver).items)
+    .toMatchObject([{text:'app reply',time:qoderAnsweredAt,gaps:['incomplete-log']}]);
+  expect(searchHistory([], {harness:'qoder-cli'}, receiver).items).toEqual([]);
+  expect(readFileSync(file)).toEqual(before);
+  sql(file,`UPDATE chat_session_active_turns SET turn_id=''`);
+  const failed=qoderSnapshot(scan(selected));
+  expect(failed.streams.has(client)).toBeFalse();
+  expect(failed.manifest.failures).toMatchObject([{harness:client,reason:'unreadable-session'}]);
+  expect(find('app marker',{harness:client})).toHaveLength(1);
+});
+
+test('Qoder App reports gaps for missing or invalid primary reply pointers',()=>{
+  const file=join(root,'qoder-app.sqlite');
+  sql(file,qoderAppSchema);
+  const cases=[
+    {fields:{},partial:true},
+    {fields:{finalTextId:''},partial:true},
+    {fields:{finalTextId:7},partial:true},
+    {fields:{finalTextId:'missing'},partial:true},
+    {fields:{responseKind:'background'},partial:false},
+    {fields:{backgroundTaskId:'fixture-task'},partial:false},
+    {fields:{finalTextId:'final'},partial:false,reply:true},
+  ];
+  const question={role:'user',text:'app question',time:Date.parse(qoderAskedAt)};
+  const answer={role:'assistant',text:'app answer',time:Date.parse(qoderAnsweredAt)};
+  const db=new DatabaseSync(file);
+  try{
+    const session=db.prepare('INSERT INTO chat_sessions(session_id) VALUES (?)');
+    const message=db.prepare(`INSERT INTO chat_session_messages(session_id,turn_id,message_id,sequence,role,created_at,payload_json)
+      VALUES (?,'t',?,?,?,?,?)`);
+    for(const [i,{fields}] of cases.entries()){
+      const id=qoderId(i+1);
+      session.run(id);
+      message.run(id,'a',1,question.role,question.time,JSON.stringify({parts:[{type:'text',text:question.text}]}));
+      message.run(id,'b',2,answer.role,answer.time,JSON.stringify({...fields,parts:[
+        {type:'text',text:'HIDDEN progress'},{id:'final',type:'text',text:answer.text},
+      ]}));
+    }
+  }finally{db.close();}
+  const before=readFileSync(file);
+  expect([...qoderAppDatabase(file,digest('qoder-app','stable'),'qoder-app')]).toMatchObject(cases.map(({partial,reply})=>({
+    gaps:partial?['incomplete-log']:[],messages:reply?[question,answer]:[question],
+  })));
+  expect(readFileSync(file)).toEqual(before);
+});
+
+test.skipIf(process.platform==='win32')('Qoder and Claude use the same SSH reader for default and scoped scans',()=>{
+  const peer=join(root,'peer'),bin=join(root,'bin'),runtime=join(root,'runtime');
+  qoderCli('.qoder','1.2.7','peer CLI',peer);
+  const cn=qoderCli('.qoder-cn','1.2.7','peer CN CLI',peer);
+  const claude=join(peer,'.claude','projects','example');
+  mkdirSync(claude,{recursive:true});
+  write(join(claude,qoderId(9)+'.jsonl'),[
+    {type:'user',sessionId:qoderId(9),uuid:qoderId(10),timestamp:qoderAskedAt,
+      message:{role:'user',content:'peer Claude'}},
+    {type:'assistant',sessionId:qoderId(9),uuid:qoderId(11),parentUuid:qoderId(10),timestamp:qoderAnsweredAt,
+      message:{role:'assistant',content:[{type:'text',text:'peer Claude reply'}]}},
+  ]);
+  const app=process.platform==='darwin';
+  if(app){
+    const dir=join(peer,'Library','Application Support','com.qoder.app.stable'),id=qoderId(8);
+    mkdirSync(dir,{recursive:true});
+    sql(join(dir,'main.sqlite'),qoderAppSchema+`
+      INSERT INTO chat_sessions(session_id) VALUES ('${id}');
+      INSERT INTO chat_session_messages(session_id,turn_id,message_id,sequence,role,created_at,payload_json) VALUES
+        ('${id}','t','a',1,'user',${Date.parse(qoderAskedAt)},'{"parts":[{"type":"text","text":"peer App"}]}'),
+        ('${id}','t','b',2,'assistant',${Date.parse(qoderAnsweredAt)},'{"finalTextId":"f","parts":[{"id":"f","type":"text","text":"peer App reply"}]}');`);
+  }
+  const node=process.env.CAPSULE_NODE24??Bun.which('node')!,shell=Bun.which('sh')!;
+  const {version}=JSON.parse(readFileSync(join(import.meta.dir,'../package.json'),'utf8'));
+  const installed=join(peer,'.capsule','bin'),contacted=join(root,'contacted');
+  for(const dir of [installed,bin,runtime])mkdirSync(dir,{recursive:true});
+  symlinkSync(node,join(runtime,'node'));
+  writeFileSync(join(installed,'cap'),'#!'+shell+'\necho '+version+'\n',{mode:0o700});
+  writeFileSync(join(bin,'ssh'),'#!'+shell+'\n'+[
+    'set -eu','while [ "$1" != -- ]; do shift; done','[ "$2" = peer ]',
+    'case "$3" in *"unset CAPSULE_RECALL_READERS"*) echo default;; *) echo scoped;; esac >> "$ROOT/contacted"',
+    'export HOME="$ROOT/peer" PATH="$ROOT/runtime"','cd "$HOME"','exec "$SHELL" -c "$3"',
+  ].join('\n'),{mode:0o700});
+  const onPeer=(...flags:string[])=>{
+    const r=spawnSync(node,[join(import.meta.dir,'../lib/cli.js'),'recall','--host','peer',...flags,'--json'],{
+      cwd:root,env:{HOME:root,PATH:bin,ROOT:root,SHELL:shell,CAPSULE_HOME:home,CAPSULE_NO_UPDATE_CHECK:'1'},encoding:'utf8',timeout:12000});
+    expect(r.status,r.stderr).toBe(0);
+    const {manifest,streams}=qoderSnapshot(JSON.parse(r.stdout));
+    expect(manifest.status).toBe('complete');
+    expect(manifest.sessions.every((row:{source:string})=>row.source==='ssh:peer')).toBeTrue();
+    return streams;
+  };
+  cli('recall','--local');
+  expect(existsSync(contacted)).toBeFalse();
+  const all=['claude',...(app?['qoder-app']:[]),'qoder-cli','qoder-cn-cli'];
+  expect([...onPeer().keys()].sort()).toEqual(all);
+  expect(readFileSync(contacted,'utf8')).toBe('default\n');
+  expect([...onPeer('--harness','all').keys()].sort()).toEqual(all);
+  expect([...onPeer('--harness',historyReaders.join(',')).keys()]).toEqual(['claude']);
+  expect(onPeer('--harness','claude').get('claude')).toMatchObject([
+    {role:'user',text:'peer Claude',time:qoderAskedAt},{role:'assistant',text:'peer Claude reply',time:qoderAnsweredAt},
+  ]);
+  expect([...onPeer('--harness','qoder').keys()]).toEqual(app?['qoder-app']:[]);
+  const cliStreams=onPeer('--harness','qodercli');
+  expect([...cliStreams.keys()]).toEqual(['qoder-cli','qoder-cn-cli']);
+  expect(cliStreams.get('qoder-cn-cli')).toMatchObject([{role:'user',time:qoderAskedAt},{role:'assistant',time:qoderAnsweredAt}]);
+  rmSync(cn);
+  expect([...onPeer('--harness','qodercli').keys()]).toEqual(['qoder-cli']);
+  expect(find('',{harness:'qoder-cn-cli'})).toEqual([]);
+  if(app)expect(find('peer App reply',{harness:'qoder-app'})).toMatchObject([{source:'ssh:peer',role:'assistant'}]);
+  qoderCli('.qoder','1.2.7','local CLI');
+  scan('qodercli');
+  for(const [name,flags] of [['fresh',[]],['indexed',['--harness','qodercli']]] as const){
+    const archive=join(root,name+'.hcapsule');
+    expect(cli('recall','export',...flags,'-o',archive)).toMatchObject({sessions:1,messages:2});
+    expect(gunzipSync(readFileSync(archive)).toString('utf8')).not.toMatch(/peer CLI|peer App|peer Claude/);
+  }
+},30000);
+
 function buddy(){
   const app=join(root,'.workbuddy'),project=join(app,'projects','budget');
   mkdirSync(project,{recursive:true});
@@ -57,6 +998,7 @@ function buddy(){
 }
 test('WorkBuddy selects one account, reads the active branch and preserves unrelated history on refresh',()=>{
   const {file,path}=buddy();
+  sql(file,"ALTER TABLE sessions ADD COLUMN title TEXT; UPDATE sessions SET title='Budget' WHERE id='one'");
   const ids=['first','second'].map(s=>digest('workbuddy',s).slice(0,12));
   const choice=run('recall','--local','--harness','workbuddy','--profile','000000000000');
   expect(choice.status).toBe(1);
@@ -69,6 +1011,7 @@ test('WorkBuddy selects one account, reads the active branch and preserves unrel
   expect(find('other')).toEqual([]);
   expect(find('HIDDEN')).toEqual([]);
   expect(find('预算')).toHaveLength(2);
+  expect(find('')[0].title).toBe('Budget');
   expect(cli('history','预算','--since','2026-01-01','--role','user','--harness','workbuddy').items).toHaveLength(1);
   expect(find('',{session:find('预算')[0].id}).map(m=>m.text)).toEqual(['预算','答复','预算']);
   expect(find('预算').filter(row=>row.time===null)).toHaveLength(1);

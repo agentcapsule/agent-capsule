@@ -1,6 +1,7 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {closeSync,constants,createReadStream,createWriteStream,lstatSync,mkdirSync,openSync,statfsSync,unlinkSync,writeFileSync} from 'node:fs';
-import {dirname,join,resolve} from 'node:path';
+import {homedir} from 'node:os';
+import {dirname,isAbsolute,join,resolve} from 'node:path';
 import {pipeline} from 'node:stream/promises';
 import {createGunzip,createGzip} from 'node:zlib';
 import {capsuleHome} from '../capsule-paths.ts';
@@ -10,8 +11,8 @@ import {readObservation} from '../observation-file.ts';
 import {canBrowse,collectHistory,exportDirectory,prepareSession,recoverInterruptedHistory,sourceCoverage,withHistory} from './collect.ts';
 import {harnessScope,selectedProfile} from './harness-scope.ts';
 import {webSnapshot} from './web-archive.ts';
-import {needsPreviewIndex,webDateIndex} from './web-dates.ts';
-import {indexName} from './index.ts';
+import {missingWebIndexes,webDateIndex} from './web-dates.ts';
+import {indexName,sessionPath} from './index.ts';
 import type {DatabaseSync} from '../sqlite.ts';
 import {webImportHint,webLines,type WebCoverage} from './web-coverage.ts';
 import {historyFrames} from './frames.ts';
@@ -23,7 +24,7 @@ import {browserChats,previewLimit} from './browser.ts';
 import {readWebFiles,type WebClient} from './web.ts';
 import {officeSource} from './office/local.ts';
 import {officeArchive} from './office/archive.ts';
-import {acceptsWebFile,historyReaders,isOfficeClient,isProfileClient,officeName,isOfficeSelector,isWebClient} from './clients.ts';
+import {type WebHistoryClient,acceptsTranscriptFile,acceptsWebFile,isWebHistoryClient,historyReaders,isOfficeClient,isProfileClient,officeName,isOfficeSelector,isQoderProfile,isWebClient} from './clients.ts';
 import {officeFile} from './office/file.ts';
 
 const suffix='.hcapsule';
@@ -61,10 +62,13 @@ export async function exportHistory(path:string|undefined,workspace:string,home=
   // A named office snapshot remains usable offline. Full exports and indexed
   // refreshes read desktop databases once, alongside the programming clients.
   const fresh=all || index || selected.native.length>0;
-  const desktop=officeSource({clients:fresh?selected.indexed.filter(isProfileClient):[],profile:profileId},env.HOME);
+  const profileClients=fresh?selected.indexed.filter(isProfileClient):[],userHome=env.HOME||homedir();
+  // On POSIX, an empty HOME also empties homedir(); don't silently drop desktop clients.
+  if(profileClients.length && !isAbsolute(userHome))throw new Error('Set HOME to an absolute path before exporting history.');
+  const desktop=officeSource({clients:profileClients,profile:profileId,ifInstalled:selected.ifInstalled},userHome);
   const indexedOffices=all?[...selected.indexed,'doubao' as const]:selected.indexed;
   if(path===undefined){
-    const prefix=clients?.every(isOfficeSelector)?'office-':'chats-';
+    const prefix=clients?.every(id=>isOfficeSelector(id) && !isQoderProfile(id))?'office-':'chats-';
     const name=prefix+new Date().toISOString().replace(/[:.]/g,'-')+suffix;
     path=index?join(exportDirectory(home),name):name;
   }
@@ -117,7 +121,7 @@ export async function exportHistory(path:string|undefined,workspace:string,home=
       yield bytes;
     }
     if(!all)for(const id of selected.indexed){
-      if(fresh && isProfileClient(id))continue;
+      if(isProfileClient(id) && (fresh || selected.ifInstalled.includes(id)))continue;
       if(id==='doubao'?[...accounts.keys()].some(key=>key.startsWith('doubao-')):accounts.has(id))continue;
       throw new Error('No indexed '+id+' sessions to export.');
     }
@@ -134,7 +138,10 @@ export async function exportHistory(path:string|undefined,workspace:string,home=
     if(!refresh && (selected.web.length || selected.indexed.length))recoverInterruptedHistory(home);
     if(!refresh)await write();
     const filter=selected.native.length===historyReaders.length?undefined:selected.native;
-    const history=refresh?await collectHistory([],home,{name:'local',write,profiles:desktop.profiles},workspace,filter):undefined;
+    // The requested office selection decides whether the index counts as fully refreshed.
+    const history=refresh?await collectHistory([],home,{
+      name:'local',write,profiles:desktop.profiles,absent:desktop.absent,
+    },workspace,filter,undefined,{clients:profileClients,profile:profileId,...(selected.ifInstalled.length?{ifInstalled:selected.ifInstalled}:{})}):undefined;
     const officeAccounts=Object.fromEntries([...accounts].map(([key,ids])=>[key,ids.size]));
     return {action:'export' as const,file,officeAccounts,sessions,partial,skipped,messages,bytes:lstatSync(file).size,encrypted:false,history,web,clients};
   }catch(error){
@@ -148,8 +155,8 @@ export async function exportHistory(path:string|undefined,workspace:string,home=
 export async function upgradeBrowserHistory(home=capsuleHome()){
   if(!lstatSync(join(home,'history',indexName),{throwIfNoEntry:false}))return;
   await withHistory(home,async(_root,_folder,_started,index)=>{
-    if(!needsPreviewIndex(index.db))return;
-    webDateIndex(index.db,()=>webSnapshot(home,['chatgpt','gemini'],index.db)).reconcile();
+    if(!missingWebIndexes(index.db))return;
+    webDateIndex(index.db,clients=>webSnapshot(home,clients,index.db)).reconcile();
     index.finish();
   });
 }
@@ -159,22 +166,57 @@ export async function importSessions(home:string,keepBoth:boolean,read:(add:(sou
     const created:string[]=[],conflictIds:string[]=[];
     let imported=0,duplicates=0,conflicts=0,skipped=0,partial=0,messages=0;
     const sources=new Set<string>();
+    // Pi emits a main path before its siblings. A conflicting main can be
+    // skipped or kept under a new ID. Its children must follow that decision.
+    const piVersions=new Map<string,{id?:string}|null>();
     let hasWeb=false;
     let dates:ReturnType<typeof webDateIndex>|undefined;
     try{
       const ignored=await read((source,result)=>{
         sources.add(source);
-        if(result.harness==='chatgpt'||result.harness==='gemini')hasWeb=true;
+        if(isWebHistoryClient(result.harness))hasWeb=true;
         if('reason' in result){skipped++;return;}
+        const piMain=result.harness==='pi' && !result.messages[0]?.sidechain;
+        if(result.harness==='pi' && result.linkedParent){
+          const owner=piVersions.get(digest(source,result.profile,result.linkedParent));
+          if(owner===null){skipped++;return;}
+          // An equal main from another source has no local parent in this
+          // archive. Keep unique side text searchable without crossing sources.
+          if(owner)result={...result,linkedParent:owner.id,id:owner.id?digest(result.id,owner.id):result.id};
+        }
+        const piBranch=result.harness==='pi' && result.linkedParent;
         let file=prepareSession(folder,source,result);
-        const web=result.harness==='chatgpt'||result.harness==='gemini';
-        if(web)dates??=webDateIndex(index.db,()=>webSnapshot(home,['chatgpt','gemini'],index.db));
-        if(index.has(file.entry)){duplicates++;return;}
-        if(index.existing(file.entry) || lstatSync(file.path,{throwIfNoEntry:false})){
+        const web=isWebClient(result.harness);
+        if(web)dates??=webDateIndex(index.db,clients=>webSnapshot(home,clients,index.db));
+        // When both formats spell the timestamp identically, their paths
+        // collide. Keep both originals so later activity can revise a match.
+        if(source==='import:gemini' && dates){
+          const {id,harness,profile,path,gaps}=file.entry;
+          const versionPath=(sha:string)=>sessionPath(source,harness,profile,digest(id,sha));
+          if(dates.complementsTakeout(digest(path),gaps.includes('single-turn'),versionPath)){
+            result={...result,id:digest(id,'takeout-complement')};
+            file=prepareSession(folder,source,result);
+          }
+        }
+        const existing=index.existing(file.entry);
+        // The same alternate may belong to two kept versions. Deduplicate
+        // within its owner, not against a different version's identical text.
+        if(piBranch?existing===file.entry.sha256:index.refreshDuplicate(file.entry,result.messages)){
+          if(piMain && existing!==file.entry.sha256){
+            const other=prepareSession(folder,source,{...result,id:digest(result.id,file.entry.sha256)});
+            const owner=index.existing(other.entry)===file.entry.sha256?{id:other.entry.id}:{};
+            piVersions.set(digest(source,result.profile,result.id),owner);
+          }
+          duplicates++;return;
+        }
+        if(existing || lstatSync(file.path,{throwIfNoEntry:false})){
           conflicts++;
           if(conflictIds.length<20)conflictIds.push(digest(file.entry.path).slice(0,16));
+          const version=digest(result.id,file.entry.sha256);
+          if(piMain)piVersions.set(digest(source,result.profile,result.id),keepBoth?{id:version}:null);
           if(!keepBoth)return;
-          file=prepareSession(folder,source,{...result,id:digest(result.id,file.entry.sha256)});
+          file=prepareSession(folder,source,{...result,id:version});
+          if(piBranch && index.existing(file.entry)===file.entry.sha256){duplicates++;return;}
           if(index.existing(file.entry))throw new Error('History version conflict');
         }
         space(folder,Buffer.byteLength(file.body));
@@ -201,11 +243,12 @@ export async function importSessions(home:string,keepBoth:boolean,read:(add:(sou
   });
 }
 
-export function importBrowserChats(bytes:Buffer|undefined,keepBoth=false,home=capsuleHome(),expected?:WebClient,
+export function importBrowserChats(bytes:Buffer|undefined,keepBoth=false,home=capsuleHome(),expected?:WebClient|readonly WebClient[],
   window?:{from:number;to:number;first:string;last:string}){
   return importSessions(home,keepBoth,async add=>{
+    const allowed=typeof expected==='string'?[expected]:expected;
     for(const session of browserChats(bytes)){
-      if(expected && session.harness!==expected)throw new Error('Choose a preview for the selected service only.');
+      if(allowed && !allowed.some(id=>session.harness===id))throw new Error('Choose a preview for the selected service only.');
       if(window && session.messages.some(({time})=>typeof time!=='string' || (time.length===10 ?
         time<window.first || time>window.last : Date.parse(time)<window.from || Date.parse(time)>window.to)))
         throw new Error('Web message outside the selected date range.');
@@ -214,20 +257,22 @@ export function importBrowserChats(bytes:Buffer|undefined,keepBoth=false,home=ca
   });
 }
 
-export async function importHistory(file:string,keepBoth=false,home=capsuleHome(),expected?:WebClient){
+export async function importHistory(file:string,keepBoth=false,home=capsuleHome(),expected?:WebHistoryClient){
   const state=lstatSync(file);
+  if(/\.capchat$/i.test(file) && state.isFile() && (!expected || isWebClient(expected)))
+    return importBrowserChats(readObservation(file,previewLimit),keepBoth,home,expected);
+  if(expected && !acceptsWebFile(expected))throw new Error('Choose a .capchat preview for this client.');
   if(/\.zip$/i.test(file) && state.isFile()){
     const {readWebZip}=await import('./web-zip.ts');
     return importSessions(home,keepBoth,add=>readWebZip(file,add,expected));
   }
-  if(/\.html$/i.test(file) && state.isFile() && expected!=='chatgpt'){
+  if(/\.html$/i.test(file) && state.isFile() && (!expected || expected==='gemini')){
     const {readTakeout}=await import('./takeout.ts');
     return importSessions(home,keepBoth,async add=>readTakeout(file,session=>add('import:gemini',session)));
   }
-  if(/\.capchat$/i.test(file) && state.isFile())
-    return importBrowserChats(readObservation(file,previewLimit),keepBoth,home,expected);
   if(state.isDirectory() || /\.json$/i.test(file))
     return importSessions(home,keepBoth,add=>readWebFiles(file,add,expected));
+  if(expected==='deepseek')throw new Error('Choose the DeepSeek web ZIP, conversations.json or chat_sessions folder.');
   if(expected)throw new Error('Choose the web export ZIP, extracted chat file or .capchat preview.');
   if(!state.isFile() || state.size>maxBytes)throw new Error('Expected a regular history archive up to 8 GiB.');
   return importSessions(home,keepBoth,async add=>{
@@ -264,15 +309,15 @@ export async function transferHistory(args:string[],values:Record<string,unknown
   if(values['on-conflict']===undefined || keepBoth){
     if(action==='import' && args.length===2 && file && allowed('harness','on-conflict')){
       const client=values.harness;
-      if(isOfficeSelector(client)){
+      if(acceptsTranscriptFile(client)){
         return importSessions(capsuleHome(),keepBoth,async add=>{
           for(const row of officeFile(client,resolve(cwd,file)))add('import:'+row.harness,row);
         });
       }
-      if(client!==undefined && !acceptsWebFile(client))throw new Error('Choose a supported file import client.');
+      if(client!==undefined && !isWebHistoryClient(client))throw new Error('Choose a supported file import client.');
       return importHistory(resolve(cwd,file),keepBoth,undefined,client);
     }
-    if(action==='agentsview' && args.length===3 && isWebClient(file) && args[2] && allowed('on-conflict')){
+    if(action==='agentsview' && args.length===3 && (file==='chatgpt'||file==='gemini') && args[2] && allowed('on-conflict')){
       const path=resolve(cwd,args[2]);
       return importSessions(capsuleHome(),keepBoth,async add=>
         readAgentsView(path,file,session=>add('import:agentsview',session)));
@@ -285,7 +330,7 @@ export function transferText(receipt:Awaited<ReturnType<typeof transferHistory>>
   const chat=command==='/cap';
   if(receipt.action==='export'){
     const local=receipt.history?.sources[0];
-    const kind=!receipt.clients?'local':receipt.clients.every(isOfficeSelector)?'indexed office':'selected';
+    const kind=!receipt.clients?'local':receipt.clients.every(id=>isOfficeSelector(id) && !isQoderProfile(id))?'indexed office':'selected';
     return [
       receipt.history && local?'Packed on '+displayText(receipt.history.machine)+' · '+sourceCoverage(local):
         'Exported '+receipt.sessions+' '+kind+' sessions · '+receipt.messages+' messages · '+

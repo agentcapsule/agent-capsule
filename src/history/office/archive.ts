@@ -3,9 +3,9 @@ import {lstatSync,realpathSync} from 'node:fs';
 import {join} from 'node:path';
 import {readObservation} from '../../observation-file.ts';
 import {DatabaseSync,openReadOnlyDatabase,sqliteBackend} from '../../sqlite.ts';
-import {checkedIndex,indexName,sessionPath} from '../index.ts';
-import {digest,gaps,type Message} from '../messages.ts';
-import {doubaoClients,type OfficeClient,type OfficeSelector} from '../clients.ts';
+import {checkedIndex,indexName,sessionPath,sessionTitles} from '../index.ts';
+import {digest,gaps,timestamp,type Message} from '../messages.ts';
+import {doubaoClients,isQoderProfile,type OfficeClient,type OfficeSelector} from '../clients.ts';
 import type {Session} from '../read.ts';
 import {officeTime} from './common.ts';
 
@@ -32,6 +32,7 @@ export function* officeArchive(home:string,selectors:OfficeSelector[],profileId?
       if(!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='office_profiles'").get())return;
       if(db.prepare('SELECT version FROM state').get()?.version!==1)invalid();
     }
+    const getTitle=sessionTitles(db);
     const rows=db.prepare('SELECT s.id,s.path,s.source,s.sha,s.gaps,p.profile,p.native_id FROM sessions s '+
       'LEFT JOIN office_profiles p ON p.sid=s.id WHERE s.harness=? AND s.agent=0 ORDER BY s.id');
     const clients=new Set<OfficeClient>();
@@ -40,7 +41,8 @@ export function* officeArchive(home:string,selectors:OfficeSelector[],profileId?
       else clients.add(selector);
     }
     for(const harness of clients){
-      const selected=rows.all(harness).filter(row=>!importsOnly || row.source!=='local');
+      const readTime=isQoderProfile(harness)?timestamp:officeTime;
+      const selected=rows.all(harness).filter(row=>!String(row.source).startsWith('ssh:') && (!importsOnly || row.source!=='local'));
       const profiles=new Set(selected.map(row=>hash(row.profile)));
       const matches=[...profiles].filter(key=>profileId===undefined || key.slice(0,12)===profileId);
       if(profileId && !importsOnly && matches.length>1)
@@ -61,10 +63,10 @@ export function* officeArchive(home:string,selectors:OfficeSelector[],profileId?
         const messages:Message[]=[];
         for(const line of bytes.toString('utf8').trimEnd().split('\n')){
           const {id,role,time,text,sidechain}=JSON.parse(line);
-          if(sidechain || !['user','assistant'].includes(role) || officeTime(time)!==time || !text || typeof text!=='string')invalid();
+          if(sidechain || !['user','assistant'].includes(role) || readTime(time)!==time || !text || typeof text!=='string')invalid();
           messages.push({id:hash(id),role,time,text});
         }
-        yield {harness,id,profile,messages,gaps:flags};
+        yield {harness,id,profile,title:getTitle(String(row.id),String(row.sha)),messages,gaps:flags};
       }
     }
   }finally{if(!active)db.close();}
