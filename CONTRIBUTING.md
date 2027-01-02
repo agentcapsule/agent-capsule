@@ -39,6 +39,8 @@ Build first. The build generates the Pi projection types used by TypeScript. It 
 
 ### Reproduce a PR check
 
+For a documentation change, run `bun run check:docs` from a Git checkout with Bun. It checks internal links, public names, essential installation and usage instructions, machine paths and common credential formats. It needs no dependency installation or build. Keep credentials out of examples even when their format is unknown to the scanner.
+
 After building, run `bun run check:pr` for all five groups on your host, or run just the failing group below. On Linux and macOS the integration tests use the project sandbox. Install ripgrep and enable the system sandbox. Linux also needs `bwrap` and `socat`.
 
 | Group | Command | Linux and macOS | Windows |
@@ -51,7 +53,25 @@ After building, run `bun run check:pr` for all five groups on your host, or run 
 
 The [test lists](scripts/test-suites.ts) are shared with CI. Linux runs the groups on Node 24 and repeats History with Node 26 for SQLite compatibility. The native macOS dispatch runs the native corpus instead of the Node 26 repeat. The DSH receipt test in History needs a prepared `CAPSULE_DSH_RUNTIME` and skips when it is absent.
 
-The **PR Gate** summary lists each group and the platform jobs. A failed, cancelled, skipped or missing required result fails the gate. Check the first failing step before investigating dependent jobs marked as skipped. Local `check:pr` covers one host. The hosted checks below also exercise packaging, sandbox provisioning and cross-OS transfers.
+Use `bun scripts/pr-plan.ts origin/dev` with the PR base ref to preview the groups for committed changes. The [path rules](scripts/pr-plan.ts) cover directories and individual files that have yet to move. Test files inherit their group from the test lists. The sandboxed History group discovers `test/history-*.test.ts` automatically. Windows and unsandboxed unit tests use explicit lists. Renames count both paths. Unclassified changes, empty or unavailable diffs, pushes and manual runs select all groups. For a PR, CI runs the union of the affected groups.
+
+| Change | Checks |
+| --- | --- |
+| Root and integration READMEs, installation, contributing or security guide, ordinary Markdown under `docs/` | `check:docs` alone, with no build or Windows jobs |
+| History or browser | Quality and History, including Node 26 |
+| Migration | Quality and Migration, including two-way archive exchange |
+| Windows sandbox rebuild | Quality and Platform, including Windows sandbox rebuild |
+| Host setup and executable discovery | Quality, Core and Platform |
+| SQLite snapshots for indexed sessions | Quality, Migration, History and Platform |
+| CLI help and display | Quality and Core |
+| CLI argument parsing | Quality, Core, Migration and History |
+| Source restoration | Quality, Core and Migration |
+| Interactive recall (including its worker) and Skill instructions | Quality, Core and History |
+| Shared code such as filesystem and compression utilities, session format specifications, build tools or workflows | All groups |
+
+Code checks run the selected groups on Linux and the Windows matrix. Quality checks that changes to sources imported directly by a PR test select that test's group. Include callers through the CLI and other indirect dependencies in the path rules too. When moving a file, map its destination before dropping the old entry.
+
+The **PR Gate** summary lists each group and the platform jobs. Only checks excluded by the plan may be skipped. A failed, cancelled, skipped or missing required result fails the gate. Check the first failing step before investigating dependent jobs marked as skipped. Local `check:pr` covers one host. The hosted checks below also exercise packaging, sandbox provisioning and cross-OS transfers.
 
 ### Platform checks
 

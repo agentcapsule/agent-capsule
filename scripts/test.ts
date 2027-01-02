@@ -1,5 +1,6 @@
 import {spawn} from 'node:child_process';
-import {existsSync, mkdtempSync, readdirSync, realpathSync, rmSync} from 'node:fs';
+import {failedTestFiles} from './test-diagnostics.ts';
+import {existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {portable, posixGroups, testFiles, units, windowsGroups, windowsIdentity, windowsOffline} from './test-suites.ts';
@@ -59,6 +60,16 @@ if(mode==='--all'||mode==='--corpus'){
 }
 const nodeExecutable=env.AGENT_GO_NODE24??Bun.which('node');
 const toolDirs:string[]=[];
+// Ubuntu's awk symlink runs through the hidden alternatives directory.
+// Point the release test directly at the already readable system binary.
+if(process.platform==='linux' && files.includes('release-workflow.test.ts')){
+  const awk=Bun.which('awk');
+  if(awk){
+    const bin=mkdtempSync(join(directory,'tools-'));
+    symlinkSync(realpathSync(awk),join(bin,'awk'));
+    toolDirs.push(bin);
+  }
+}
 if(nodeExecutable){
   const resolvedNode=existsSync(nodeExecutable)?realpathSync(nodeExecutable):resolve(nodeExecutable);
   toolDirs.push(dirname(resolve(nodeExecutable)));
@@ -75,10 +86,17 @@ if(nodeExecutable){
 env.PATH=sandboxToolPath(toolDirs);
 try{
   const result=await runSandboxed({argv:[process.execPath,'--no-env-file','test',...files.map(name=>join(root,'test',name))],
+    allowPty:files.includes('cli-feedback.test.ts'),
     cwd:directory,read:[root,directory,...runtimes],write:[directory],localNetwork:true,unixSockets:[directory],env,timeoutMs:600000});
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
-  if(result.exitCode!==0)process.exitCode=result.exitCode;
+  if(result.exitCode!==0){
+    process.exitCode=result.exitCode;
+    if(process.env.GITHUB_ACTIONS==='true'){
+      for(const location of failedTestFiles(files,result.stderr))
+        console.error('::error::Sandbox test failed in '+location);
+    }
+  }
   const coordinatorHome=mkdtempSync(join(directory,'coordinator-home-'));
   for(const file of coordinators){
     const code=await new Promise<number>((complete,reject)=>{
