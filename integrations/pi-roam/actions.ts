@@ -2,7 +2,7 @@ import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {lstatSync,mkdirSync} from 'node:fs';
 import {homedir} from 'node:os';
-import {join} from 'node:path';
+import {basename,join} from 'node:path';
 import {promisify} from 'node:util';
 import {home,launcher,electron} from './home.ts';
 import {keyPattern} from './history.ts';
@@ -11,13 +11,33 @@ const execute=promisify(execFile);
 const projects=join(homedir(),'Capsule Projects');
 export type Action='sessions'|'save'|'export'|'inspect'|'load';
 
+interface SessionRow {
+  id:string;workspace:string;firstMessage?:string;title?:string;association?:string;
+  updatedAtMs?:number;completedAtMs:number;skipped?:string;hasCompactionContext?:boolean;
+}
+
+// Only send display fields and the exact selector to the owner page. Keep
+// worker paths, absolute project paths and selection proofs on the server.
+export function sessionOptions({sessions,truncated}:{sessions:SessionRow[];truncated:boolean}){
+  return {truncated,sessions:sessions.map(row=>({
+    id:row.id,
+    preview:row.skipped || row.firstMessage || '',
+    title:!row.skipped && row.title && row.title!=='History only · '+(row.firstMessage??'')?row.title:undefined,
+    compacted:!!row.hasCompactionContext,
+    project:row.skipped || row.association==='history-only'?'':basename(row.workspace),
+    historyOnly:row.association==='history-only',
+    updated:row.updatedAtMs??row.completedAtMs,
+    unavailable:!!row.skipped,
+  }))};
+}
+
 // An admitted owner can pick an ID or a local ref. No free-form CLI flags,
 // shell, receiver path, external registry or working directory from the page.
 export function argumentsFor(action:Action,value:string){
-  if(action==='sessions')return ['sessions','pi-roam'];
+  if(action==='sessions')return value==='picker'?['sessions','pi-roam','-n','500']:['sessions','pi-roam'];
   if(action==='save'){
     if(!/^[a-zA-Z0-9][a-zA-Z0-9._-]*@[a-zA-Z0-9._%~-]+:[1-9]\d*$/.test(value))
-      throw new Error('Choose the full ID from Capsule Sessions');
+      throw new Error('Choose a session from the list');
     return ['save',value,'--harness','pi-roam','-c','text'];
   }
   if(!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(value))throw new Error('Expected a local Capsule name or image ID');
@@ -58,7 +78,9 @@ export async function runAction(instance:string,action:Action,value:string,signa
     else args.push('--into',project);
   }
   const receipt=await invoke(args);
-  if(action==='sessions')return receipt.sessions.map((s:{id:string;firstMessage?:string;skipped?:string})=>
-    s.id+'  '+(s.skipped??s.firstMessage??'')).join('\n')||'No sessions';
+  if(action==='sessions'){
+    if(value==='picker')return JSON.stringify(sessionOptions(receipt));
+    return receipt.sessions.map((s:SessionRow)=>s.id+'  '+(s.skipped??s.firstMessage??'')).join('\n')||'No sessions';
+  }
   return JSON.stringify(receipt,null,2);
 }

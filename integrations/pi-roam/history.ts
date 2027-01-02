@@ -4,6 +4,17 @@ export type Line={role:'user'|'assistant';text:string;summary?:true};
 export const keyPattern=/^[a-f0-9]{64}$/;
 export const marker='agentcapsule.capsule.import';
 
+// Keep the recovery label during allocation. The receiver has already
+// redacted these lines. Never promote a reset summary to the sidebar.
+export function importedName(current:string,key:string,lines:Line[]){
+  if(current!=='Capsule '+key.slice(0,12))return;
+  for(const row of lines){
+    if(row.role!=='user' || row.summary)continue;
+    const text=row.text.replace(/[\p{Cc}\p{Z}\p{Bidi_Control}]+/gu,' ').trim();
+    if(text)return Array.from(text.slice(0,400)).slice(0,80).join('');
+  }
+}
+
 export function history(value:unknown):Line[]{
   if(!Array.isArray(value)||!value.length||value.length>10000)throw new Error('Invalid Capsule history size');
   const lines:Line[]=[];

@@ -2,7 +2,7 @@ import {expect,test} from 'bun:test';
 import {existsSync,readFileSync,symlinkSync} from 'node:fs';
 import {join} from 'node:path';
 import {snapshot,workerTables} from '../src/harnesses/pi-roam/chord.ts';
-import {instances,listMain,readMain} from '../src/harnesses/pi-roam/source.ts';
+import {instances,listMain,readMain,readRoamHistory} from '../src/harnesses/pi-roam/source.ts';
 import {fixture} from './pi-roam-fixture.ts';
 
 test('Chord snapshots see committed WAL content, isolate worker ancestry and leave closed stores untouched',()=>{
@@ -57,6 +57,47 @@ test('rejects non-idle server flags and mismatched location reports',()=>{
   server.put('pi.sessions.settings',{agentThing:'thing-sample',session:'sample',conversation:'10',machine:'elsewhere',
     location:{kind:'set',value:{machine:'elsewhere',folder:'remote'}}});
   expect(read).toThrow('stale');
+});
+
+test('settled Roam failures before a completed turn do not block repeated compaction or History',()=>{
+  const {worker}=fixture();
+  function submission(id:number,fields:Record<string,unknown>){
+    worker.put('record_ids',{id,record_type:'submission'});
+    worker.put('submissions',{id,conversation_id:10,status:fields.status,record:{id,conversationId:10,...fields}});
+  }
+  const capture=()=>readMain(worker.path,true).transcript!;
+  const history=()=>readRoamHistory(worker.path).current;
+  worker.append(20,10,{kind:'pi.user',model:[{role:'user',content:'interrupted request'}]});
+  submission(21,{type:'input',entry:20,status:'unanswered',reason:'model_error'});
+  worker.append(22,10,{kind:'pi.assistant',model:[{role:'assistant',stopReason:'error',content:'private failure'}]});
+  expect(capture).toThrow();
+  expect(history).toThrow();
+  worker.append(23,10,{kind:'pi.user',model:[{role:'user',content:'try again'}]});
+  worker.append(25,10,worker.answer('recovered'));
+  submission(24,{type:'input',entry:23,answer:25,status:'done'});
+  expect(JSON.stringify(capture())).toContain('recovered');
+  worker.append(26,10,{kind:'pi.compaction',head:23,model:[{role:'user',content:'new summary'}]});
+  submission(27,{type:'write',status:'done',entry:26});
+  submission(28,{type:'write',status:'unanswered',reason:'stale'});
+  const text=JSON.stringify(capture());
+  expect(text).toContain('new summary');
+  expect(text).not.toMatch(/interrupted request|private failure|kept summary/);
+  const lines=history().lines.map(line=>line.content[0].text);
+  expect(lines.slice(-3)).toEqual(['interrupted request','try again','recovered']);
+  expect(lines.join(' ')).not.toMatch(/kept summary|new summary|private failure/);
+  submission(29,{type:'continue',status:'unanswered',reason:'aborted'});
+  expect(capture).toThrow('unanswered');
+  submission(29,{type:'write',status:'unanswered',reason:'stale',entry:26});
+  expect(history).toThrow('inconsistent');
+  submission(29,{type:'input',status:'placed',entry:23});
+  expect(capture).toThrow('submission');
+  for(const entry of [999,17]){
+    submission(29,{type:'input',status:'unanswered',entry,reason:'model_error'});
+    expect(capture).toThrow('inconsistent');
+  }
+  submission(29,{type:'write',status:'unanswered',reason:'stale'});
+  worker.db.exec('UPDATE chord_revisions SET content=json_object(\'compactions\',json_array(1)) WHERE document_id=11');
+  expect(history).toThrow('compaction is still active');
 });
 
 for(const change of [

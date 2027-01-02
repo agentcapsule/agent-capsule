@@ -73,6 +73,19 @@ test('explicit profile, XDG and macOS defaults separate same-ID instances, pin m
   expect(()=>assertSessionUnchanged(rows[1])).not.toThrow();
 });
 
+test('Roam sidebar names are display-only and optional, even when the workspace schema changes',async()=>{
+  const {project,env,server}=setup();
+  const read=async()=>(await discoverSessions(project,{harness:'pi-roam',env}))[0];
+  const rename=(name:string)=>server.put('pi.things.workspaces',{workspace:'sample',kind:'pi.sessions.session',name});
+  rename('Capsule 0123456789ab');
+  expect((await read()).title).toBeUndefined();
+  rename(' Weekend\nplans  Bearer '+'x'.repeat(24));
+  expect(await read()).toMatchObject({title:'Weekend plans [REDACTED]',firstMessage:'inherited'});
+  server.db.exec('DROP TABLE "pi.things.store:pi.things.workspaces"');
+  expect((await read()).title).toBeUndefined();
+  expect((await read()).firstMessage).toBe('inherited');
+});
+
 test('Roam CLI captures a local main, exports and restores a text-only archive to every receiver',()=>{
   const {project,root,pis,run,invoke,store,worker,server,addSession}=setup();
   const other=addSession('sibling');
@@ -325,7 +338,8 @@ test('personal Roam resources never block setup of dedicated Skills or the comma
 },10000);
 
 test('setup installs Roam alone, runs the five CLI actions and detects a modified plugin without overwriting it',()=>{
-  const {home,run,env,instance}=setup();
+  const {home,run,env,instance,server}=setup();
+  server.put('pi.things.workspaces',{workspace:'sample',kind:'pi.sessions.session',name:'Weekend plans'});
   const before=run('doctor');
   expect(before.integrations.piRoamPlugin).toBe(false);
   expect(existsSync(join(env.CAPSULE_HOME,'pi-roam-inbox'))).toBe(false);
@@ -344,6 +358,9 @@ test('setup installs Roam alone, runs the five CLI actions and detects a modifie
     {env:{...env,INSTANCE:instance,ACTION:name,VALUE:value},cwd:directory,encoding:'utf8',timeout:15000});
   const id=action('sessions').split(' ')[0];
   expect(id).toBe('sample@default:10');
+  const picker=JSON.parse(action('sessions','picker'));
+  expect(picker.sessions).toMatchObject([{id,title:'Weekend plans',preview:'inherited',project:'project',unavailable:false}]);
+  expect(JSON.stringify(picker)).not.toContain('store.sqlite');
   const saved=JSON.parse(action('save',id));
   expect(JSON.parse(action('inspect',saved.ref))).toBeTruthy();
   expect(JSON.parse(action('export',saved.ref)).image).toEqual(saved.image);

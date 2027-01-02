@@ -7,10 +7,10 @@ import {waitFor} from '@testing-library/dom';
 import {Capsule} from '../contract.ts';
 import facet from '../web.tsx';
 
-// Real page hooks, menu and RPC contract. Serve only keys and the Capsule
-// action on the test server so a prompt or a model cannot handle the click.
+// Real page hooks, menu and RPC contract. Opening a picker may list sessions
+// but never saves one until the owner confirms the selection.
 for(const label of ['Sessions','Save','Export','Inspect','Load']){
-  it('Capsule '+label+' sends one owner action',async()=>{
+  it('Capsule '+label+' only sends explicit owner actions',async()=>{
     Object.defineProperty(navigator,'platform',{value:'Win32',configurable:true});
     const calls:{action:string;value:string}[]=[];
     const server:StandIn={serve(host){
@@ -20,7 +20,16 @@ for(const label of ['Sessions','Save','Export','Inspect','Load']){
           return constant(allow({person:principal.person}));
         },
       });
-      host.serve(Capsule,()=>({run:async args=>{calls.push(args);return 'Receipt for '+label;}}),
+      host.serve(Capsule,()=>({run:async args=>{
+        calls.push(args);
+        if(args.action==='sessions')return JSON.stringify({sessions:[
+          {id:'busy@default:1',preview:'Worker is busy',unavailable:true,project:''},
+          {id:'one@default:1',preview:'Find a hotel',project:'travel'},
+          {id:'two@default:23',title:'Balcony garden',preview:'Grow herbs',project:'garden'},
+        ]});
+        if(args.action==='save')return JSON.stringify({image:'a'.repeat(64)});
+        return 'Receipt for '+label;
+      }}),
         {admit:()=>constant(allow({}))});
     }};
     const page=await pageStandIns({
@@ -37,11 +46,29 @@ for(const label of ['Sessions','Save','Export','Inspect','Load']){
         return row;
       });
       await page.user.click(item);
-      const value=label==='Sessions'?'':'fixture';
-      if(value)await page.user.type(await page.screen.findByRole('textbox'),value);
-      await page.user.click(await page.screen.findByRole('button',{name}));
-      await page.screen.findByText('Receipt for '+label);
-      assert.deepEqual(calls,[{action:label.toLowerCase(),value}]);
+      if(label==='Save'||label==='Sessions'){
+        const list={action:'sessions',value:'picker'};
+        await page.screen.findByText('Balcony garden');
+        assert.deepEqual(calls,[list]);
+        assert.equal(page.screen.getByRole('option',{name:/Worker is busy/}).getAttribute('aria-disabled'),'true');
+        await page.user.keyboard(label==='Save'?'herbs':'balcony');
+        await waitFor(()=>assert.equal(page.screen.queryByText('Find a hotel'),null));
+        await page.user.click(page.screen.getByText('Balcony garden'));
+        await page.screen.findByText('Grow herbs');
+        await page.screen.findByText('two@default:23');
+        assert.deepEqual(calls,[list]);
+        await page.user.click(page.screen.getByRole('button',{name:'Back to sessions'}));
+        await page.user.click(await page.screen.findByRole('button',{name:'Refresh'}));
+        await page.user.click(await page.screen.findByText('Balcony garden'));
+        await page.user.click(await page.screen.findByRole('button',{name:'Capsule Save'}));
+        await page.screen.findByText('Saved to Capsule');
+        assert.deepEqual(calls,[list,list,{action:'save',value:'two@default:23'}]);
+      }else{
+        await page.user.type(await page.screen.findByRole('textbox'),'fixture');
+        await page.user.click(await page.screen.findByRole('button',{name}));
+        await page.screen.findByText('Receipt for '+label);
+        assert.deepEqual(calls,[{action:label.toLowerCase(),value:'fixture'}]);
+      }
       assert.deepEqual(page.errors,[]);
     }finally{await page.close(context);}
   });

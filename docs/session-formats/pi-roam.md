@@ -44,6 +44,8 @@ Each store gets a separate read-only transaction with query-only enabled and tru
 
 The server must report idle with no busy, pending, active or scheduled work. Main must be present and unarchived. The observed location must agree with the session default or conversation override. The worker must have terminal tasks, settled submissions and matching entry identities. Idle live v4 and inbox v1 documents must have current base checkpoints. Pending deltas, unknown versions, stale selections and incomplete tool rounds block capture. No task, approval or queued request is replayed.
 
+Roam keeps [terminal unanswered submissions](https://github.com/earendil-works/pi/blob/v1.11.0/packages/durable/src/types.ts#L533-L633) after a failed request. A later completed answer in the same conversation allows capture again. An obsolete summary write marked `stale` placed no entry. Queued or active work, a current run failure and a final unanswered request still block capture.
+
 Archiving a session in the web app stamps its agent Thing with `archivedAt` even when the main conversation's `archived` field stays zero. Capture checks the agent on both sides of the Worker read. The next explicit History scan retires the archived family from search. Restoring the session and refreshing makes the same History ID available again.
 
 ## 6. Active context
@@ -157,15 +159,19 @@ If the server is stopped, start it when ready instead of running apply. With no 
 
 Named instances load the plugin under `$XDG_CONFIG_HOME/pi/server/<name>/plugins` on Linux (default `~/.config/pi/server/<name>/plugins`), `~/.config/pi/server/<name>/plugins` on macOS, or `%USERPROFILE%\.config\pi\server\<name>\plugins` on Windows. A custom Pi uses its own `plugins` folder. Setup also installs the local Capsule launcher and protects independently edited files. Doctor's `integrations.piRoamPlugin` checks installed files and the launcher. Apply or restart to activate a changed plugin.
 
-Open the command palette and search for Capsule. These owner actions call the local CLI directly and consume no model tokens.
+From the Roam home screen, open Coding. Click Search or press Ctrl+K (Cmd+K on macOS) and search for Capsule. These owner actions call the local CLI directly and consume no model tokens. Both Sessions and Save let you filter up to 500 recent conversations by sidebar name, message preview, project or ID. A readable sidebar name stays visible after compaction even when no user prompt remains in the active context. Select a row to see its details. Busy or unavailable sessions show the reason and cannot be saved. Refresh after the session settles.
 
 | Command | Input and result |
 | --- | --- |
-| Sessions | Lists main conversation IDs and previews for this instance |
-| Save | Takes a full ID from Sessions and saves a text image |
+| Sessions | Shows conversation previews, project names and times. Select a row to see the full ID. |
+| Save | Select a conversation and confirm to save a text image. Expand the receipt for details. |
 | Inspect | Shows details for a local Capsule name or image ID |
 | Export | Writes a new archive under the Capsule home's `exports` directory |
 | Load | Opens a local name or image ID under `~/Capsule Projects`. The same image and Pi reuse the existing project and registration. |
+
+### Imported session names
+
+Roam creates the private session with a temporary recovery label. After the worker accepts the import, the plugin replaces that label with up to 80 characters of the first visible user message. It skips summary context and assistant replies. It leaves an existing custom name alone. If no user message is available or renaming is unavailable, the recovery label remains. Earlier imports keep their names.
 
 ### Registration and recovery
 
@@ -185,7 +191,7 @@ The import marker makes a lost worker reply safe to retry. If the server loses t
 
 ## 9. Verification
 
-An isolated Windows run with Pi Roam 1.11.0, Node 26.15.1 and synthetic text verified that History found authored turns after a native `/compact`. The handoff retained its active context and summary. Archiving and restoring the workspace removed and reinstated the History result. After two main switches, only the current server-listed path was visible. Fixtures cover concurrently listed alternatives.
+An isolated Windows run with Pi Roam 1.11.0, Node 26.15.1 and synthetic text verified discovery, saving and History after two native `/compact` operations, including a failed model request followed by a successful turn. History found authored turns from before compaction. The handoff retained its active context and summary. Archiving and restoring the workspace removed and reinstated the History result. After two main switches, only the current server-listed path was visible. Fixtures cover concurrently listed alternatives.
 
 [Synthetic Chord fixtures](../../test/pi-roam-fixture.ts) cover WAL, schema drift, task and submission state, forks, reset, compaction and machine selection. [CLI tests](../../test/pi-roam.test.ts) cover setup, doctor, archive transport and receiver output. [Inbox tests](../../test/pi-roam-plugin.test.ts) cover retries and invalid destinations. The [page tests](../../integrations/pi-roam/test/commands.tsx) exercise all five commands with the official page test host.
 
